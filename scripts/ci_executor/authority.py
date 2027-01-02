@@ -60,6 +60,48 @@ EXACT = re.compile(r"\$\{\{ (?:secrets\.([A-Za-z_][A-Za-z0-9_]*)|github\.token) 
 Route = tuple[str | int, ...]
 
 
+LAB_FLAKE_SECRETS = frozenset({"CI_LAB_FLAKES_ACCESS_KEY", "CI_LAB_FLAKES_SECRET_KEY"})
+LAB_FLAKE_GUARD = (
+    "github.event_name == 'workflow_dispatch'"
+    " && github.repository == 'the-cloud-clockwork/agentihooks'"
+    " && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+    ' && contains(fromJSON(\'["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]\'), github.actor)'
+    ' && contains(fromJSON(\'["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]\'), github.triggering_actor)'
+)
+
+
+def lab_flakes_allowed(name: str, job: Mapping[Any, Any]) -> bool:
+    if name != "test.yml/flake-budget":
+        return False
+    steps = _steps(job)
+    checkout = [step for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")]
+    if len(checkout) != 1 or checkout[0].get("with") != {
+        "ref": "${{ github.ref == 'refs/heads/dev' && github.event.inputs.head || github.sha }}",
+        "persist-credentials": False,
+    }:
+        return False
+    exports = [
+        step
+        for step in steps
+        if step.get("if") == LAB_FLAKE_GUARD and "CI_LAB_MINIO_ACCESS_KEY" in _mapping(step.get("env"))
+    ]
+    if len(exports) != 1:
+        return False
+    export = exports[0]
+    env = _mapping(export.get("env"))
+    expected = {
+        "CI_LAB_MINIO_ACCESS_KEY": "${{ secrets.CI_LAB_FLAKES_ACCESS_KEY }}",
+        "CI_LAB_MINIO_SECRET_KEY": "${{ secrets.CI_LAB_FLAKES_SECRET_KEY }}",
+    }
+    if any(env.get(key) != value for key, value in expected.items()):
+        return False
+    index = steps.index(export)
+    references = {
+        route: text for route, text in _strings(job, ()) if any(secret in text for secret in LAB_FLAKE_SECRETS)
+    }
+    return references == {("steps", index, "env", key): value for key, value in expected.items()}
+
+
 @dataclass(frozen=True)
 class Binding:
     secret: str

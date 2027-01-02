@@ -150,7 +150,9 @@ def test_a_dev_push_keeps_the_flake_history_and_publishes_the_budget() -> None:
     job = workflow["jobs"]["flake-budget"]
     assert job["needs"] == ["unit", "admission"]
     assert job["if"] == (
-        "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+        "${{ !cancelled() && github.event_name == 'workflow_dispatch'"
+        " && !(!(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')"
+        " && github.ref != 'refs/heads/main')"
         " && needs.admission.result == 'success' }}"
     )
     assert job["permissions"] == {"contents": "read"}
@@ -183,7 +185,7 @@ def test_a_dev_push_keeps_the_flake_history_and_publishes_the_budget() -> None:
     assert steps["Publish the flake budget"]["with"]["path"] == "flake-budget.json"
     assert steps["Publish the flake budget"]["with"]["if-no-files-found"] == "error"
     assert steps["Save the flake history"]["uses"] == "actions/cache/save@v4"
-    assert steps["Publish the flake budget"]["if"] == matched
+    assert "if" not in steps["Publish the flake budget"]
     assert steps["Save the flake history"]["with"] == {
         "path": "~/flake-history",
         "key": f"${{{{ ({matched}) && 'flake-history' || 'flake-seed' }}}}-${{{{ github.run_id }}}}-${{{{ github.run_attempt }}}}",
@@ -193,7 +195,7 @@ def test_a_dev_push_keeps_the_flake_history_and_publishes_the_budget() -> None:
         "Restore the flake history, wait before attempt 2",
         "Restore the flake history, attempt 2",
         "Download this run's flake reports",
-        "Say that lab flakes are not counted",
+        "Export lab flake reports",
         "Count flaky tests over seven days",
         "Publish the flake budget",
         "Save the flake history",
@@ -274,14 +276,87 @@ def test_the_budget_names_each_runs_source_in_its_json_and_summary(
 
 
 @pytest.mark.feature("flake-budget-job-wiring")
-def test_the_job_reads_no_lab_store_and_its_summary_says_lab_flakes_are_not_counted(tmp_path: Path) -> None:
+def test_the_job_exports_lab_flakes_only_from_the_trusted_default_branch() -> None:
     workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())
     job = workflow["jobs"]["flake-budget"]
-    text = json.dumps(job)
-    assert [word for word in ("secrets.", "CI_LAB", "MINIO", "agentihooks ci lab") if word in text] == []
-    [step] = [step for step in job["steps"] if step.get("name") == "Say that lab flakes are not counted"]
-    assert "if" not in step
-    summary = tmp_path / "summary.md"
-    env = {"PATH": os.environ["PATH"], "GITHUB_STEP_SUMMARY": str(summary)}
-    subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, check=True, timeout=60)
-    assert summary.read_text().startswith("Lab flakes are not counted.")
+    checkout = job["steps"][0]
+    assert checkout["with"]["ref"] == (
+        "${{ github.ref == 'refs/heads/dev' && github.event.inputs.head || github.sha }}"
+    )
+    assert checkout["with"]["persist-credentials"] is False
+    steps = {step.get("name", step.get("uses")): step for step in job["steps"]}
+    export = steps["Export lab flake reports"]
+    for boundary in (
+        "github.event_name == 'workflow_dispatch'",
+        "github.repository == 'the-cloud-clockwork/agentihooks'",
+        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
+        "github.actor",
+        "github.triggering_actor",
+    ):
+        assert boundary in export["if"]
+    assert steps["Prepare the lab export tool"]["uses"] == "./.github/actions/setup-uv"
+    assert export["env"] == {
+        "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS": "0.dev${{ github.run_number }}",
+        "CI_LAB_MINIO_ENDPOINT": "${{ vars.CI_LAB_FLAKES_ENDPOINT }}",
+        "CI_LAB_MINIO_BUCKET": "${{ vars.CI_LAB_FLAKES_BUCKET }}",
+        "CI_LAB_MINIO_ACCESS_KEY": "${{ secrets.CI_LAB_FLAKES_ACCESS_KEY }}",
+        "CI_LAB_MINIO_SECRET_KEY": "${{ secrets.CI_LAB_FLAKES_SECRET_KEY }}",
+    }
+    assert all("secrets.CI_LAB_FLAKES_" not in json.dumps(step) for step in job["steps"] if step is not export)
+    assert "timeout 60s" in export["run"]
+    assert '--out "$HOME/flake-reports/lab"' in export["run"]
+    names = list(steps)
+    assert names.index("Download this run's flake reports, attempt 2") < names.index("Export lab flake reports")
+    assert names.index("Export lab flake reports") < names.index("Count flaky tests over seven days")
+    assert steps["Download this run's flake reports, attempt 2"]["continue-on-error"] is True
+    assert "if" not in steps["Publish the flake budget"]
+
+
+@pytest.mark.feature("flake-budget-job-wiring")
+@pytest.mark.parametrize("lab_ok,actions", [(True, True), (True, False), (False, True), (False, False)])
+def test_the_export_warns_on_failure_and_the_budget_grades_either_source(
+    tmp_path: Path, lab_ok: bool, actions: bool
+) -> None:
+    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())
+    export = next(
+        step for step in workflow["jobs"]["flake-budget"]["steps"] if step.get("name") == "Export lab flake reports"
+    )
+    binary = tmp_path / "bin"
+    binary.mkdir()
+    uv = binary / "uv"
+    uv.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        '[[ "$LAB_OK" == true ]] || exit 1\n'
+        'printf "%s\\n" "$LAB_REPORT" > "$HOME/flake-reports/lab/lab-flakes.jsonl"\n'
+    )
+    uv.chmod(0o755)
+    reports = tmp_path / "flake-reports"
+    if actions:
+        reports.mkdir()
+        (reports / "actions.jsonl").write_text(json.dumps(_report()) + "\n")
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", export["run"]],
+        env={
+            "PATH": f"{binary}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+            "LAB_OK": str(lab_ok).lower(),
+            "LAB_REPORT": json.dumps(_report(run=UNIT)),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0
+    assert ("::warning::" in result.stdout) is not lab_ok
+    out = tmp_path / "budget.json"
+    assert flake_budget.main(
+        ["--history", str(tmp_path / "history"), "--reports", str(reports), "--out", str(out), "--now", str(NOW)]
+    ) == (0 if lab_ok or actions else 1)
+    if lab_ok or actions:
+        [entry] = json.loads(out.read_text())["retried"]
+        assert entry["count"] == int(lab_ok) + int(actions)
+        if lab_ok:
+            assert entry["sources"][UNIT] == "lab"
+        if actions and lab_ok:
+            assert entry["sources"]["7"] == "actions"

@@ -319,3 +319,16 @@ def test_the_bus_factory_loads_its_backends_by_written_imports(tmp_path: Path) -
         ),
     }
     assert marks(tmp_path, modules) == {"test_memory": [], "test_nats": []}
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_the_tick_ports_load_their_contracts_by_written_imports(tmp_path: Path) -> None:
+    source = (ROOT / "scripts/tick/ports/__init__.py").read_text()
+    modules = {
+        "ports/__init__.py": source.replace("scripts.tick.ports", "ports"),
+        "ports/contracts.py": "class Unsupported(Exception):\n    pass\n",
+        "ports/tools.py": "class Tools:\n    pass\n",
+        "user.py": "from ports import Tools, Unsupported\nNAMES = [Tools.__name__, Unsupported.__name__]\n",
+        "test_sample.py": "import user\ndef test_names():\n    assert user.NAMES == ['Tools', 'Unsupported']\n",
+    }
+    assert marks(tmp_path, modules) == {"test_names": []}

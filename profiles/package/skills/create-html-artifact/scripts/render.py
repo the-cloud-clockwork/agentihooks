@@ -67,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
         saved = next(page for page in html_pages.list_pages(args.repository) if page["file"] == str(output))
         served = shutil.which("systemctl") is not None
         scope = "opens only on this machine" if served else "saved on this machine, which runs no page service"
+        if saved.get("artifact_url"):
+            scope = "private artifact library, Zero Trust required"
         print(json.dumps(saved | {"panels": len(spec["panels"]), "scope": scope}, ensure_ascii=False))
         if served and not args.save_only:
             html_service.ensure_running()

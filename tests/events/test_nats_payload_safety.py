@@ -1,7 +1,7 @@
 import asyncio
 import random
 import zlib
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -65,6 +65,7 @@ def test_requests_and_replies_report_the_refused_subject_before_sending(caplog: 
     opened._loop = SimpleNamespace(run=asyncio.run)
     opened._serving = ThreadPoolExecutor(1)
     opened._serve_timing = nats.ServeTiming(nats.SERVE_WORKERS)
+    opened._served, opened._answers = [], set()
     opened._nc = SimpleNamespace(max_payload=10, subscribe=AsyncMock(), flush=AsyncMock(), request=AsyncMock())
     with pytest.raises(ValueError, match="request.subject: payload 11 exceeds server limit 10"):
         opened.request("request.subject", b"x" * 11, 100)
@@ -87,8 +88,9 @@ def test_serve_drops_a_request_that_waited_its_requesters_wait_and_answers_one_t
     opened: Any = object.__new__(nats.NatsBus)
     opened._loop = SimpleNamespace(run=asyncio.run)
     queued: list[tuple[Any, ...]] = []
-    opened._serving = SimpleNamespace(submit=lambda *call: queued.append(call))
+    opened._serving = SimpleNamespace(submit=lambda *call: queued.append(call) or Future())
     opened._serve_timing = nats.ServeTiming(nats.SERVE_WORKERS)
+    opened._served, opened._answers = [], set()
     opened._nc = SimpleNamespace(max_payload=100, subscribe=AsyncMock(), flush=AsyncMock())
     monkeypatch.setattr(nats, "time", SimpleNamespace(monotonic_ns=lambda: 20_600_000_000))
     waits: list[int] = []
@@ -121,6 +123,7 @@ def test_serve_returns_only_after_the_server_holds_the_subscription():
     calls = []
     opened = object.__new__(nats.NatsBus)
     opened._loop = SimpleNamespace(run=asyncio.run)
+    opened._served = []
     opened._nc = SimpleNamespace(
         subscribe=AsyncMock(side_effect=lambda *args, **kwargs: calls.append("subscribe")),
         flush=AsyncMock(side_effect=lambda *args, **kwargs: calls.append("flush")),

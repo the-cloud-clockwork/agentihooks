@@ -461,6 +461,41 @@ def test_a_short_file_is_not_parsed_unless_ruff_reports_it(tmp_path: Path, monke
     assert sorted(parsed) == sorted([EIGHT_PARAMETERS, long])
 
 
+@pytest.mark.feature("merge-queue-grades-size-limits-on-the-combined-tree")
+def test_the_scan_reads_each_source_once_and_parses_each_needed_source_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long = _function("planted", size_limits.FUNCTION_LINES + 1).replace(
+        "def planted():", "def planted(a, b, c, d, e, f, g, h):"
+    )
+    tree = _tree(tmp_path, {"short.py": SEVEN_PARAMETERS, "long.py": long})
+    reads: dict[Path, int] = {}
+    parses: list[str] = []
+    read_text = Path.read_text
+    parse = ast.parse
+
+    def read(path: Path, *args: Any, **kwargs: Any) -> str:
+        reads[path] = reads.get(path, 0) + 1
+        return read_text(path, *args, **kwargs)
+
+    def parsed(source: str, *args: Any, **kwargs: Any) -> ast.AST:
+        parses.append(source)
+        return parse(source, *args, **kwargs)
+
+    monkeypatch.setattr(size_limits, "ProcessPoolExecutor", _SerialPool)
+    monkeypatch.setattr(Path, "read_text", read)
+    monkeypatch.setattr(ast, "parse", parsed)
+    measured = size_limits.measure(tree)
+    assert measured == {"long.py::planted": {"function-lines": 301, "PLR0913": 8}}
+    assert size_limits.grade({}, measured, {}) == [
+        "long.py::planted breaks PLR0913 at 8; it is not on the base allowlist",
+        "long.py::planted breaks function-lines at 301; it is not on the base allowlist",
+        "tests/SIZE_ALLOWLIST.json differs from the head's measurement; run python -m scripts.size_limits --write",
+    ]
+    assert parses == [long]
+    assert reads == {tree / "short.py": 1, tree / "long.py": 1}
+
+
 @pytest.mark.feature("size-measure-pool-children-start-fresh")
 def test_the_measure_pool_starts_its_children_with_spawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     started: list[str] = []

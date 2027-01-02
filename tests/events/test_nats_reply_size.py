@@ -24,6 +24,7 @@ def served(limit: int, reply: bytes, **options: Any) -> tuple[Any, SimpleNamespa
     opened._loop = SimpleNamespace(run=asyncio.run)
     opened._serving = ThreadPoolExecutor(1)
     opened._serve_timing = nats.ServeTiming(nats.SERVE_WORKERS)
+    opened._served, opened._answers = [], set()
     opened._nc = SimpleNamespace(max_payload=limit, subscribe=AsyncMock(), flush=AsyncMock(), request=AsyncMock())
     opened.serve("service", "workers", lambda subject, data: reply, **options)
     message = SimpleNamespace(subject="service", data=b"ask", reply="reply.subject", respond=AsyncMock())

@@ -19,6 +19,7 @@
     "tests/ci/test_dep_marks.py::test_a_name_opened_below_a_folder_descriptor_is_judged_by_its_real_place",
     "tests/ci/test_dep_marks.py::test_a_wrapper_that_hands_each_import_on_unchanged_marks_nothing",
     "tests/ci/test_dep_marks.py::test_a_wrapper_that_can_ask_for_a_module_itself_keeps_the_mark",
-    "tests/ci/test_dep_marks.py::test_the_bus_factory_loads_its_backends_by_written_imports"
+    "tests/ci/test_dep_marks.py::test_the_bus_factory_loads_its_backends_by_written_imports",
+    "tests/ci/test_dep_marks.py::test_the_tick_ports_load_their_contracts_by_written_imports"
   ]
 }

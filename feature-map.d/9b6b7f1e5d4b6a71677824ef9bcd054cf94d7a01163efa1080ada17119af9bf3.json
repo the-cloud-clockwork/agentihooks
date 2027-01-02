@@ -1,0 +1,10 @@
+{
+  "id": "lanes-admit-the-release-run",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-three-measured-savings",
+  "behaviour": "The branch lane check admits the trusted Promote workflow when it turns from a called workflow into one started with the graded commit and its gate run, both required, while its jobs, their release lock and their condition to run on dev alone stay as the base holds them. Any other start, input, job, condition or lock of it is refused as before.",
+  "seam": "scripts.ci_branch_lanes.problems over the base and head workflow",
+  "tests": [
+    "tests/test_ci_branch_lanes.py::test_only_the_trusted_promote_workflow_may_start_as_a_run_of_its_own_on_its_release_lock"
+  ]
+}

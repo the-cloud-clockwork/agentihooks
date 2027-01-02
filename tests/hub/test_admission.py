@@ -1266,6 +1266,7 @@ def test_a_late_kept_admission_launches_on_the_hives_next_ask_after_readiness_wi
         return answer
 
     monkeypatch.setattr(type(bus), "request", late_first)
+    monkeypatch.setattr(lanes, "REPEAT_S", 0.0)
     rig.admitter.clock = late_clock(0)
     runtime = Mock()
     placed = SimpleNamespace(pane_id="pane-a", harness="claude", account="slot-a", launched_at=1_500)
@@ -1333,6 +1334,7 @@ def test_a_late_kept_admission_launches_on_the_hives_next_ask_after_a_reap_judge
         return answer
 
     monkeypatch.setattr(type(bus), "request", late_first)
+    monkeypatch.setattr(lanes, "REPEAT_S", 0.0)
     rig.admitter.clock = late_clock(0)
     runtime = Mock()
     placed = SimpleNamespace(pane_id="pane-a", harness="claude", account="slot-a", launched_at=1_500)

@@ -60,7 +60,10 @@ def test_a_failed_download_names_the_outage_waits_and_downloads_once_more(job, i
     assert second["name"] == f"{first['name']}, attempt 2"
     assert second["uses"] == first["uses"]
     assert second["with"] == first["with"]
-    assert "continue-on-error" not in second
+    if job == "flake-budget":
+        assert second["continue-on-error"] is True
+    else:
+        assert "continue-on-error" not in second
     assert [s.get("id") for s in steps].count(first["id"]) == 1
     binary = tmp_path / "bin"
     binary.mkdir()

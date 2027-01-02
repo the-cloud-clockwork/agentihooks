@@ -29,6 +29,7 @@ from scripts.hive.registry import KEPT_SLOTS_MS
 from scripts.hub import admission_keys, admission_seats, branch_heads, lease, release
 from scripts.hub.admission_keys import CLAIM_REFUSED, REFUSAL_HOLD
 from scripts.hub.admission_keys import claiming as claiming_key
+from scripts.hub.claims_first import CLAIMS
 from scripts.inbox import record_waits, store_calls
 from scripts.inbox.record_step import Moved, as_one
 from scripts.routing import master_account
@@ -284,6 +285,7 @@ class Admission:
         self.copy_times = dict.fromkeys(("gate", "notes", "history"), (0, 0))
         try:
             for slug in self.source.slugs():
+                CLAIMS.give_way()
                 self._copied(slug)
         except (Exception, SystemExit) as exc:
             print(f"hub: ledger copies not read: {type(exc).__name__}: {exc}", file=sys.stderr)

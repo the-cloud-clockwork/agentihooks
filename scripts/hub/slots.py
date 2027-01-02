@@ -5,12 +5,13 @@ import json
 import os
 import sys
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from scripts import seat_priority, session_bands
 from scripts.events.bus import Bus, PayloadTooLarge
 from scripts.events.subjects import SLOTS
 from scripts.hive import account_slots, pod_identity, presence
+from scripts.hub.claims_first import CLAIMS
 
 if TYPE_CHECKING:
     from scripts.hub.admission import Admission
@@ -88,6 +89,9 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
         return sorted(machine.owned(machines.store.redis))
     if claimed is not None:
         return starts.claim(claimed.store, parts[1], request)
+    if request.get("op") == "admit":
+        with CLAIMS.answering():
+            return cast(Any, admitter).admit(parts[1], request)
     if admit:
         return getattr(admitter, request["op"])(parts[1], request)
     pod = pod_identity.named(request)

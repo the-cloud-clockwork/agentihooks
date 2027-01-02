@@ -80,6 +80,7 @@ RESERVED_GATE_CONCURRENCY = {
 }
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
+RELEASES_ON = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
 
 
@@ -156,7 +157,7 @@ def deletes_path_filters(base: object, head: object) -> bool:
 
 
 def same_events(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
-    allowed = (drops_dev_push, drops_pull_request, takes_head)
+    allowed = (drops_dev_push, drops_pull_request, takes_head, starts_release)
     if events(baseline) == events(workflow) or any(change(baseline, workflow) for change in allowed):
         return True
     # Deleting a pull request path filter from an otherwise identical workflow only runs it on more pull requests.
@@ -198,6 +199,23 @@ def takes_head(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
         and head.get("required") is False
         and head.get("default") == ""
         and {**new, "workflow_dispatch": {**dispatch, "inputs": kept}} == old
+    )
+
+
+def starts_release(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
+    """Whether the Promote workflow only turns from a called one into one started with the graded commit and its gate,
+    while each job keeps the condition that lets it run on dev alone."""
+    old, new = (mapping(found[0]) if len(found) == 1 else {} for found in (events(baseline), events(workflow)))
+    inputs = mapping(mapping(new.get("workflow_dispatch")).get("inputs"))
+    jobs, kept = mapping(workflow.get("jobs")), mapping(baseline.get("jobs"))
+    return (
+        baseline.get("name") == "Promote"
+        and set(old) == {"workflow_call"}
+        and set(new) == {"workflow_dispatch"}
+        and set(inputs) == {"head", "gate"}
+        and all(mapping(given).get("required") is True for given in inputs.values())
+        and set(jobs) == set(kept)
+        and all(mapping(job).get("if") == RELEASES_ON == mapping(kept[name]).get("if") for name, job in jobs.items())
     )
 
 

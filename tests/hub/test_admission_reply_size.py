@@ -29,6 +29,7 @@ def hub(rig: SimpleNamespace, limit: int) -> Any:
     opened._loop = SimpleNamespace(run=asyncio.run)
     opened._serving = ThreadPoolExecutor(1)
     opened._serve_timing = nats.ServeTiming(nats.SERVE_WORKERS)
+    opened._served, opened._answers = [], set()
     opened._nc = SimpleNamespace(max_payload=limit, subscribe=AsyncMock(), flush=AsyncMock())
     opened.state = lambda bucket: None
     slots.serve(opened, clock=lambda: 7_000, admitter=rig.admitter)
