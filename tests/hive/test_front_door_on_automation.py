@@ -297,3 +297,56 @@ def test_the_fresh_check_fails_once_a_numbered_master_passes_the_cap(monkeypatch
 
     monkeypatch.setattr(front_door, "holds", lambda _slug, _seat: True)
     assert not live.check()
+
+
+def succeeds_itself(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, lane: str, seat: str, hive: str, **reading: Any
+) -> None:
+    """An agent seated on the hive starts its own successor there, as far as the admission of that start."""
+    from scripts import launch_admission, seat_priority
+    from scripts.swarm import local_slots
+
+    todays_hives(setup)
+    registry.update(setup.store.redis, hive, ["max-agents=0"])
+    now, slug = lease.now_ms(setup.store), setup.config.slug
+    figures = {"cpus": 4, "load5": 0.1, "available_mb": 5203, "total_mb": 8192, "measured_at": now, **reading}
+    monkeypatch.setattr(headroom, "measure", lambda *_args, **_kw: figures)
+    old, new = setup.store.next_name(slug, lane), setup.store.next_name(slug, lane)
+    seated = AgentRecord(old, lane, lane, seat=seat, hive=hive, state="working", started_at=now)
+    setup.store.start_execution(slug, seated)
+    setup.store.seats.occupy(seat, old, now)
+    scope = launch_admission.Scope(hive, slug, lane, new, old)
+    identity = seat_priority.Request(f"{slug}/{new}", lane, "", hive)
+    request = local_slots.Successor(hive, slug, new, 2**31, old, priority=identity)
+    launch_admission._admit(setup.store, scope, request, [], dry_run=True)
+
+
+@pytest.mark.feature("front-door-on-automation")
+def test_a_front_door_on_the_automation_machine_starts_its_own_successor_there(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    succeeds_itself(setup, monkeypatch, "master", FRONT, "automation")
+
+
+@pytest.mark.feature("front-door-on-automation")
+@pytest.mark.parametrize(
+    "lane,seat,hive,reading",
+    [
+        ("slave", BESIDE, "automation", {}),
+        ("master", "master-2@fixture", "automation", {}),
+        ("master", FRONT, "root", {}),
+        ("master", FRONT, "automation", {"available_mb": 100}),
+        ("master", FRONT, "automation", {"load5": 400.0}),
+    ],
+    ids=["slave", "numbered-master", "workstation", "memory", "processor"],
+)
+def test_a_successor_start_stays_refused_for_every_other_agent_and_a_full_machine(
+    setup: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    lane: str,
+    seat: str,
+    hive: str,
+    reading: dict[str, Any],
+) -> None:
+    with pytest.raises(RuntimeError, match="hive room cap"):
+        succeeds_itself(setup, monkeypatch, lane, seat, hive, **reading)
