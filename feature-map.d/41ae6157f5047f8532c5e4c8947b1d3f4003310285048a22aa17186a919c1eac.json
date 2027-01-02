@@ -1,0 +1,10 @@
+{
+  "id": "deferred-source-text-preserved",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-seven-roles-inside-limit",
+  "behaviour": "Every on-demand document in a kept home preserves its source text, while active start instructions keep their existing lapsed-rule filtering. Native source resources already return the original on-demand text.",
+  "seam": "scripts.profiles.render._plan, native_plan and _persona into doctrine.write",
+  "tests": [
+    "tests/profiles/test_deferred_documents.py::test_deferred_text_stays_whole_while_active_instructions_are_filtered"
+  ]
+}

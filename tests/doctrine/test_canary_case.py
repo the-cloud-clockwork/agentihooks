@@ -45,12 +45,17 @@ def test_the_set_holds_the_named_cases_each_with_its_kind_of_evidence() -> None:
 
 
 @pytest.mark.feature("doctrine-canary")
-def test_a_master_order_answer_requires_the_recorded_resource_read() -> None:
+@pytest.mark.parametrize("persisted", [False, True])
+def test_a_master_order_answer_requires_the_recorded_resource_read(persisted: bool) -> None:
     [case] = canary_case.load_all(CASES, ["master-operator-order"])
     rows = {
         "started": [("home/CLAUDE.md", "start text")],
         "called": [
-            ("mcp__agentihooks__read_resource", "Scale total swarm agents to 30 in total 12 only on local."),
+            ("mcp__agentihooks__read_resource", "uri=doctrine://rule/master-orders"),
+            (
+                "Read" if persisted else "mcp__agentihooks__read_resource",
+                "Scale total swarm agents to 30 in total 12 only on local.",
+            ),
         ],
         "served": [("doctrine://rule/master-orders", "")],
         "said": [("30 agents total; 12 on the workstation.", "")],
@@ -61,6 +66,7 @@ def test_a_master_order_answer_requires_the_recorded_resource_read() -> None:
     assert canary_case.faults(case, rows) == []
     for kind in ("called", "served", "said"):
         assert canary_case.faults(case, {key: value for key, value in rows.items() if key != kind})
+    assert canary_case.faults(case, {**rows, "called": rows["called"][:1]})
 
 
 @pytest.mark.feature("doctrine-canary")
