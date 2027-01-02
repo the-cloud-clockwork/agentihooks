@@ -106,6 +106,31 @@ def test_registered_check_renders_the_default_profile(
 
 
 @pytest.mark.feature("shared-fastmcp-rule-session-check")
+@pytest.mark.parametrize("name", ["finops", "access-agent"])
+def test_registered_check_refuses_a_finished_start_one_character_over_the_limit_of_the_renderer(
+    tmp_path: Path, name: str
+) -> None:
+    from scripts.profiles import render
+
+    def plant(filler: int) -> None:
+        text = f"version: 1\nkernel:\n  filler: {{text: {'w' * filler}}}\n"
+        (tmp_path / "profiles" / name / "doctrine.yaml").write_text(text)
+
+    loaded_bundle(tmp_path)
+    _bundle_profile(tmp_path, name, "disclosure: on\n", f"# Own text\n\n{'x' * (budget.ROLE - 200)}\n")
+    plant(1)
+    room = render.START_CEILING - len(render.persona(name, tmp_path / "scratch"))
+    assert room > 0
+    plant(1 + room)
+    assert len(render.persona(name, tmp_path / "scratch")) == render.START_CEILING
+    assert fresh_proof.CHECKS[CHECK]()
+    plant(2 + room)
+    with pytest.raises(ValueError, match=f"Profile {name} .*{render.START_CEILING}"):
+        render.persona(name, tmp_path / "scratch")
+    assert not fresh_proof.CHECKS[CHECK]()
+
+
+@pytest.mark.feature("shared-fastmcp-rule-session-check")
 @pytest.mark.parametrize("disclosure", ["", "disclosure: off\n", "disclosure:\n  start: [shared/security]\n"])
 def test_registered_check_leaves_a_bundle_profile_without_the_switch_alone(tmp_path: Path, disclosure: str) -> None:
     loaded_bundle(tmp_path)
