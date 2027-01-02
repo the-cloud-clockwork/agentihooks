@@ -1,0 +1,11 @@
+{
+  "id": "mcp-ended-server-exit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ended-server-names-its-exit",
+  "behaviour": "A tool server that ends during start reports its exit code or signal and bounded final output with environment values removed, preserving failure and a single launch.",
+  "seam": "mcp_daemon.main start with a planted hooks.mcp process",
+  "tests": [
+    "tests/test_mcp_start_exit.py::test_start_names_the_ended_servers_cause_and_last_output",
+    "tests/test_mcp_start_exit.py::test_start_names_a_silent_servers_exit"
+  ]
+}
