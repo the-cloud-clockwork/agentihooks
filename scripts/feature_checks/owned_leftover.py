@@ -79,10 +79,8 @@ def readable(view: Path, pids: Iterable[int]) -> Path:
         process = Path("/proc") / str(pid)
         try:
             owned_unix.descriptor_links(process / "fd")
-        except PermissionError:
-            continue
         except OSError:
-            pass
+            continue
         (view / str(pid)).symlink_to(process)
     return view
 
