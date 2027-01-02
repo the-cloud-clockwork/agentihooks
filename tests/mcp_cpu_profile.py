@@ -191,7 +191,7 @@ async def _client(url: str, home: str, session: str, warm: bool) -> None:
             await asyncio.sleep(max(0, started + index - time.monotonic()))
             reply = await client.call_tool("doctrine_read", {"id": "rule/probe"})
             assert not reply.is_error, reply
-    print(json.dumps({"session": session, "calls": 60}), flush=True)
+    os.write(sys.stdout.fileno(), (json.dumps({"session": session, "calls": 60}) + "\n").encode())
 
 
 def _client_run(url: str, home: str, session: str, warm: bool) -> None:
