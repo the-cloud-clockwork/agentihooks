@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import subprocess
+import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, cast
@@ -13,6 +14,10 @@ from scripts.swarm_v2.herdr.hive_view import Agent
 
 ENDED = frozenset({"finished", "ended", "dead", "stopped", "handed_off"})
 Read = Callable[[str], list[dict[str, Any]]]
+
+
+def reason(failed: Exception) -> str:
+    return str(failed) if isinstance(failed, HiveError) else type(failed).__name__
 
 
 def identity(slug: str, agent: AgentRecord) -> str:
@@ -55,7 +60,8 @@ def collect(
         member, target = item
         try:
             return member, read(target)
-        except (HiveError, OSError, ValueError, subprocess.SubprocessError):
+        except (HiveError, OSError, ValueError, subprocess.SubprocessError) as failed:
+            print(f"hive worker {member} not read: {reason(failed)}", file=sys.stderr, flush=True)
             return member, None
 
     with ThreadPoolExecutor(max_workers=4) as pool:

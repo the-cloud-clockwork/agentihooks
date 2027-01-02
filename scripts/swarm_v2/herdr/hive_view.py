@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from scripts.hive import machine
+from scripts.hive.auth import HiveError
 
 SOURCE = "hive-view"
 CLI = Callable[[list[str]], dict[str, Any]]
@@ -54,13 +55,18 @@ class Projection:
         machine.check_entry_label(hive)
         self.hive, self.cli = hive, cli
 
+    def _ask(self, args: list[str], field: str) -> Any:
+        reply = self.cli(args)
+        if field not in reply:
+            raise HiveError(f"herdr {' '.join(args[:2])}: the answer holds no {field}")
+        return reply[field]
+
     def _workspace(self) -> tuple[str, dict[str, Any] | None]:
-        workspaces = self.cli(["workspace", "list"])["workspaces"]
-        for workspace in workspaces:
+        for workspace in self._ask(["workspace", "list"], "workspaces"):
             if workspace["label"] == self.hive:
                 return workspace["workspace_id"], None
-        created = self.cli(["workspace", "create", "--label", self.hive, "--no-focus"])
-        return created["workspace"]["workspace_id"], created["root_pane"]
+        created = self._ask(["workspace", "create", "--label", self.hive, "--no-focus"], "root_pane")
+        return created["workspace_id"], created
 
     def _report(self, pane: str, agent: Agent) -> None:
         state = "blocked" if agent.state == "waiting" else agent.state
@@ -80,7 +86,6 @@ class Projection:
                 SOURCE,
                 "--title",
                 agent.name,
-                "--clear-state-labels",
                 "--state-label",
                 f"blocked={'waiting' if agent.state == 'waiting' else 'blocked'}",
                 "--token",
@@ -94,7 +99,7 @@ class Projection:
         desired = {agent.key: agent for agent in agents}
         held = held or set()
         workspace, _ = self._workspace()
-        panes = self.cli(["pane", "list", "--workspace", workspace])["panes"]
+        panes = self._ask(["pane", "list", "--workspace", workspace], "panes")
         owned: dict[str, dict[str, Any]] = {}
         stale: list[str] = []
         spares: list[dict[str, Any]] = []
@@ -122,9 +127,8 @@ class Projection:
                 if spares:
                     pane = spares.pop(0)
                 else:
-                    pane = self.cli(["tab", "create", "--workspace", workspace, "--label", agent.name, "--no-focus"])[
-                        "root_pane"
-                    ]
+                    tab = ["tab", "create", "--workspace", workspace, "--label", agent.name, "--no-focus"]
+                    pane = self._ask(tab, "root_pane")
                 self.cli(["pane", "run", pane["pane_id"], f"exec {shlex.join(viewer(agent))}"])
             self._report(pane["pane_id"], agent)
         stale.extend(pane["pane_id"] for pane in spares if desired or owned)

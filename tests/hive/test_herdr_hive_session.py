@@ -244,6 +244,13 @@ def test_a_herdr_that_does_not_answer_in_time_names_its_command_and_nothing_priv
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
+def test_an_unreadable_server_status_names_its_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(subprocess, "run", Mock(return_value=subprocess.CompletedProcess([], 0, "noise", "")))
+    with pytest.raises(HiveError, match="herdr status server"):
+        hive_session.Runtime("fixture", {}).ensure()
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
 def test_an_empty_list_of_herdr_ends_the_pass_with_its_command() -> None:
     with pytest.raises(HiveError, match="herdr workspace list"):
         module().Projection(HIVE, lambda args: {}).sync([agent("first", "pod-a")])

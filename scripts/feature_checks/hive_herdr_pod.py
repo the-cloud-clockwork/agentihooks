@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from scripts.hive import machine, names, registry
+from scripts.hive.auth import HiveError
 from scripts.swarm import naming
 from scripts.swarm.lab_start_check import CannotTell
 from scripts.swarm.store import AgentRecord, connect
@@ -66,7 +67,7 @@ def query(command: list[str], args: list[str]) -> dict[str, Any]:
     result = json.loads(done.stdout)
     if not isinstance(result, dict):
         raise ValueError("the helper inventory is not an object")
-    return cast(dict[str, Any], result)
+    return cast(dict[str, Any], result.get("result", result))
 
 
 def live() -> bool:
@@ -185,5 +186,35 @@ def retained(hive: str, original: list[hive_view.Agent], active: list[hive_view.
     )
 
 
+def silent_contract() -> bool:
+    hive = names.fresh(set())
+    target = f"ssh://worker@{hive}-0:2222"
+    agent = hive_view.Agent("proof", "proof", f"{hive}-0", target, "terminal-0", "codex", "working")
+    pane: dict[str, Any] = {"pane_id": "viewer"}
+    typed: list[str] = []
+
+    def herdr(command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        args = command[command.index("--session") + 2 :]
+        reply = ""
+        if args[1] == "list":
+            reply = json.dumps({"result": {"workspaces": [{"label": hive, "workspace_id": "w"}], "panes": [pane]}})
+        elif args[1] == "run":
+            typed.append(args[-1])
+        elif {"--clear-state-labels", "--state-label"} <= set(args):
+            return subprocess.CompletedProcess(command, 2, "", "cannot set and clear the same metadata field")
+        elif args[1] == "report-metadata":
+            pane["tokens"] = dict(args[at + 1].split("=", 1) for at, arg in enumerate(args) if arg == "--token")
+        return subprocess.CompletedProcess(command, 0, reply, "")
+
+    projection = hive_view.Projection(hive, hive_session.Runtime("proof", {}).cli)
+    with patch.object(subprocess, "run", herdr):
+        try:
+            projection.sync([agent])
+            projection.sync([agent])
+        except (HiveError, ValueError):
+            return False
+    return len(typed) == 1 and pane.get("tokens", {}).get("hive_agent") == agent.key
+
+
 def check() -> bool:
-    return chart_contract() and projection_contract()
+    return chart_contract() and projection_contract() and silent_contract()
