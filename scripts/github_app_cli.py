@@ -1,6 +1,9 @@
 import argparse
+import hashlib
+import json
 import os
 import sys
+import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -9,7 +12,9 @@ from typing import TextIO
 import jwt
 import requests
 
+from scripts.aicode_tokens import atomic_write
 from scripts.github_app import REFUSED, GitAuthRefused, GitHubAppAuth
+from scripts.platform_compat import file_lock
 
 _AUTH: GitHubAppAuth | None = None
 RENEW_SECONDS = 1800
@@ -117,19 +122,36 @@ def is_read(arguments: list[str]) -> bool:
 
 
 def budget(value: str) -> tuple[int, int, int] | None:
+    from scripts.swarm import github_reads
+
+    key = hashlib.sha256(value.encode()).hexdigest()
+    entry = github_reads.home() / f"quota-{key}.json"
     try:
-        reply = requests.get(
-            "https://api.github.com/rate_limit",
-            headers={"Authorization": f"Bearer {value}", "Accept": "application/vnd.github+json"},
-            timeout=10,
-        )
-        headers = reply.headers
-        return (
-            int(headers["X-RateLimit-Remaining"]),
-            int(headers["X-RateLimit-Limit"]),
-            int(headers["X-RateLimit-Reset"]),
-        )
-    except (requests.RequestException, KeyError, ValueError):
+        with file_lock(entry.with_suffix(".lock")):
+            now = time.time()
+            try:
+                kept = json.loads(entry.read_text())
+                reserve = int(os.environ.get("AGENTIHOOKS_GITHUB_READ_RESERVE") or READ_RESERVE)
+                if kept["quota"][0] < reserve and kept["quota"][2] > now:
+                    remaining, limit, reset = kept["quota"]
+                    return remaining, limit, reset
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            reply = requests.get(
+                "https://api.github.com/installation/repositories?per_page=1",
+                headers={"Authorization": f"Bearer {value}", "Accept": "application/vnd.github+json"},
+                timeout=10,
+            )
+            github_reads.charge("github.reserve", "installation/repositories?per_page=1", now)
+            headers = {key.lower(): found for key, found in reply.headers.items()}
+            quota = (
+                int(headers["x-ratelimit-remaining"]),
+                int(headers["x-ratelimit-limit"]),
+                int(headers["x-ratelimit-reset"]),
+            )
+            atomic_write(entry, json.dumps({"at": now, "quota": quota}).encode(), 0o600)
+            return quota
+    except (OSError, requests.RequestException, KeyError, ValueError):
         return None
 
 
@@ -166,6 +188,9 @@ def signed(command: list[str], base: Mapping[str, str]) -> tuple[list[str], dict
 
 
 def main(argv: list[str] | None = None) -> int:
+    from scripts import github_diagnostics
+    from scripts.swarm import github_reads
+
     parser = argparse.ArgumentParser(description="Use GitHub App installation credentials without saving tokens")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("token", help="Print a current installation token for scripts")
@@ -173,6 +198,9 @@ def main(argv: list[str] | None = None) -> int:
     helper.add_argument("operation", choices=("get", "store", "erase"))
     execute = sub.add_parser("exec", help="Refresh GitHub credentials and execute a process")
     execute.add_argument("command", nargs=argparse.REMAINDER)
+    read = sub.add_parser("read", help="Read cached run jobs or immutable job logs")
+    read.add_argument("endpoint")
+    read.add_argument("--cached-only", action="store_true")
     args = parser.parse_args(argv)
     if args.action == "exec" and args.command[:1] == ["--"]:
         args.command = args.command[1:]
@@ -181,19 +209,33 @@ def main(argv: list[str] | None = None) -> int:
             return credential(args.operation, sys.stdin, sys.stdout)
         if args.action == "token":
             print(token())
-        else:
-            if not args.command:
-                parser.error("exec requires a command")
-            env = environment()
-            refusal = reserve_refusal(args.command, env["GH_TOKEN"])
-            if refusal:
+            return 0
+        agent = os.environ.get("AGENTIHOOKS_AGENT_NAME", "")
+        internal = os.environ.get("AGENTIHOOKS_GITHUB_READER", "")
+        if args.action == "read":
+            command = ["api", args.endpoint]
+            env = {} if args.cached_only else environment()
+            if not args.cached_only and (refusal := reserve_refusal(["gh", *command], env["GH_TOKEN"])):
                 print(refusal, file=sys.stderr)
                 return 3
-            try:
+            print(github_diagnostics.read(args.endpoint, agent, args.cached_only, command, env), end="")
+            return 0
+        if not args.command:
+            parser.error("exec requires a command")
+        if not internal and (refusal := github_diagnostics.admit(args.command, agent, time.time())):
+            print(refusal, file=sys.stderr)
+            return 3
+        env = environment()
+        if refusal := reserve_refusal(args.command, env["GH_TOKEN"]):
+            print(refusal, file=sys.stderr)
+            return 3
+        caller = internal or (f"agent.{agent}" if agent else "proc.scripts.github_app_cli.exec")
+        try:
+            with github_reads.calling(caller):
                 os.execvpe(args.command[0], args.command, env)
-            except OSError:
-                print("GitHub credential wrapper could not execute the command", file=sys.stderr)
-                return 127
+        except OSError:
+            print("GitHub credential wrapper could not execute the command", file=sys.stderr)
+            return 127
         return 0
     except (OSError, KeyError, ValueError, GitAuthRefused, jwt.PyJWTError, requests.RequestException):
         print(REFUSED, file=sys.stderr)

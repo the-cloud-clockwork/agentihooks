@@ -130,7 +130,11 @@ def _held_until() -> float:
 
 
 def _quota_reset(now: float, endpoint: str, deadline: Deadline) -> float:
+    from scripts import github_response
+
     resource = "graphql" if endpoint == "graphql" else "core"
+    if until := github_response.reset(github_response.latest(endpoint), now):
+        return until
     try:
         quota = stack.login_source_control().rate_limit(deadline=deadline, resource=resource)
     except (*stack.PORT_ERRORS, TypeError):
