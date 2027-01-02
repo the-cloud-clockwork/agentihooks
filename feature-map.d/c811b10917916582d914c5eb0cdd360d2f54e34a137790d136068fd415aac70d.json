@@ -13,6 +13,7 @@
     "tests/test_github_diagnostics.py::test_concurrent_scan_is_limited_and_the_first_slot_expires",
     "tests/test_github_diagnostics.py::test_cached_diagnostics_do_not_repeat_the_request",
     "tests/test_github_diagnostics.py::test_cached_only_miss_and_paginated_scans_make_no_request",
-    "tests/test_github_response.py::test_registered_response_and_ceiling_check_passes"
+    "tests/test_github_response.py::test_registered_response_and_ceiling_check_passes",
+    "tests/test_github_app_cli.py::test_a_cached_real_reserve_refusal_ends_at_its_named_reset"
   ]
 }
