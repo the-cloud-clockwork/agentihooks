@@ -388,7 +388,9 @@ def default_roots() -> list[Path]:
     from hooks.targets import codex_home
 
     claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()
-    return list(dict.fromkeys([claude, Path.home() / ".claude", codex_home(), Path.home() / ".codex"]))
+    state = Path(os.environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks").expanduser()
+    seats = [folder for folder in (state / "cx", state / "claude-ai", state / "profiles") if folder.is_dir()]
+    return list(dict.fromkeys([claude, Path.home() / ".claude", codex_home(), Path.home() / ".codex", *seats]))
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
