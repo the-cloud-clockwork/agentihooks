@@ -253,8 +253,9 @@ do not split a document. The citation `CI Manifesto §2.1` and the alias `ci#2.1
 
 Without `--home`, the CLI looks for `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`, then for doctrine
 installed in `~/.claude`, `~/.codex` or `~/.copilot`. The [MCP resources](../mcp-tools/index.md) `doctrine://index`
-and `doctrine://<id>` read the home from the headers of the caller's request. Pass `home` where the harness sends
-none, such as Copilot. The server never uses its own environment.
+and `doctrine://<id>` read the home from the headers of the caller's request; a Copilot install writes its home
+into its entry as a fixed header. A request that names no home is refused with the reason. The server never uses
+its own environment.
 The same server also serves the home's documents, skills and templates
 [by address](../mcp-tools/index.md#disclosure), with prompts composed from them.
 

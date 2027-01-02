@@ -52,7 +52,9 @@ The same calls run in a shell as `agentihooks recall search|get|timeline|sources
 ## Disclosure
 
 The server serves the profile home that the caller's request names, and nothing of any other home. A caller whose
-harness sends no home, such as Copilot, sees no document, skill or prompt here.
+request names no home sees no document, skill or prompt here, and a read of a doctrine address is refused with the
+reason. Claude Code and Codex fill the home from the session's own variable; a Copilot install writes it into its
+entry as a fixed header.
 
 The home a request names is a claim that any local process can make, in a header. It chooses which
 doctrine is shown and protects no secret.
