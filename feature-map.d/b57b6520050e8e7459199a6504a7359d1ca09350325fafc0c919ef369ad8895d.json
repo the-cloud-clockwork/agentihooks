@@ -2,7 +2,7 @@
   "id": "power-cut-whole-wiring",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
-  "behaviour": "No release goes out without both power cut proofs. Separate jobs on the same runner class each play five cuts, with independent input keys, report folders and artifacts. The whole proof retains the swarm's hub, hive endpoint, controller and worker behind the keeper. Both promotion consumers require both jobs to succeed and reject failure, cancellation and skipping. The static rule accepts either the serial or split wiring, while the live check requires the independent jobs.",
+  "behaviour": "No release goes out without both power cut proofs. Separate jobs on the same runner class each play five cuts, with independent input keys, report folders and artifacts. The whole proof retains the swarm's hub, hive endpoint, controller and worker behind the keeper. Both promotion consumers require both jobs to succeed and reject failure, cancellation and skipping. The static rule accepts either the serial or split wiring, while the live check requires the independent jobs. The whole play holds the keeper back twice the grace of a starter that gives up and no longer.",
   "seam": "the power-cut and power-cut-whole jobs of Tests and scripts.feature_checks.power_cut_whole.held",
   "semgrep_rule": "power-cut-plays-whole-before-main",
   "live_check": [
@@ -11,6 +11,7 @@
     "scripts.feature_checks.power_cut_whole"
   ],
   "tests": [
+    "tests/chaos/test_power.py::test_the_keeper_is_held_back_twice_the_grace_of_a_starter_that_gives_up_and_no_longer",
     "tests/chaos/test_power_cut_whole.py::test_the_whole_plays_run_in_a_job_of_their_own_and_no_release_goes_out_without_both_jobs_green",
     "tests/chaos/test_power_cut_whole.py::test_the_action_of_the_whole_plays_sets_up_the_same_tools_as_the_action_of_the_keeper_alone",
     "tests/chaos/test_power_cut_whole.py::test_the_action_plays_five_whole_cuts_in_a_row_through_the_gate_module_and_keeps_every_play",

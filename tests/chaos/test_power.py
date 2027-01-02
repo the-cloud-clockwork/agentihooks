@@ -8,6 +8,7 @@ import pytest
 
 from scripts.stream_keeper.service import REPAIR_STEPS
 from tests.chaos import gate, power, tasks
+from tests.chaos.starters import GRACE_S
 from tests.events.nats_server import binary
 
 WAY_AT_ONE_COPY = ("begun", "lowered", "raised", "led")
@@ -164,6 +165,11 @@ def test_the_swarms_starters_wait_out_that_cut_and_are_at_work_behind_the_open_g
         assert (before == after) == one["resumed"], told
     hub = (tmp_path / str(report["cuts"] - 1) / "starters" / "hub.log").read_text(errors="replace")
     assert "launch check failed" not in hub, told
+
+
+@pytest.mark.feature("power-cut-whole-wiring")
+def test_the_keeper_is_held_back_twice_the_grace_of_a_starter_that_gives_up_and_no_longer() -> None:
+    assert power.SCENES["night-whole"].keeper_after_s == 2 * float(GRACE_S)
 
 
 def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence(
