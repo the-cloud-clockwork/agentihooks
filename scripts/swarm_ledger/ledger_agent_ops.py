@@ -77,6 +77,9 @@ def _check_text(op: dict[str, Any], kind: str, task_ids: Any) -> None:
 
 
 def check(op: dict[str, Any], task_ids: Collection[str] = ()) -> None:
+    from scripts.swarm_ledger.repository import flake_runs
+
+    flake_runs.check(op)
     by = op.get("by")
     if not isinstance(by, str) or not AUTHOR_RE.match(by) or by == "operator":
         raise ValueError("agent ops need `by`, an agent name other than operator")
@@ -234,7 +237,7 @@ def _add_item(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return True
     item = {"id": op["id"], "text": op["text"], "comments": []}
     item.update({"done": False} if op["list"] == "followups" else {"answers": []})
-    for field in ("hive", "task", "not_duplicate", "critical"):
+    for field in ("hive", "task", "not_duplicate", "critical", "runs"):
         if field in op:
             item[field] = op[field]
     if op.get("needs_operator"):

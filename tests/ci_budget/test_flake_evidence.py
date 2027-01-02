@@ -108,6 +108,29 @@ def test_an_old_item_without_evidence_keeps_its_shape(monkeypatch: pytest.Monkey
     assert item == {"id": item["id"], "text": "Repair a flaky test", "comments": [], "done": False}
 
 
+@pytest.mark.feature("flake-follow-up-names-its-runs")
+def test_evidence_keeps_ten_newest_masks_before_cutting_and_names_missing_values() -> None:
+    from scripts.swarm_ledger.repository import flake_runs
+
+    secret = "ghp_" + "X" * 36
+    runs = [str(n) for n in range(1, 13)]
+    test = {
+        "runs": runs,
+        "times": {run_id: f"2027-01-02T{int(run_id):02}:00:00Z" for run_id in runs},
+        "reports": [{"run": "12", "errors": [secret + " x" * 150 + "\nsecond line"]}],
+    }
+    found = flakes.evidence(test, "the-cloud-clockwork/agentihooks")
+    assert [row["run"] for row in found["attempts"]] == [str(n) for n in range(12, 2, -1)]
+    assert found["omitted"] == 2
+    first = found["attempts"][0]["message"]
+    assert secret not in first and "[REDACTED:" in first
+    assert len(first) == 200 and "second line" not in first
+    assert found["attempts"][1]["message"] == "none"
+    assert flake_runs.message(" \n ") == "none"
+    missing = flakes.evidence({"runs": ["31"]}, "/local/repo")["attempts"][0]
+    assert (missing["at"], missing["url"], missing["message"]) == ("none", "none", "none")
+
+
 def evidence() -> dict[str, Any]:
     return {
         "attempts": [{"source": "actions", "run": "31", "url": URL, "at": EARLIER, "message": "none"}],

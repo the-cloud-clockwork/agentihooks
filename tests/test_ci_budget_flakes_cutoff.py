@@ -35,7 +35,7 @@ def test_followups_only_count_retry_passes_after_the_latest_test_fix(
     from tests.store_double import StoreDouble
 
     added = []
-    ledger = SimpleNamespace(followup=lambda slug, text: added.append(text))
+    ledger = SimpleNamespace(followup=lambda slug, text, **kwargs: added.append(text))
     store = SimpleNamespace(redis=StoreDouble())
     config = SimpleNamespace(repo="/repo", lab_url="")
     budget = _budget(TEST)
@@ -52,10 +52,10 @@ def test_followups_only_count_retry_passes_after_the_latest_test_fix(
             merged + "\n",
         ),
         "repos/{owner}/{repo}/commits/fix-sha": (".commit.committer.date", landed + "\n"),
-        "repos/{owner}/{repo}/actions/runs/11": (".created_at", "2026-10-22T00:00:00Z\n"),
-        "repos/{owner}/{repo}/actions/runs/12": (".created_at", "2026-10-22T00:00:00Z\n"),
-        "repos/{owner}/{repo}/actions/runs/31": (".created_at", "2026-10-22T00:00:00Z\n"),
-        "repos/{owner}/{repo}/actions/runs/32": (".created_at", last_retry + "\n"),
+        "repos/{owner}/{repo}/actions/runs/11": ("{created_at,html_url}", "2026-10-22T00:00:00Z\n"),
+        "repos/{owner}/{repo}/actions/runs/12": ("{created_at,html_url}", "2026-10-22T00:00:00Z\n"),
+        "repos/{owner}/{repo}/actions/runs/31": ("{created_at,html_url}", "2026-10-22T00:00:00Z\n"),
+        "repos/{owner}/{repo}/actions/runs/32": ("{created_at,html_url}", last_retry + "\n"),
     }
     calls = []
 

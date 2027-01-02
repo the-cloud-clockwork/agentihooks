@@ -61,7 +61,7 @@ class Ledger:
     def state(self, slug: str) -> dict[str, list[dict[str, str]]]:
         return {"tasks": []}
 
-    def followup(self, slug: str, text: str) -> None:
+    def followup(self, slug: str, text: str, **kwargs: object) -> None:
         self.filed.append((slug, text))
 
 

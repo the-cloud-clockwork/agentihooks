@@ -99,7 +99,7 @@ FIELDS = {
     "ack": "by rev",
     "claim": "by item status",
     "set": "by path value status if_state if_match",
-    "add_item": "by list text needs_operator critical hive task not_duplicate worktree",
+    "add_item": "by list text needs_operator critical hive task not_duplicate worktree runs",
     "retext": "by item text worktree",
     "gate_bypass": "by unhandled",
     "gate_lift": "by gate",
@@ -184,6 +184,33 @@ TYPES = {
     "attachments": {"type": "array", "maxItems": 100, "items": {"type": "object"}},
 }
 KIND_TYPES = {
+    "add_item": {
+        "runs": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["attempts", "omitted"],
+            "properties": {
+                "attempts": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["source", "run", "url", "at", "message"],
+                        "properties": {
+                            "source": {"enum": ["actions", "lab"]},
+                            "run": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$"},
+                            "url": {"type": "string", "maxLength": 500},
+                            "at": {"type": "string", "minLength": 1, "maxLength": 40},
+                            "message": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]*$"},
+                        },
+                    },
+                },
+                "omitted": {"type": "integer", "minimum": 0},
+            },
+        }
+    },
     "artifact_add": {"plan": {"type": "boolean"}},
     "freeze_set": {
         "only": {"type": "boolean"},

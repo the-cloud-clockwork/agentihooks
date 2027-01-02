@@ -55,7 +55,7 @@ def refreshed(artifact: dict[str, Any], lab_url: str) -> tuple[list[str], list[s
     from tests.store_double import StoreDouble
 
     filed: list[str] = []
-    ledger: Any = SimpleNamespace(followup=lambda slug, text: filed.append(text))
+    ledger: Any = SimpleNamespace(followup=lambda slug, text, **kwargs: filed.append(text))
     store: Any = SimpleNamespace(redis=StoreDouble())
     actions = budget.refresh("sw", swarm(lab_url), store, ledger, defects.REFRESH_MS, run=_gh([], artifact))
     return filed, actions
@@ -177,7 +177,7 @@ def refreshed_after_repair(lab_url: str) -> tuple[list[str], list[str]]:
         return subprocess.CompletedProcess(command, 0, f"{answer}\n", "")
 
     filed: list[str] = []
-    ledger: Any = SimpleNamespace(followup=lambda slug, text: filed.append(text))
+    ledger: Any = SimpleNamespace(followup=lambda slug, text, **kwargs: filed.append(text))
     store: Any = SimpleNamespace(redis=StoreDouble())
     actions = budget.refresh("sw", swarm(lab_url), store, ledger, defects.REFRESH_MS, run=run)
     return filed, actions

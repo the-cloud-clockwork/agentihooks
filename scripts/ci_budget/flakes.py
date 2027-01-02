@@ -20,6 +20,7 @@ from urllib.parse import urlencode
 from scripts.ci_budget import defects, seconds
 from scripts.swarm import github_reads, lab_control
 from scripts.swarm.store import SwarmError
+from scripts.swarm_ledger.repository import flake_runs
 
 if TYPE_CHECKING:
     from scripts.swarm.ledger_client import LedgerClient
@@ -100,6 +101,38 @@ def text(test: dict) -> str:
     )
 
 
+def evidence(test: dict[str, Any], repo: str) -> dict[str, Any]:
+    times = test.get("times", {})
+    current = sorted(test["runs"], key=lambda run_id: flake_runs.stamp(times.get(run_id, "none")), reverse=True)
+    rows = []
+    for run_id in current[: flake_runs.LIMIT]:
+        source = test.get("sources", {}).get(run_id, "actions")
+        fallback = (
+            f"https://github.com/{repo}/actions/runs/{run_id}" if re.fullmatch(r"[\w.-]+/[\w.-]+", repo) else "none"
+        )
+        url = test.get("links", {}).get(run_id, fallback) if source == "actions" else "none"
+        error = next(
+            (
+                str(error)
+                for report in test.get("reports", [])
+                if str(report.get("run")) == run_id
+                for error in report.get("errors", [])
+                if error
+            ),
+            "none",
+        )
+        rows.append(
+            {
+                "source": source,
+                "run": run_id,
+                "url": url,
+                "at": times.get(run_id, "none"),
+                "message": flake_runs.message(error),
+            }
+        )
+    return {"attempts": rows, "omitted": len(current) - len(rows)}
+
+
 def _github(repo: str, endpoint: str, jq: str, run: Callable) -> str:
     return run(
         ["gh", "api", f"repos/{{owner}}/{{repo}}/{endpoint}", "--jq", jq],
@@ -124,14 +157,22 @@ def _since_fix(repo: str, branch: str, test: dict[str, Any], run: Callable) -> t
     )
     repaired = merged or _github(repo, f"commits/{commit}", ".commit.committer.date", run)
     sources: dict[str, str] = test.get("sources") or {}
-    times: dict[str, str] = test.get("times") or {}
+    times: dict[str, str] = test.setdefault("times", {})
+    links: dict[str, str] = test.setdefault("links", {})
     current, before = [], []
     for run_id in test["runs"]:
         lab = sources.get(run_id) == "lab"
         if lab and run_id not in times:
             current.append(run_id)
             continue
-        created = times[run_id] if lab else _github(repo, f"actions/runs/{run_id}", ".created_at", run)
+        if lab:
+            created = times[run_id]
+        else:
+            fetched = _github(repo, f"actions/runs/{run_id}", "{created_at,html_url}", run)
+            record = json.loads(fetched) if fetched.startswith("{") else {"created_at": fetched}
+            created = times[run_id] = record["created_at"]
+            if record.get("html_url"):
+                links[run_id] = record["html_url"]
         (before if seconds(created) < seconds(repaired) else current).append(run_id)
     return current, before
 
@@ -155,7 +196,9 @@ def refresh(
         defects._skipped("reading the flake budget", exc)
         return []
     actions = []
+    reports = {test["test"]: test for test in found.get("retried", [])}
     for test in found.get("over_budget", []):
+        test = {**reports.get(test["test"], {}), **test}
         raised = defects.key(slug, "flaky", test["test"])
         if redis.exists(raised):
             continue
@@ -165,7 +208,8 @@ def refresh(
                 actions.append(f"{len(before)} retry passes were before the newest test change")
             if not current:
                 continue
-            sent = ledger.followup(slug, text({**test, "runs": current}))
+            counted = {**test, "runs": current}
+            sent = ledger.followup(slug, text(counted), runs=evidence(counted, config.repo))
         except (*READ_ERRORS, SwarmError) as exc:
             defects._skipped("one flaky test", exc)
             continue

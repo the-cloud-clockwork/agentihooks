@@ -3,6 +3,7 @@ import json
 import subprocess
 import zipfile
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -52,7 +53,7 @@ def swarm():
 
     store = SimpleNamespace(redis=StoreDouble())
     ledger = SimpleNamespace(added=[])
-    ledger.followup = lambda slug, text: ledger.added.append((slug, text))
+    ledger.followup = lambda slug, text, **kwargs: ledger.added.append((slug, text))
     return store, SimpleNamespace(repo="/repo", lab_url=""), ledger
 
 
@@ -200,7 +201,7 @@ def test_a_followup_the_ledger_refuses_is_not_sent_again(swarm):
     store, config, ledger = swarm
     refused = []
 
-    def refuse(slug, text):
+    def refuse(slug: str, text: str, **kwargs: Any) -> bool:
         refused.append(text)
         return False
 
@@ -214,12 +215,12 @@ def test_a_followup_the_ledger_refuses_is_not_sent_again(swarm):
 def test_a_followup_that_fails_to_reach_the_ledger_is_retried_next_interval(swarm, capsys, error):
     store, config, ledger = swarm
 
-    def unreachable(slug, text):
+    def unreachable(slug: str, text: str, **kwargs: Any) -> None:
         raise error("ledger down")
 
     ledger.followup = unreachable
     assert flakes.refresh("sw", config, store, ledger, NOW_MS, run=_gh([], _budget(TEST, OTHER))) == []
     assert capsys.readouterr().err == "ci budget skipped one flaky test: ledger down\n" * 2
-    ledger.followup = lambda slug, text: ledger.added.append((slug, text))
+    ledger.followup = lambda slug, text, **kwargs: ledger.added.append((slug, text))
     flakes.refresh("sw", config, store, ledger, NOW_MS + defects.REFRESH_MS, run=_gh([], _budget(TEST)))
     assert ledger.added == [("sw", TEXT)]

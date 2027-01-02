@@ -17,6 +17,7 @@ import { readWorkspace } from "./api.js";
 import { closedMore, firstPage, moreButton, openMore } from "./pages.js";
 import { held, snowflake } from "./freezes.js";
 import { prepareFrozenView, viewCount, viewItems, viewVisible } from "./frozen_view.js";
+import { flakeRuns } from "./flake_runs.js";
 
 function scopeDot(key, item) {
   if (item.done) return null;
@@ -55,7 +56,8 @@ function checkRow(list, item, n, titleText, descText) {
   box.checked = !!item.done;
   box.addEventListener("change", () => toggle(key, box.checked, "done"));
   const body = h("div", {}, h("div", { class: "text", text: titleText }),
-    descText ? h("p", { class: "desc", text: descText }) : null);
+    descText ? h("p", { class: "desc", text: descText }) : null,
+    list === "followups" ? flakeRuns(item.runs) : null);
   const row = h("div", { class: "row" }, box, n ? h("span", { class: "num", text: `${n}.` }) : null, body, itemActions(key, item));
   return h("li", { class: itemClass(item, key), id: `item-${list}-${item.id}` }, holdMark(key), row, commentsView(key, item.comments));
 }

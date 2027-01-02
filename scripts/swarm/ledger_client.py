@@ -452,6 +452,8 @@ class LedgerClient:
         try:
             self._call(slug, [op])
         except LedgerRefused as exc:
+            if "runs" in op:
+                raise
             print(f"swarm notice dropped, the ledger refused it: {exc}", file=sys.stderr)
             return False
         return True
@@ -577,8 +579,18 @@ class LedgerClient:
                 refused.update(named or [op["item"] for op in batch])
         return refused
 
-    def followup(self, slug, text, needs_operator=False, by="swarm"):
-        flag = {"needs_operator": True} if needs_operator else {}
+    def followup(
+        self,
+        slug: str,
+        text: str,
+        needs_operator: bool = False,
+        by: str = "swarm",
+        *,
+        runs: dict[str, Any] | None = None,
+    ) -> bool | None:
+        flag: dict[str, Any] = {"needs_operator": True} if needs_operator else {}
+        if runs is not None:
+            flag["runs"] = runs
         return self._write(slug, _op("add_item", by, list="followups", text=text, **flag), "item")
 
     def followup_once(self, slug, text, by, op_id):
