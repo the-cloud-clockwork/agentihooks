@@ -334,7 +334,9 @@ def test_a_front_door_named_by_a_profile_holds_with_the_switch_on(
     manifest.write_text(manifest.read_text() + "disclosure:\n  skills: [role-skill]\n")
     _switch(monkeypatch, True)
     out = _rendered()
-    assert [path.parent.name for path in (out / "skills").glob("*/SKILL.md")] == ["role-skill"]
+    named = json.loads((out / "settings.json").read_text())["skillOverrides"]
+    assert {path.parent.name for path in (out / "skills").glob("*/SKILL.md")} == {"role-skill", *named}
+    assert named and "role-skill" not in named
     assert render.binding.inspect(out, "rb-role", "claude")["skills"] == ["role-skill"]
     assert "<!-- doctrine: " not in (out / "CLAUDE.md").read_text()
 
