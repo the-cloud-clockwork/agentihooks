@@ -1,0 +1,14 @@
+{
+  "id": "push-pause-passes-held-commit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-refused-push-moves-clock",
+  "behaviour": "A push whose commit the remote branch already holds, as after the stop hook pushed it, passes the pause between two pushes at once. A refused push leaves the allowed second where it was, a real push sets it again, and a new commit on any named branch still waits.",
+  "seam": "hooks.context.prepush_guard._crowded on a repository with a real remote and a given clock",
+  "tests": [
+    "tests/context/test_prepush_guard.py::test_a_refused_push_leaves_the_allowed_second_where_it_was",
+    "tests/context/test_prepush_guard.py::test_a_commit_the_stop_hook_already_pushed_passes_and_the_next_one_waits_from_that_push",
+    "tests/context/test_prepush_guard.py::test_a_held_commit_does_not_carry_a_new_one_to_another_branch_past_the_pause",
+    "tests/context/test_prepush_guard.py::test_the_registered_pause_check_passes_and_fails_once_a_held_commit_waits",
+    "tests/context/test_prepush_guard.py::test_the_registered_pause_check_fails_once_a_new_commit_goes_at_once"
+  ]
+}

@@ -747,6 +747,7 @@ def test_a_bare_push_reads_the_remote_and_branch_it_pushes_to(repo):
     _pushed(repo, "feature/x", (1000, "update by push"), remote="upstream")
     _git(repo, "config", "remote.pushDefault", "upstream")
     _git(repo, "update-ref", "refs/remotes/upstream/feature/x", "HEAD")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "next")
     assert "the last push to feature/x was 10 s ago" in _spacing(repo, "git push", 1010)
     assert _spacing(repo, "git push origin", 1010) is None
 
@@ -771,6 +772,70 @@ def test_a_push_to_a_path_rather_than_a_named_remote_is_not_spaced(repo, tmp_pat
     (target / "work").write_text(f"{zero} {zero} t <t@example.com> 1000 +0000\tupdate by push\n")
     assert _spacing(repo, f"git push {target} HEAD", 1010) is None
     assert _spacing(repo, "git push origin HEAD", 1010) is not None
+
+
+@pytest.fixture
+def published(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    remote = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    _git(repo, "remote", "add", "origin", str(remote))
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "@1000 +0000")
+    _git(repo, "push", "-q", "origin", "HEAD:work")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "fix")
+    return repo
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+def test_a_refused_push_leaves_the_allowed_second_where_it_was(published: Path) -> None:
+    refusals = [str(_spacing(published, "git push origin HEAD", now)) for now in (1120, 1180)]
+
+    assert all("push work after 00:21:40 UTC" in refusal for refusal in refusals)
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+def test_a_commit_the_stop_hook_already_pushed_passes_and_the_next_one_waits_from_that_push(
+    published: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.gates import push_stop
+
+    assert _spacing(published, "git push origin HEAD", 1267) is not None
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "@1292 +0000")
+    assert push_stop.push(push_stop.Tree(published, "work", False, 1, 1), "work", 30)
+
+    assert _spacing(published, "git push origin HEAD", 1380) is None
+    assert _spacing(published, "git push origin work", 1380) is None
+
+    _git(published, "commit", "-q", "--allow-empty", "-m", "next")
+    assert "push work after 00:26:32 UTC" in str(_spacing(published, "git push origin HEAD", 1380))
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+def test_a_held_commit_does_not_carry_a_new_one_to_another_branch_past_the_pause(published: Path) -> None:
+    _git(published, "push", "-q", "origin", "HEAD~1:other")
+
+    assert _spacing(published, "git push origin HEAD~1:other", 1010) is None
+    assert "the last push to other was 10 s ago" in str(
+        _spacing(published, "git push origin HEAD~1:work HEAD:other", 1010)
+    )
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+def test_the_registered_pause_check_passes_and_fails_once_a_held_commit_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import fresh_proof
+
+    check = fresh_proof.CHECKS["push-pause-held-commit"]
+    assert check()
+
+    monkeypatch.setattr(prepush_guard, "_held", lambda *_: False)
+    assert not check()
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+def test_the_registered_pause_check_fails_once_a_new_commit_goes_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import fresh_proof
+
+    monkeypatch.setattr(prepush_guard, "_held", lambda *_: True)
+    assert not fresh_proof.CHECKS["push-pause-held-commit"]()
 
 
 @pytest.mark.feature("guards-read-set-variables")
