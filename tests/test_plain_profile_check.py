@@ -48,6 +48,59 @@ def test_the_check_fails_once_a_floor_leaves_the_start_or_the_whole_text_loads(
     assert fresh_proof.CHECKS["plain-profile-on-demand"]() is expected
 
 
+def with_switched_profile(root: Path, whole: Collection[str]) -> None:
+    """Give the bundle a plain profile that says disclosure on and holds the named documents whole at its start."""
+    with_plain_profile(root, None)
+    titles = {
+        "shared/precedence": "Precedence",
+        "shared/code-is-the-source-of-truth-hard-floor": "Code Is the Source of Truth (HARD FLOOR)",
+        "shared/security": "Security",
+    }
+    kernel = {
+        name: {
+            "path": ".claude/CLAUDE.md" if name in titles else f".claude/rules/{name.removeprefix('rule/')}.md",
+            "heading": titles.get(name, name.removeprefix("rule/")),
+        }
+        for name in plain_profile.WHOLE
+        if name in whole
+    }
+    documents = {"shared": {"path": ".claude/CLAUDE.md", "title": "Shared"}}
+    (root / "doctrine.yaml").write_text(yaml.safe_dump({"version": 1, "documents": documents, "kernel": kernel}))
+    manifest = {"name": plain_profile.PROFILE, "disclosure": True}
+    (root / "profiles" / plain_profile.PROFILE / "profile.yml").write_text(yaml.safe_dump(manifest))
+
+
+@pytest.mark.feature("plain-profile-on-demand")
+@pytest.mark.parametrize(
+    ("whole", "expected"),
+    [
+        (plain_profile.WHOLE, True),
+        *((set(plain_profile.WHOLE) - {name}, False) for name in plain_profile.WHOLE),
+    ],
+)
+def test_the_check_reads_a_switched_profile_and_fails_once_a_floor_leaves_its_start(
+    tmp_path: Path, whole: Collection[str], expected: bool
+) -> None:
+    loaded_bundle(tmp_path / "bundle")
+    with_switched_profile(tmp_path / "bundle", whole)
+    assert fresh_proof.CHECKS["plain-profile-on-demand"]() is expected
+
+
+@pytest.mark.feature("plain-profile-on-demand")
+def test_the_check_fails_once_a_switched_profile_does_not_read_a_rule_back_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.profiles import doctrine
+
+    read = doctrine.read
+    loaded_bundle(tmp_path / "bundle")
+    with_switched_profile(tmp_path / "bundle", plain_profile.WHOLE)
+    monkeypatch.setattr(
+        doctrine, "read", lambda home, name: read(home, name)[:-2] if name == MOVED else read(home, name)
+    )
+    assert fresh_proof.CHECKS["plain-profile-on-demand"]() is False
+
+
 @pytest.mark.feature("plain-profile-on-demand")
 def test_the_check_fails_once_a_moved_rule_is_not_read_back_whole(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

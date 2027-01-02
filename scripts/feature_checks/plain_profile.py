@@ -17,6 +17,13 @@ FLOORS = (
     "rule/operator-protections",
     "rule/wsl-restart",
 )
+WHOLE = (
+    "shared/precedence",
+    "shared/code-is-the-source-of-truth-hard-floor",
+    "shared/security",
+    "rule/operator-protections",
+    "rule/wsl-restart",
+)
 
 
 def on_demand() -> bool:
