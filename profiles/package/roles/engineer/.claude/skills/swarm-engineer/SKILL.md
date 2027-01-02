@@ -136,7 +136,7 @@ follow-up through the api, or block the task.
 
 A Proofs run on your branch is a tool, not a condition of a landing, with one
 exception: `land` asks for a type proof when dev gained Python that touches
-yours, and prints its commands. Use a run to see a test red, or to check
+yours, or changed the type settings, lock file or proof workflow, and prints its commands. Use a run to see a test red, or to check
 something the prepush check cannot:
 
 ```bash

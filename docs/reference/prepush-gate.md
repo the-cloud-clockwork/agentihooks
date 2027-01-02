@@ -344,10 +344,21 @@ when a change in another file repaired it. A landing goes when GitHub does not a
 
 `land` also refuses the push when the Python `dev` gained since the landed code was last proven touches that code and no
 landing proof of the rebased tree is green. A gained file touches a landed one when it is the same file, a module the landed
-one imports, or a file that imports the landed one. A package initializer that a file only passes through, as in
+one imports, or a file that reads what the landing changed of the landed one. A package initializer that a file only passes through, as in
 `from pkg import module` or `from pkg.module import name`, touches nothing. It does when the file can take a name from it:
 `from pkg import NAME`, `from pkg import *`, `import pkg`, `import pkg.module` without `as`, or a module whose name the
-initializer binds itself. The refusal names each pair and the commands of the proof. The rebased head goes to a branch of
+initializer binds itself.
+
+A gained file that imports a landed module reads what changed when it takes a name whose own statement differs, that
+uses such a name, or that comes from another landed module. So a new test that only reads the unchanged `CHECKS` of
+`scripts/swarm/fresh_proof.py` asks for nothing when a landing changed another part of that file. A function that
+declares what it returns counts without its body. When the reads cannot be told, as with `from module import *`,
+`import pkg.module` without `as`, or a module handed on whole, the file touches the landed one.
+
+`uv.lock`, `.github/workflows/proofs.yml` and the `[tool.basedpyright]` table of `pyproject.toml` decide every type
+proof, so a change of one on `dev` asks again whenever the landing holds Python: `uv.lock touches every type proof`.
+
+The refusal names each pair and the commands of the proof. The rebased head goes to a branch of
 its own, since no guard lets an agent force its old one:
 
 ```text

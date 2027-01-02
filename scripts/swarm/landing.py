@@ -9,6 +9,7 @@ import subprocess
 import symtable
 import sys
 import time
+import tomllib
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, redirect_stderr
 from functools import partial
@@ -21,7 +22,16 @@ from scripts import ci_prepush, type_gate
 from scripts.ci_lab import lint_landing
 from scripts.ci_prepush import type_proof
 from scripts.gates import entry as gate_entry
-from scripts.swarm import expert_commands, expert_launch, expert_lineage, git_https, publish, publish_queue, stack
+from scripts.swarm import (
+    expert_commands,
+    expert_launch,
+    expert_lineage,
+    git_https,
+    landed_names,
+    publish,
+    publish_queue,
+    stack,
+)
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, SwarmError
 
@@ -29,6 +39,8 @@ ATTEMPTS = 5
 TYPED_PUSH = "git push origin HEAD:dev"
 REASON_LINES = 40
 STOOD = "land.stood"
+SETTINGS = "pyproject.toml"
+DECIDING = ("uv.lock", ".github/workflows/proofs.yml")
 Guard = Callable[[Path, str], None]
 
 
@@ -181,7 +193,7 @@ def _stand(root: Path, asked: type_proof.Asked) -> None:
 
 
 def _ungraded(root: Path) -> None:
-    """Raise the Python dev gained since the kept commit that touches the landed Python, with the way to a type proof of
+    """Raise what dev gained since the kept commit that touches the landed Python, with the way to a type proof of
     both, unless GitHub holds a green one of HEAD's tree or does not answer."""
     stood, base = _stood(root), publish.git(root, "merge-base", ci_prepush.BASE, "HEAD")
     if not (touching := _touching(root, stood.read_text(), base)) or not (asked := _asked(root)):
@@ -205,15 +217,15 @@ def _ungraded(root: Path) -> None:
     if more := len(touching[REASON_LINES:]):
         named += f"\nand {more} more"
     raise SwarmError(
-        f"dev gained Python that touches this landing and no {type_proof.landing_kind()} proof of the rebased tree is green, nothing was "
+        f"dev gained Python or type settings that touch this landing and no {type_proof.landing_kind()} proof of the rebased tree is green, nothing was "
         f"pushed:\n{named}\nBefore you land this tree again, {following}"
     )
 
 
 def _touching(root: Path, older: str, base: str) -> list[str]:
-    """Name each Python file dev gained from older to base beside each landed one it touches: the same file, a module
-    the landed one imports, or a file that imports the landed one, save an import that only passes through a package
-    initializer."""
+    """Name what decides every type proof and changed on dev from older to base, and each Python file dev gained beside
+    each landed one it touches: the same file, a module the landed one imports, or a file that reads what the landing
+    changed of it, save an import that only passes through a package initializer."""
 
     def imports(since: str, until: str) -> dict[str, set[str]]:
         names = publish.git(root, "diff", "--name-only", "--no-renames", since, until, "--", "*.py").splitlines()
@@ -221,14 +233,43 @@ def _touching(root: Path, older: str, base: str) -> list[str]:
 
     if older == base or not (landed := imports(base, "HEAD")):
         return []
-    return [
+    modules = {type_gate.module_name(own) for own in landed}
+    return _settling(root, older, base) + [
         f"{new} touches {own}"
         for new, read in imports(older, base).items()
         for own, drawn in landed.items()
         if new == own
         or (type_gate.module_name(new) in drawn and not _passes(root, own, new, older))
-        or (type_gate.module_name(own) in read and not _passes(root, new, own, older))
+        or (
+            type_gate.module_name(own) in read
+            and not _passes(root, new, own, older)
+            and _reads(root, new, own, base, modules)
+        )
     ]
+
+
+def _settling(root: Path, older: str, base: str) -> list[str]:
+    """Name the lock file, the proof workflow and the type settings that changed on dev from older to base."""
+
+    def settings(commit: str) -> object:
+        try:
+            return tomllib.loads(publish.git(root, "show", f"{commit}:{SETTINGS}")).get("tool", {}).get("basedpyright")
+        except (SwarmError, ValueError):
+            return None
+
+    names = publish.git(root, "diff", "--name-only", "--no-renames", older, base, "--", *DECIDING).splitlines()
+    if settings(older) != settings(base):
+        names.append(SETTINGS)
+    return [f"{name} touches every type proof" for name in names]
+
+
+def _reads(root: Path, reader: str, changed: str, base: str, modules: set[str]) -> bool:
+    """Whether a file can read what the landing changed of a module it imports, also when that cannot be told."""
+    try:
+        before, after = publish.git(root, "show", f"{base}:{changed}"), (root / changed).read_text()
+        return landed_names.reads(reader, (root / reader).read_text(), changed, before, after, modules)
+    except (OSError, SyntaxError, ValueError, SwarmError):
+        return True
 
 
 def _imported(root: Path, name: str) -> set[str]:
