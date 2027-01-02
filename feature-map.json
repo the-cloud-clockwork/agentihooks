@@ -3,7 +3,7 @@
   "features": [
     {
       "id": "engineer-disclosure-rollout",
-      "origin": "operator",
+      "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t11-1",
       "behaviour": "A nearer disclosure mapping restores the environment decision while undeclared descendants inherit an explicit switch. Intentional whole kernel sources remain readable without duplicate faults, while altered sources and every additional loaded copy remain refused.",
       "seam": "Profile inheritance resolution and the public doctrine drift check against compiler kernel entries",
