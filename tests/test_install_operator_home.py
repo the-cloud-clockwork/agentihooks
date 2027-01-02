@@ -115,3 +115,36 @@ def test_the_way_back_restores_the_listed_home(
     monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", False)
     _start(machine)
     assert files() == before
+
+
+@pytest.mark.feature("profile-list-says-off")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+def test_a_profile_with_a_list_can_say_off(machine: Any, plain: dict[str, Path], target: str) -> None:
+    assert "FIVE DIGEST MARKER" in _start(machine, target)
+    manifest = plain["profiles"] / "plain" / "profile.yml"
+    manifest.write_text(manifest.read_text() + "  switch: off\n")
+    _commit(plain["bundle"], "off beside the list")
+    text = _start(machine, target)
+    assert "FIVE DIGEST MARKER" not in text
+    assert "# Doctrine on demand" in text
+    assert "/bundle-skill" in text and "- skill/pkg-skill — " in text
+
+
+@pytest.mark.feature("profile-list-says-off")
+def test_a_switch_beside_a_list_holds_on_or_off_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import config
+    from hooks.doctrine.schema import DoctrineError
+    from scripts.profiles import doctrine, native
+
+    dirs = [("seat", tmp_path)]
+    manifest = tmp_path / "profile.yml"
+    for environment in (True, False):
+        monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", environment)
+        for value, expected in (("  switch: off\n", False), ("  switch: on\n", True), ("", environment)):
+            manifest.write_text(f"disclosure:\n  skills: [handoff]\n{value}")
+            assert native.switched(dirs) is expected
+            found = doctrine.declared(dirs, strict=True)
+            assert found is not None and found.skills == ("handoff",)
+    manifest.write_text("disclosure:\n  skills: [handoff]\n  switch: sometimes\n")
+    with pytest.raises(DoctrineError, match="switch"):
+        native.switched(dirs)
