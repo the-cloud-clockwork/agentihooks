@@ -125,6 +125,15 @@ def test_the_watchdog_of_a_neighbour_upload_never_names_the_upload_beside_it(tmp
 
 
 @pytest.mark.feature("unit-coverage-upload-beside")
+def test_the_upload_beside_the_steps_gives_every_input_the_retried_upload_gives() -> None:
+    action = yaml.safe_load((BESIDE.parent / "action.yml").read_text())
+    uploads = [step for step in action["runs"]["steps"] if step.get("uses", "").startswith("actions/upload-artifact@")]
+    assert {step["uses"] for step in uploads} == {"actions/upload-artifact@v4"}
+    for step in uploads:
+        assert {f"INPUT_{name.upper()}" for name in step["with"]} | {"INPUT_COMPRESSION-LEVEL"} == set(INPUTS)
+
+
+@pytest.mark.feature("unit-coverage-upload-beside")
 @pytest.mark.parametrize("how", ["failed", "hung", "never-started"])
 def test_an_upload_that_does_not_arrive_is_left_to_the_retried_upload(tmp_path: Path, how: str) -> None:
     env, workspace = _runner(tmp_path), tmp_path / "workspace"
