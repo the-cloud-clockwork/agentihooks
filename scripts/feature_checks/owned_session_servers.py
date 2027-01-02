@@ -108,10 +108,10 @@ def hung_ended(root: Path) -> bool:
     subprocess.run(router, cwd=ROOT, check=True, capture_output=True, timeout=30)
     pid = int((root / "hung.pid").read_text())
     hours = count(0, 3600)
-    looks = []
+    looks: list[str] = []
 
     def gone_after_a_sweep() -> bool:
-        looks.append(swept(root, next(hours)))
+        looks.append(repr(swept(root, next(hours))))
         return not running(pid)
 
     gone = waited(gone_after_a_sweep)

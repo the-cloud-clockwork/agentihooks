@@ -47,7 +47,7 @@ def test_twenty_consecutive_whole_file_passes_under_load(tmp_path: Path) -> None
             worker.terminate()
         for worker in workers:
             try:
-                worker.wait(timeout=5)
+                worker.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 worker.kill()
-                worker.wait(timeout=5)
+                worker.wait(timeout=10)
