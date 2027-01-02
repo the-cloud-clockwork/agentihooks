@@ -227,8 +227,10 @@ def test_a_malformed_case_file_is_refused_by_name(tmp_path: Path, text: str, sai
 
 @pytest.mark.feature("doctrine-canary")
 def test_an_unknown_case_name_and_an_empty_folder_are_refused(tmp_path: Path) -> None:
-    with pytest.raises(CanaryError, match="no canary cases"):
-        canary_case.load_all(tmp_path)
+    for folder in (tmp_path, tmp_path / "missing"):
+        with pytest.raises(CanaryError) as refused:
+            canary_case.load_all(folder)
+        assert str(refused.value) == f"no canary cases in {folder}"
     with pytest.raises(CanaryError, match="no case absent"):
         canary_case.load_all(CASES, ["absent"])
     assert [case.name for case in canary_case.load_all(CASES, ["release-dance"])] == ["release-dance"]
