@@ -131,6 +131,26 @@ def test_registered_check_refuses_a_finished_start_one_character_over_the_limit_
 
 
 @pytest.mark.feature("shared-fastmcp-rule-session-check")
+def test_registered_check_refuses_a_codex_start_of_a_switched_master_over_the_limit(tmp_path: Path) -> None:
+    from scripts.profiles import codex_master, render
+
+    def longest(filler: int) -> int:
+        text = f"version: 1\nkernel:\n  filler: {{text: {'w' * filler}}}\n"
+        (tmp_path / "profiles" / "master" / "doctrine.yaml").write_text(text)
+        start = render.persona("master", tmp_path / "scratch")
+        return max(len(codex_master.persona(start, push)) for push in (False, True))
+
+    loaded_bundle(tmp_path)
+    _bundle_profile(tmp_path, "master", "disclosure: on\n", f"# Own text\n\n{'x' * (budget.ROLE - 200)}\n")
+    room = render.START_CEILING - longest(1)
+    assert room > 0
+    assert longest(1 + room) == render.START_CEILING
+    assert fresh_proof.CHECKS[CHECK]()
+    assert longest(2 + room) == render.START_CEILING + 1
+    assert not fresh_proof.CHECKS[CHECK]()
+
+
+@pytest.mark.feature("shared-fastmcp-rule-session-check")
 @pytest.mark.parametrize("disclosure", ["", "disclosure: off\n", "disclosure:\n  start: [shared/security]\n"])
 def test_registered_check_leaves_a_bundle_profile_without_the_switch_alone(tmp_path: Path, disclosure: str) -> None:
     loaded_bundle(tmp_path)
