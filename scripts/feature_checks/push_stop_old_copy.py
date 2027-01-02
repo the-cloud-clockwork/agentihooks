@@ -5,6 +5,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from scripts.gates import push_stop
@@ -51,7 +52,7 @@ def _stop(root: Path, old: Path, newer: Path) -> bool:
     now = int(time.time() * 1000)
     url = "https://github.com/proof/stop/actions/runs/123"
     held = {"until": now + 60_000, "on": {"kind": "checks", "target": url}}
-    metadata = {"head_sha": _git(newer, "rev-parse", "HEAD"), "status": "in_progress"}
+    metadata: dict[str, Any] = {"head_sha": _git(newer, "rev-parse", "HEAD"), "status": "in_progress"}
     metadata["repository"] = {"full_name": "proof/stop"}
     task = {"id": who.task, "kind": "code", "pr_url": ""}
     ledger = SimpleNamespace(state=lambda slug: {"tasks": [task], "_meta": {"events": []}})

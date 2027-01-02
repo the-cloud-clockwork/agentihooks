@@ -133,12 +133,14 @@ def covered_copy(tree: Tree, found: list[Tree], name: str, left: "Callable[[], f
             if bounded_git(newer.path, left, "rev-parse", "--path-format=absolute", "--git-common-dir") != common:
                 continue
             head = bounded_git(newer.path, left, "rev-parse", "HEAD")
+            if bounded_git(newer.path, left, "rev-list", head, "--not", "--remotes=origin"):
+                continue
             cherry = bounded_git(tree.path, left, "-c", "patchid.stable=true", "cherry", head, "HEAD")
             equivalent = {line[2:] for line in cherry.splitlines() if line.startswith("- ")}
             if unpublished and unpublished <= equivalent:
                 return True
     except (OSError, subprocess.SubprocessError, TimeoutError, ValueError):
-        pass
+        return False
     return False
 
 
@@ -152,7 +154,8 @@ def run_metadata(endpoint: str, seconds: float) -> dict[str, Any]:
         return {}
     with github_reads.calling("push-stop"):
         body = stack.login_source_control().download(endpoint, deadline=Deadline.after(seconds))
-    return json.loads(body)
+    metadata = json.loads(body)
+    return metadata if isinstance(metadata, dict) else {}
 
 
 def gate_refusal(tree: Tree, budget: "Callable[[], float]") -> str | None:
@@ -393,14 +396,16 @@ class PushStop:
                 if not run or not repository or run[1].lower() != f"{repository[1]}/{repository[2]}".lower():
                     continue
                 metadata = run_metadata(f"repos/{run[1]}/actions/runs/{run[2]}", self.left())
+                source = metadata.get("repository")
                 if (
                     metadata.get("head_sha") == head
-                    and metadata.get("repository", {}).get("full_name", "").lower() == run[1].lower()
-                    and metadata.get("status") in {"queued", "in_progress", "waiting", "pending", "requested"}
+                    and isinstance(source, dict)
+                    and str(source.get("full_name", "")).lower() == run[1].lower()
+                    and metadata.get("status") in ("queued", "in_progress", "waiting", "pending", "requested")
                 ):
                     return url
         except (OSError, subprocess.SubprocessError, TimeoutError, ValueError):
-            pass
+            return ""
         return ""
 
     def held(self, tree):
