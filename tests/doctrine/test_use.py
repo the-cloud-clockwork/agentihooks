@@ -340,6 +340,42 @@ def test_every_legacy_shell_command_counts(tmp_path: Path) -> None:
     assert report["calls"]["old"] == {"command doctrine read": 1, "command doctrine index": 1}
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "grep -cE 'doctrine_read|agentihooks doctrine read' CLAUDE.md",
+        'git commit -m "the start names no agentihooks doctrine index any more"',
+        "cat >> notes.md <<'EOF'\n- agentihooks doctrine lookup is gone\nEOF",
+    ],
+)
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_a_shell_command_that_only_names_the_old_command_in_a_text_is_no_call(tmp_path: Path, command: str) -> None:
+    _write(tmp_path / "projects" / "repo" / "new.jsonl", _claude(AFTER, ("Bash", {"command": command})))
+
+    report = _report(tmp_path)
+
+    assert report["calls"]["old"] == {}
+    assert report["unread"] == 0
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd /repo && timeout 30 /opt/venv/bin/agentihooks doctrine read rule/worktrees | head -5",
+        'bash -lc "agentihooks doctrine read rule/worktrees"',
+        'echo "$(agentihooks doctrine read rule/worktrees)"',
+        "agentihooks doctrine read 'unclosed",
+    ],
+)
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_the_old_command_run_behind_another_program_or_in_a_broken_line_still_counts(
+    tmp_path: Path, command: str
+) -> None:
+    _write(tmp_path / "projects" / "repo" / "new.jsonl", _claude(AFTER, ("Bash", {"command": command})))
+
+    assert _report(tmp_path)["calls"]["old"] == {"command doctrine read": 1}
+
+
 @pytest.mark.feature("pdo-standard-calls-count")
 def test_unrelated_tools_do_not_require_decodable_arguments(tmp_path: Path) -> None:
     rows = _codex(AFTER)
