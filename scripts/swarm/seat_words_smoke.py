@@ -496,12 +496,11 @@ def _scratchpad(base: Mapping[str, str]) -> Path:
 
 
 def forget_killed(parent: Path) -> None:
-    """Remove the seeded logins below ``parent`` whose run was killed before it could; a run that still plays holds the
-    lock of its folder."""
-    for folder in parent.glob("words-?-*"):
-        with contextlib.suppress(OSError), file_lock(folder / PLAYING, blocking=False):
-            for kept in folder.rglob(login.CREDENTIALS):
-                kept.unlink(missing_ok=True)
+    """Remove the homes below ``parent``, the seeded login with them, whose run was killed before it could; a run that
+    still plays holds the lock of its folder."""
+    for lock in parent.glob(f"words-?-*/{PLAYING}"):
+        with contextlib.suppress(OSError), file_lock(lock, blocking=False):
+            shutil.rmtree(lock.parent / "home")
 
 
 class Master(ABC):

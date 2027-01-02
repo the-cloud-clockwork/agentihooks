@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 ENDINGS = {"red": 0, "stopped": 143, "killed": -9}
 HERDR = """#!/usr/bin/env bash
-if [[ $1 == server ]]; then echo "stand in server"; exec sleep 20; fi
+if [[ $1 == server ]]; then echo "stand in server"; touch "$0.$$"; exec sleep 20; fi
 echo '{"result": {"root_pane": {"pane_id": "w1:p1"}}}'
 """
 PLAYED = """

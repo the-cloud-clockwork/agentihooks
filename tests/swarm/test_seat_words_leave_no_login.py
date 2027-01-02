@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from hooks import proc
 from scripts.feature_checks import seat_words_leave_no_login as check
 from scripts.swarm import fresh_proof
 from scripts.swarm import seat_words_smoke as smoke
@@ -32,6 +33,9 @@ def test_a_stopped_run_removes_both_folders_at_once(tmp_path: Path) -> None:
     assert done.returncode == check.ENDINGS["stopped"], done.stderr
     assert not (home / "late").exists()
     assert not list((home / "scratchpad").iterdir())
+    servers = [proc.find(int(one.suffix[1:])) for one in (home / "programs").glob("herdr.*")]
+    assert len(servers) == 2
+    assert all(server is None or server.state == proc.ZOMBIE for server in servers)
 
 
 @pytest.mark.feature("master-seat-words-smoke")
@@ -44,12 +48,14 @@ def test_the_next_look_of_the_hive_takes_the_login_of_a_killed_run_and_leaves_it
     slot.parent.mkdir()
     slot.write_text("a login slot")
     for folder in (home / "scratchpad").iterdir():
-        (folder / "linked").symlink_to(slot.parent)
+        (folder / "home" / "linked").symlink_to(slot.parent)
+        (folder / "home" / "former-login-1.json").write_text("made up")
     other = home / "scratchpad" / "another-task" / smoke.login.CREDENTIALS
     other.parent.mkdir()
     other.touch()
     check.looked(home)
     assert check.logins(home) == [other]
+    assert not list((home / "scratchpad").glob("words-*/home"))
     assert slot.read_text() == "a login slot"
     assert len(list((home / "scratchpad").glob("words-*/herdr.log"))) == 2
 
