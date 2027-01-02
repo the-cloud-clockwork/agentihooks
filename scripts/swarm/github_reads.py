@@ -257,8 +257,12 @@ def _signed(command: list[str], options: dict[str, Any]) -> tuple[list[str], dic
 def rest(
     caller: str, args: list[str], run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run, **options: Any
 ) -> subprocess.CompletedProcess[Any]:
-    from scripts import gh_audit
+    from scripts import gh_audit, github_response
 
+    capture_quota = options.pop("quota_headers", False)
+    if os.environ.get("HIVE_GITHUB_AUTH_MODE") == "app":
+        base = os.environ if options.get("env") is None else options["env"]
+        options = {**options, "env": {**base, "AGENTIHOOKS_GITHUB_READER": caller}}
     path = gh_audit.endpoint(_github.command(args)) if args[0] == "api" else None
     if path is None:
         with pool.limit("github"):
@@ -267,21 +271,26 @@ def rest(
     endpoint = next(word for word in args[1:] if word.split("?")[0].removeprefix("/") == path)
     paginate = "--paginate" in args
     include = "--include" in args or "-i" in args
-    command = _github.command(args if include or not paginate else [*args, "--include"])
+    injected = not include and (paginate or capture_quota)
+    command = _github.command([*args, "--include"] if injected else args)
     try:
         with gh_audit.uncharged(), pool.limit("github"):
             signed, settings = _signed(command, options)
             result = run(signed, **settings)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        github_response.remember(endpoint, exc.stdout)
         if not _not_modified(exc.stdout):
             charge(caller, endpoint, time.time())
         if paginate:
             exc.stdout = _rest_pages(caller, endpoint, exc.stdout, include, incomplete=True)
         raise
+    github_response.remember(endpoint, result.stdout)
     if not _not_modified(result.stdout):
         charge(caller, endpoint, time.time())
     if paginate:
         result.stdout = _rest_pages(caller, endpoint, result.stdout, include)
+    elif injected:
+        result.stdout = github_response.body(result.stdout)
     return result
 
 
