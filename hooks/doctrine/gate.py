@@ -285,6 +285,14 @@ def _kernel_sources(doctrine: Doctrine, floors: Mapping[str, str]) -> dict[str, 
     return sources
 
 
+def _short_source_copies(key: str, source: str, compiled: Compiled) -> Iterator[Finding]:
+    if len(source) >= RUN:
+        return
+    for name, text in compiled.outputs.items():
+        if name != "kernel" and source in _plain(text):
+            yield Finding("duplicate", key, f"the {name} output also loads the whole kernel source {key}")
+
+
 def _duplicates(doctrine: Doctrine, compiled: Compiled, floors: Mapping[str, str]) -> Iterator[Finding]:
     digests = sorted(
         filter(None, (_plain(section.digest) for section in _entries(doctrine).values())), key=len, reverse=True
@@ -298,6 +306,7 @@ def _duplicates(doctrine: Doctrine, compiled: Compiled, floors: Mapping[str, str
         text = _plain(request)
         source = sources.get(index.canonical(key), "")
         if source and source in text:
+            yield from _short_source_copies(key, source, compiled)
             if kernel.count(source) != 1:
                 yield Finding("duplicate", key, f"the kernel must hold {key} unchanged exactly once")
             else:
@@ -370,19 +379,21 @@ def _citations(layers: Sequence[Layer], held: Catalogue) -> Iterator[Finding]:
 
 
 def _kernel_texts(doctrine: Doctrine) -> tuple[dict[str, str], list[Finding]]:
-    texts: dict[str, str] = {}
-    findings: list[Finding] = []
-    for key, entry in doctrine.kernel.items():
-        try:
-            texts[key] = slicer.kernel_text(entry)
-        except DoctrineError as exc:
-            findings.append(Finding("heading", key, str(exc)))
-    return texts, findings
+    texts, findings = _floors(doctrine)
+    invalid = {finding.where for finding in findings}
+    keys = [key for key in doctrine.kernel if key not in invalid]
+    return dict(zip(keys, texts, strict=True)), findings
 
 
 def _floors(doctrine: Doctrine) -> tuple[list[str], list[Finding]]:
-    texts, findings = _kernel_texts(doctrine)
-    return list(texts.values()), findings
+    texts: list[str] = []
+    findings: list[Finding] = []
+    for key, entry in doctrine.kernel.items():
+        try:
+            texts.append(slicer.kernel_text(entry))
+        except DoctrineError as exc:
+            findings.append(Finding("heading", key, str(exc)))
+    return texts, findings
 
 
 def _compile(doctrine: Doctrine, held: Catalogue, floors: Sequence[str]) -> Compiled:
