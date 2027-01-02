@@ -24,8 +24,6 @@ from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_master_refill_deployed_shape import _ledger
 from tests.swarm.client_class import client_class
 
-pytestmark = pytest.mark.feature("front-door-on-automation")
-
 MINUTE = 60_000
 SILENT_MS = 301_000
 FRONT, BESIDE = "master@fixture", "slave@fixture"
@@ -204,6 +202,7 @@ def replay(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     return Replay(setup, monkeypatch, tmp_path)
 
 
+@pytest.mark.feature("front-door-on-automation")
 def test_every_duty_of_the_front_door_passes_to_a_master_started_on_the_automation_machine(replay: Replay) -> None:
     store, slug = replay.store, replay.slug
     before = replay.carriers()
@@ -255,6 +254,7 @@ def reserve(setup: SimpleNamespace, lane: str, seat: str) -> str:
     )
 
 
+@pytest.mark.feature("front-door-on-automation")
 @pytest.mark.parametrize(
     "lane,seat",
     [("eng", "eng-1@fixture"), ("expert", "expert@fixture"), ("slave", BESIDE), ("master", "master-2@fixture")],
@@ -266,6 +266,7 @@ def test_a_hive_with_no_worker_places_still_refuses_every_other_agent(
     assert admission.pending(without_workstation.store.redis, "automation") == 0
 
 
+@pytest.mark.feature("front-door-on-automation")
 @pytest.mark.parametrize("changes,reason", [({"available_mb": 100}, "ram"), ({"load5": 400.0}, "cpu")])
 def test_a_hive_with_no_memory_or_processor_left_still_refuses_the_front_door(
     without_workstation: SimpleNamespace, changes: dict[str, Any], reason: str
@@ -274,6 +275,7 @@ def test_a_hive_with_no_memory_or_processor_left_still_refuses_the_front_door(
     assert reason in reserve(without_workstation, "master", FRONT)
 
 
+@pytest.mark.feature("front-door-on-automation")
 def test_the_fresh_check_passes_and_fails_once_the_front_door_is_capped_again(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks.registered import front_door_on_automation as live
     from scripts.swarm import readiness
@@ -283,6 +285,7 @@ def test_the_fresh_check_passes_and_fails_once_the_front_door_is_capped_again(mo
     assert not live.check()
 
 
+@pytest.mark.feature("front-door-on-automation")
 def test_the_fresh_check_fails_once_a_numbered_master_passes_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks.registered import front_door_on_automation as live
 
