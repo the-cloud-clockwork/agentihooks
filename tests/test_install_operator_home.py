@@ -93,3 +93,25 @@ def test_the_compiled_home_lists_only_its_front_door(machine: Any, plain: dict[s
     assert {path.parent.name for path in (home / "skills").glob("*/SKILL.md")} == {"bundle-skill"}
     assert "name: pkg-skill" in doctrine.read(home, "skill/pkg-skill")
     assert all("paths:" in path.read_text() for path in (home / "rules").glob("*.md"))
+
+
+@pytest.mark.feature("operator-home-compiled")
+def test_the_way_back_restores_the_listed_home(
+    machine: Any, plain: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks import config
+
+    def files() -> dict[str, str]:
+        home = Path.home() / ".claude"
+        found = [home / "CLAUDE.md", *(home / "rules").glob("*.md"), *(home / "skills").glob("*/SKILL.md")]
+        return {str(path.relative_to(home)): path.read_text() for path in found}
+
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", False)
+    _start(machine)
+    before = files()
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", True)
+    _start(machine)
+    assert files() != before
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", False)
+    _start(machine)
+    assert files() == before
