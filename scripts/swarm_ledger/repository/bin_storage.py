@@ -33,9 +33,9 @@ def _repository():
 
 
 @contextmanager
-def _transaction():
+def _transaction() -> Iterator[tuple[Any, Any]]:
     repository = _repository()
-    with request_metrics.locked(domain.LOCK), repository.connect() as connection, connection:
+    with request_metrics.locked(domain.LOCK, "bin"), repository.connect() as connection, connection:
         request_metrics.begin(connection, BEGIN_IMMEDIATE)
         yield repository, connection
 

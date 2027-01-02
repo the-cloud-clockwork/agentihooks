@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-claim-ledger-write-nine-seconds",
   "behaviour": "A claim write of the hub that waited over half a second for the ledger lock names in its start line who held it: in this process or in the database, with the process, the program, the operation and the part of the wait it was seen in, each of several short holds in a row by itself. A writer marks its process and operation for others in the lock statement itself. The look runs beside the write on a short connection of its own, one at a time in a process, and a stuck or failed look never holds the write.",
-  "seam": "scripts.swarm_ledger.request_metrics.locked and command, scripts.swarm_ledger.ledger_locks and scripts.swarm_ledger.repository.postgres.Connection.lock through scripts.swarm_ledger.lock_holders",
+  "seam": "scripts.swarm_ledger.request_metrics.locked and command, scripts.swarm_ledger.ledger_locks and scripts.swarm_ledger.repository.postgres.Connection.lock through scripts.swarm_ledger.lock_timing",
   "tests": [
     "tests/swarm_ledger/test_lock_holders.py::test_a_write_behind_its_own_process_names_the_held_operation",
     "tests/swarm_ledger/test_lock_holders.py::test_two_short_holds_in_a_row_in_one_process_are_both_named",

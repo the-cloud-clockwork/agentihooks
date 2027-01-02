@@ -59,6 +59,7 @@ class Timing:
     steps: dict[str, float] = field(default_factory=dict)
     detail: str = ""
     step_cpu: dict[str, float] = field(default_factory=dict)
+    holders: list[dict[str, Any]] = field(default_factory=list)
 
 
 RESOURCES = frozenset(
@@ -472,6 +473,8 @@ def told(method: str, path: str, outcome: str, wall: float, timing: Timing) -> N
         "database_ms": round(timing.postgres_wait * 1000),
         "steps": {name: ms for name, seconds in timing.steps.items() if (ms := round(seconds * 1000))},
     }
+    if timing.holders and timing.lock_wait >= lock_timing.NAME_AFTER_S:
+        part["holders"] = [dict(holder) for holder in timing.holders]
     write_parts.add(part)
     if method == "POST" and route.endswith("/operations") and wall > SLOW_WRITE_S:
         line = {
@@ -502,13 +505,33 @@ def timed(method: str, path: str, wall: float, cpu: float, timing: Timing) -> di
 
 
 @contextmanager
-def locked(lock: LockType) -> Iterator[None]:
-    with waiting():
-        lock.acquire()
-    try:
+def locked(lock: LockType, *names: object) -> Iterator[None]:
+    """Hold ``lock`` inside, and give ``names`` as the operation to every writer that waits for it meanwhile."""
+    with lock_timing.named(names):
+        with waiting():
+            lock.acquire()
+        try:
+            yield
+        finally:
+            lock.release()
+
+
+def behind(holders: list[dict[str, Any]]) -> None:
+    """Keep the holders a lock wait of the current request stood behind."""
+    timing = CURRENT.get()
+    if timing is not None:
+        timing.holders.extend(holders)
+
+
+@contextmanager
+def naming(look: Callable[[int], Generator[lock_timing.Rows]], backend: Callable[[], int]) -> Generator[None]:
+    """Name who holds the database lock waited for inside, for a write whose caller collects its parts."""
+    timing = CURRENT.get()
+    if timing is None or write_parts.COLLECTED.get() is None:
         yield
-    finally:
-        lock.release()
+        return
+    with lock_timing.naming(look, backend(), timing.holders, timing.lock_wait):
+        yield
 
 
 def begin(connection: sqlite3.Connection, statement: str) -> None:

@@ -8,7 +8,7 @@ from typing import Any
 import psycopg2
 import pytest
 
-from scripts.swarm_ledger import ledger, lock_holders, request_metrics, write_parts
+from scripts.swarm_ledger import ledger, lock_timing, request_metrics, write_parts
 from scripts.swarm_ledger.repository import postgres, sqlite
 from tests.swarm_ledger.test_hierarchy_reads import STATE
 
@@ -78,7 +78,7 @@ def behind(*holds: tuple[str, str, float]) -> list[dict[str, Any]]:
 
     def hold(at: int) -> None:
         kind, operation, seconds = holds[at]
-        with lock_holders.named((operation,)), postgres.Connection(URL) as holder:
+        with lock_timing.named((operation,)), postgres.Connection(URL) as holder:
             holder.execute(sqlite.BEGIN_IMMEDIATE) if kind == "whole" else holder.lock_ledger("one")
             taken[at].set()
             time.sleep(seconds)
@@ -90,11 +90,11 @@ def behind(*holds: tuple[str, str, float]) -> list[dict[str, Any]]:
         thread.start()
         time.sleep(0.2)
     with write_parts.collecting() as parts, request_metrics.command("POST", "/api/v1/ledgers/one/operations"):
-        with lock_holders.named(("apply_task_update",)), postgres.Connection(URL) as writer:
+        with lock_timing.named(("apply_task_update",)), postgres.Connection(URL) as writer:
             request_metrics.begin_ledger(writer, "one", sqlite.BEGIN_IMMEDIATE)
     for thread in threads:
         thread.join(PATIENCE)
-    return parts[0]["holders"]
+    return parts[0].get("holders", [])
 
 
 def test_writers_of_two_ledgers_hold_their_locks_at_once():

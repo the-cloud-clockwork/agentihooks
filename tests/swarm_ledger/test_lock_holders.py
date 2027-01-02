@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm_ledger import ledger_locks, lock_holders, request_metrics, write_parts
+from scripts.swarm_ledger import ledger_locks, lock_timing, request_metrics, write_parts
 from scripts.swarm_ledger.repository import postgres
 from tests.swarm_ledger.test_ledger_lock_timing import Clock, Raw, connection
 
@@ -17,9 +17,9 @@ Rows = list[tuple[Any, ...]]
 
 @pytest.fixture(autouse=True)
 def quick(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lock_holders, "AFTER_S", 0.05)
-    monkeypatch.setattr(lock_holders, "EVERY_S", 0.01)
-    monkeypatch.setattr(lock_holders, "LOOKING", threading.Lock())
+    monkeypatch.setattr(lock_timing, "NAME_AFTER_S", 0.05)
+    monkeypatch.setattr(lock_timing, "NAME_EVERY_S", 0.01)
+    monkeypatch.setattr(lock_timing, "NAMING", threading.Lock())
 
 
 def until(met: Callable[[], bool]) -> None:
@@ -56,7 +56,7 @@ def test_a_write_behind_its_own_process_names_the_held_operation() -> None:
         with request_metrics.locked(lock.ledger("one"), "apply_task_update"):
             pass
 
-    [named] = written(wait)["holders"]
+    [named] = written(wait).get("holders", [])
     holder.join(10)
     assert (named["where"], named["process"], named["thread"]) == ("this process", os.getpid(), "other-write")
     assert named["operation"] == "apply_ops leave"
@@ -65,8 +65,8 @@ def test_a_write_behind_its_own_process_names_the_held_operation() -> None:
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_two_short_holds_in_a_row_in_one_process_are_both_named() -> None:
-    queue = lock_holders.Queue()
-    first, second = lock_holders.Holder(("apply_ops",)), lock_holders.Holder(("expire_alerts",))
+    queue = lock_timing.Queue()
+    first, second = lock_timing.Holder(("apply_ops",)), lock_timing.Holder(("expire_alerts",))
     for holder in (first, first, second, None):
         queue.behind(holder)
         time.sleep(0.01)
@@ -95,13 +95,13 @@ def test_the_whole_store_lock_and_a_ledger_lock_name_each_other() -> None:
             with request_metrics.locked(other, "apply_ops"):
                 pass
 
-        assert [row["operation"] for row in written(wait)["holders"]] == ["transaction"]
+        assert [row["operation"] for row in written(wait).get("holders", [])] == ["transaction"]
         thread.join(10)
 
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_a_short_wait_and_a_free_lock_name_nobody(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lock_holders, "AFTER_S", 30)
+    monkeypatch.setattr(lock_timing, "NAME_AFTER_S", 30)
     lock = ledger_locks.LedgerLock()
 
     def free() -> None:
@@ -112,12 +112,12 @@ def test_a_short_wait_and_a_free_lock_name_nobody(monkeypatch: pytest.MonkeyPatc
 
 
 def row(backend: int, started: str, program: str, process: int, *names: str) -> tuple[Any, ...]:
-    return backend, started, program, process, [lock_holders.code(name) for name in names]
+    return backend, started, program, process, [lock_timing.code(name) for name in names]
 
 
 def watched(look: Callable[[int], Iterator[Rows]], until_s: float) -> list[dict[str, Any]]:
     seen: list[dict[str, Any]] = []
-    with lock_holders.watched(look, 42, seen):
+    with lock_timing.naming(look, 42, seen):
         time.sleep(until_s)
     return seen
 
@@ -154,12 +154,12 @@ def test_a_stuck_look_never_holds_the_write_and_adds_nothing_later() -> None:
         yield [row(7, "t1", "late@host", 300)]
 
     seen: list[dict[str, Any]] = []
-    with lock_holders.watched(look, 42, seen):
+    with lock_timing.naming(look, 42, seen):
         assert asked.wait(10)
         since = time.monotonic()
     assert time.monotonic() - since < 1
     answer.set()
-    until(lambda: not lock_holders.LOOKING.locked())
+    until(lambda: not lock_timing.NAMING.locked())
     assert seen == []
 
 
@@ -170,13 +170,13 @@ def test_a_failed_or_refused_look_says_so_without_an_address() -> None:
         yield []
 
     assert watched(look, 0.3) == [{"where": "database", "failed": "OSError"}]
-    with lock_holders.LOOKING:
+    with lock_timing.NAMING:
         assert watched(look, 0.3) == [{"where": "database", "failed": "another look runs"}]
 
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_a_lock_granted_in_time_is_never_looked_at(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lock_holders, "AFTER_S", 30)
+    monkeypatch.setattr(lock_timing, "NAME_AFTER_S", 30)
     asked: list[int] = []
 
     def look(backend: int) -> Generator[Rows]:
@@ -189,11 +189,11 @@ def test_a_lock_granted_in_time_is_never_looked_at(monkeypatch: pytest.MonkeyPat
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_itself() -> None:
     named, plain = Raw(Clock()), Raw(Clock())
-    with lock_holders.named(("apply_ops", "leave")):
-        marked = lock_holders.marked(postgres.LEDGER_WRITE)
+    with lock_timing.named(("apply_ops", "leave")):
+        marked = lock_timing.marked(postgres.LEDGER_WRITE)
         connection(named).lock_ledger("one")
     connection(plain).lock_ledger("one")
     assert (named.queries[0], plain.queries[0]) == (marked, postgres.LEDGER_WRITE)
     assert marked.startswith("SELECT ") and marked.endswith(postgres.LEDGER_WRITE.removeprefix("SELECT "))
-    assert f"({lock_holders.PROCESS_MARK}, {os.getpid()})" in marked
-    assert marked.count(f"({lock_holders.NAME_MARK}, ") == 2
+    assert f"({lock_timing.PROCESS_MARK}, {os.getpid()})" in marked
+    assert marked.count(f"({lock_timing.NAME_MARK}, ") == 2

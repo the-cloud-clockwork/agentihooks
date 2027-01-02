@@ -74,7 +74,7 @@ def write_file(path: Path, data: bytes) -> None:
     from scripts.swarm_ledger.storage_migration.hosted import media_mutation
 
     with (
-        request_metrics.locked(core.LOCK),
+        request_metrics.locked(core.LOCK, "media"),
         media_mutation(path.parent.parent, path.parent.name.removesuffix(".media")) as writable,
     ):
         if not writable:

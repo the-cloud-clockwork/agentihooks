@@ -2503,7 +2503,8 @@ is a JSON list in the order the parts ended:
 
 | Part | Fields |
 |---|---|
-| A request | `request` with its method and route, `outcome` with `ok`, a status or an error kind, `wall_ms`, `waited_ms` for the ledger lock and a connection, `worked_ms` for the rest, `lock_ms`, `database_ms` for the statements outside a lock wait, and `steps` with each step over half a millisecond |
+| A request | `request` with its method and route, `outcome` with `ok`, a status or an error kind, `wall_ms`, `waited_ms` for the ledger lock and a connection, `worked_ms` for the rest, `lock_ms`, `database_ms` for the statements outside a lock wait, `steps` with each step over half a millisecond, and `holders` once it waited over half a second for the ledger lock |
+| A holder | `where` with `this process` or `database`, `process`, its `thread` or `program`, `operation`, and `from_ms` to `to_ms`, the part of the wait it was seen in. Several short holds in a row are named one by one. A database look that got no answer carries `failed` with the kind of the error |
 | A retry | `retry` with its cause, such as `revision_conflict`, and `pause_ms`, the sleep before the next try |
 
 `apply_locked` holds the steps of the write itself: `row_reads`, `event_load`, `mutation_apply`, `writer_check`, `diff`,

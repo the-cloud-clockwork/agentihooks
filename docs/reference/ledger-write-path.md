@@ -179,7 +179,7 @@ Two log lines name where a slow write spent its time. Neither holds a payload, a
 
 | Line | Printed for | Holds |
 |---|---|---|
-| `ledger-write` | A write over one second that a process answers itself, such as every claim of the hub | The ledger, `outcome`, `wall_ms`, `waited_ms` for the ledger lock and a connection, `worked_ms` for the rest, and each step |
+| `ledger-write` | A write over one second that a process answers itself, such as every claim of the hub | The ledger, `outcome`, `wall_ms`, `waited_ms` for the ledger lock and a connection, `worked_ms` for the rest, each step, and for a claim of the hub the `holders` of a lock it waited over half a second for |
 | `ledger-lock` | A hold of the ledger lock over one second, the warm writer's included | The writer's identity, `phases` with the time of each step, `statements` with the count, time and longest statement of each phase, and `backend` |
 
 `backend` is filled once a hold is two seconds old. A thread beside the write opens one short connection of its own, asks
@@ -194,6 +194,12 @@ once what the write's database backend waits on, and closes it. One process make
 | `active` | How many backends of the database server were active |
 | `opened_ms`, `asked_ms` | How long the look's own connection and its query took |
 | `failed` | The kind of the error when the look got no answer, or `unanswered` when the hold ended first |
+
+`holders` names the writes the waiter stood behind. Inside one process the lock keeps the operation of its holder, so
+each of them is named. Across processes each writer marks its process and its operation as shared advisory locks in the
+lock statement itself, without another round trip. Once the wait is half a second old, a thread beside the claim reads
+them every 0.1 s over one short connection of its own, so a hold that ended earlier, or between two reads, is not named.
+The claim never waits for that thread, and one process makes one such look at a time.
 
 The start line of an agent carries the same parts for its claim, see
 [Admission timing marks](../pillars/hives.md#admission-timing-marks).
