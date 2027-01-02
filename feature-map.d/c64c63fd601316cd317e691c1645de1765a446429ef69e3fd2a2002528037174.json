@@ -37,6 +37,10 @@
     "tests/swarm/test_master_loop.py::test_an_inbox_answer_that_is_no_item_keeps_the_window_open",
     "tests/tick/steps/test_master_loop.py::test_a_pass_without_tools_returns_no_actions",
     "tests/tick/steps/test_master_loop.py::test_a_deadline_expiring_before_or_after_the_send_leaves_the_pass_successful_and_the_window_open",
-    "tests/tick/steps/test_master_loop.py::test_an_error_of_the_master_loop_with_time_left_still_fails_the_pass"
+    "tests/tick/steps/test_master_loop.py::test_an_error_of_the_master_loop_with_time_left_still_fails_the_pass",
+    "tests/swarm/test_master_loop_ended_reports_check.py::test_the_ended_report_check_is_registered_and_passes",
+    "tests/swarm/test_master_loop_ended_reports_check.py::test_the_ended_report_check_rejects_a_snapshot_without_the_ended_reader",
+    "tests/swarm/test_master_loop_ended_reports_check.py::test_the_ended_report_check_rejects_a_step_that_never_asks_for_the_ended_report",
+    "tests/swarm/test_master_loop_ended_reports_check.py::test_the_ended_report_check_rejects_an_owner_judged_without_its_report"
   ]
 }
