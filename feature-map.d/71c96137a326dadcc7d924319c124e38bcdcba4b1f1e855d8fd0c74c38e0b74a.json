@@ -9,9 +9,11 @@
     "tests/context/test_codex_count_living.py::test_a_record_of_another_machine_is_left_to_the_report_of_its_hive",
     "tests/context/test_codex_count_living.py::test_a_launch_counts_before_its_server_starts_while_its_launcher_runs",
     "tests/context/test_codex_count_living.py::test_a_record_of_unknown_machine_or_server_identity_keeps_its_slot",
+    "tests/feature_checks/test_balance_living.py::test_the_check_fails_once_dead_records_or_dead_logins_show_again",
     "tests/codex_session/test_gone_machines.py::test_a_tick_ends_the_records_of_machines_in_no_live_hive",
     "tests/codex_session/test_gone_machines.py::test_a_tick_ends_no_record_while_no_hive_is_live",
     "tests/codex_session/test_gone_machines.py::test_a_launch_ends_a_dead_record_whose_runtime_folder_is_gone",
-    "tests/feature_checks/test_balance_living.py::test_the_check_fails_once_dead_records_or_dead_logins_show_again"
+    "tests/codex_session/test_gone_machines.py::test_a_launch_keeps_the_record_of_a_running_server_whose_folder_is_gone",
+    "tests/codex_session/test_gone_machines.py::test_a_busy_claim_leaves_a_gone_machine_to_the_next_tick"
   ]
 }

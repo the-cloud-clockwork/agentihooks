@@ -83,3 +83,42 @@ def test_a_launch_ends_a_dead_record_whose_runtime_folder_is_gone(
     saved.put(SLUG, replace(ended, last_error_class="seen"))
     supervisor.reclaim_homes(store, SLUG, launches.deps(server, Clock(), root, start_identity=lambda pid: 1))
     assert saved.get(SLUG, execution) == replace(ended, last_error_class="seen")
+
+
+@pytest.mark.feature("codex-count-living-servers")
+def test_a_launch_keeps_the_record_of_a_running_server_whose_folder_is_gone(
+    store: RedisStore, server: Server, root: Path, tmp_path: Path
+) -> None:
+    import shutil
+
+    spec = launches.launch_spec(store, server, tmp_path)
+    started = supervisor.launch(store, spec, launches.deps(server, Clock(), root))
+    saved, execution = BindingStore(store), started.record.execution_id
+    before = saved.get(SLUG, execution)
+    directory: Any = supervisor.execution_directory(started.record)
+    shutil.rmtree(directory)
+
+    supervisor.reclaim_homes(store, SLUG, launches.deps(server, Clock(), root))
+    assert saved.get(SLUG, execution) == before
+
+
+@pytest.mark.feature("codex-count-living-servers")
+def test_a_busy_claim_leaves_a_gone_machine_to_the_next_tick(
+    bindings: BindingStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox.receipts import InboxContention
+
+    live(bindings, "pod-live")
+    gone = row("gone", CONNECTED, host_id="pod-gone", last_transport_activity=OLD)
+    add(bindings, gone)
+    bindings.redis.hset(bindings.store.key(SLUG, ENDPOINTS), gone.endpoint_ref, "gone")
+
+    def busy(self: BindingStore, slug: str, record: object) -> None:
+        raise InboxContention("busy")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(BindingStore, "release", busy)
+        reconcile(bindings, NOW)
+    assert kept(bindings) == {"gone"}
+    reconcile(bindings, NOW)
+    assert kept(bindings) == set()
