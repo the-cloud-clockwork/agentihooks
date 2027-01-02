@@ -110,6 +110,7 @@ class Replay:
             lane,
             seat=f"{lane}@{self.slug}",
             hive="root",
+            runtime_target={"host_id": "root"},
             harness="claude",
             account="first",
             route_kind="master-login",
