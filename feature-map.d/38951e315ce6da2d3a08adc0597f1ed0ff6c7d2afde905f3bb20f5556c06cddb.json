@@ -2,7 +2,7 @@
   "id": "mcp-templates-provider",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t4-3",
-  "behaviour": "Template resources discover every layer and sidecar, honor bundle precedence, expose formats and MIME types, complete names and confine file access.",
+  "behaviour": "Template resources discover every layer and sidecar, honor bundle precedence, expose formats and MIME types, complete names confine file access and reach an installed home through its recorded chain.",
   "seam": "Shared server caller isolation and Client resources, reads and completion through TemplatesProvider, behind a lazy hook wrapper",
   "tests": [
     "tests/test_mcp_templates.py::test_index_lists_both_layers",
@@ -17,6 +17,8 @@
     "tests/test_mcp_templates.py::test_requested_package_templates_are_served",
     "tests/test_mcp_templates.py::test_production_provider_resolves_each_callers_layers",
     "tests/test_mcp_templates.py::test_production_templates_require_a_known_caller",
-    "tests/test_mcp_templates.py::test_production_templates_observe_current_layer_contents"
+    "tests/test_mcp_templates.py::test_production_templates_observe_current_layer_contents",
+    "tests/test_mcp_templates.py::test_a_compiled_file_beside_a_template_hides_nothing",
+    "tests/test_mcp_templates.py::test_an_installed_home_lists_the_templates_of_its_recorded_chain_and_none_of_a_role"
   ]
 }

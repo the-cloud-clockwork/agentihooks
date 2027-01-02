@@ -209,6 +209,15 @@ async def test_requested_package_templates_are_served() -> None:
             assert _text(result) == (PACKAGE / "templates" / file).read_text()
 
 
+@pytest.mark.feature("mcp-templates-provider")
+async def test_a_compiled_file_beside_a_template_hides_nothing(layers: tuple[Path, Path]) -> None:
+    _write(layers[0], "templates/__pycache__/server.cpython-312.pyc", "compiled")
+    _write(layers[0], "templates/ci/__pycache__/server.cpython-312.pyc", "compiled")
+    async with _client(layers) as client:
+        index = json.loads(_text(await client.read_resource("template://index")))
+    assert {entry["id"] for entry in index} == {"ci/delivery", "ledger/content", "handoff/brief"}
+
+
 @pytest.fixture
 def callers(layers: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     from hooks.context import profile_chain
@@ -317,3 +326,40 @@ async def test_production_templates_observe_current_layer_contents(
         )
         assert "ci/added" in {row["id"] for row in index}
         assert completed.values == ["added"]
+
+
+@pytest.mark.feature("mcp-templates-provider")
+async def test_an_installed_home_lists_the_templates_of_its_recorded_chain_and_none_of_a_role(
+    callers: tuple[Path, Path], layers: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import profile_chain
+    from tests.mcp_homes import caller, write_home
+
+    _write(layers[1], "profiles/engineer/templates/ci/engineer-only.md", "for the role\n")
+    role = write_home(tmp_path / "role", {"rule/one": "# One rule\n"}, role="engineer")
+    _write(role, profile_chain.RENDER_STAMP, json.dumps({"chain": ["package:engineer", "engineer"]}))
+    installed = write_home(tmp_path / "installed", {"rule/one": "# One rule\n"})
+    unknown = write_home(tmp_path / "unknown", {"rule/one": "# One rule\n"})
+    record = {"path": str(installed), "profile": f"{callers[0].name}, {callers[1].name}"}
+    state = {"bundle": {"path": str(layers[1])}, "targets": {"global": {"claude": record}}}
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    server = _production()
+
+    async with caller(server, installed) as client:
+        index = {row["id"] for row in json.loads(_text(await client.read_resource("template://index")))}
+        listed = {str(row.uri) for row in await client.list_resources()}
+        patterns = {row.uri_template for row in await client.list_resource_templates()}
+        own = _text(await client.read_resource(f"template://ci/{callers[0].name}"))
+        with pytest.raises(Exception):
+            await client.read_resource("template://ci/engineer-only")
+    assert {"ci/delivery", "ledger/content", f"ci/{callers[0].name}", f"ci/{callers[1].name}"} <= index
+    assert "ci/engineer-only" not in index
+    assert {"template://index", *(f"template://{key}" for key in index)} <= listed
+    assert TEMPLATE in patterns and own == callers[0].name
+
+    async with caller(server, role) as client:
+        assert _text(await client.read_resource("template://ci/engineer-only")) == "for the role\n"
+
+    async with caller(server, unknown) as client:
+        assert not any(str(row.uri).startswith("template://") for row in await client.list_resources())
+        assert TEMPLATE not in {row.uri_template for row in await client.list_resource_templates()}
