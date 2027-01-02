@@ -25,6 +25,7 @@
     "tests/profiles/test_rendered_homes.py::test_a_chain_with_connectors_is_read_with_the_switch_as_its_only_value",
     "tests/profiles/test_rendered_homes.py::test_a_compiled_home_serves_the_opening_text_the_compiler_gives",
     "tests/profiles/test_rendered_homes.py::test_a_list_of_names_that_leaves_the_switch_off_says_so",
-    "tests/profiles/test_rendered_homes.py::test_the_doctrine_check_measures_a_compiled_home_by_its_own_parts"
+    "tests/profiles/test_rendered_homes.py::test_the_doctrine_check_measures_a_compiled_home_by_its_own_parts",
+    "tests/profiles/test_rendered_homes.py::test_the_printed_persona_names_a_profile_the_kernel_holds_whole_and_the_home_stays_without_it"
   ]
 }

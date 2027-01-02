@@ -28,6 +28,7 @@
     "tests/test_ci_persona_room.py::test_the_gate_compiles_the_shipped_master_role_and_fails_a_planted_rule_that_takes_the_room",
     "tests/test_ci_persona_room.py::test_the_gate_fails_when_a_linked_profile_is_not_in_the_compiled_persona",
     "tests/test_ci_persona_room.py::test_lint_actions_reads_bundle_dev_with_the_app_token_before_it_measures",
-    "tests/test_ci_persona_room.py::test_lint_actions_measures_the_head_with_the_grader_copy_of_the_gate"
+    "tests/test_ci_persona_room.py::test_lint_actions_measures_the_head_with_the_grader_copy_of_the_gate",
+    "tests/test_ci_persona_room.py::test_the_gate_reads_a_compiled_start_and_fails_when_an_overlay_gave_it_no_text"
   ]
 }

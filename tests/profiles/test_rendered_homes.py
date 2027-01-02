@@ -160,6 +160,25 @@ def test_the_start_text_is_compiled_only_with_the_switch_on(
 
 @pytest.mark.feature("profile-rendered-homes-compiled")
 @pytest.mark.parametrize("on", [False, True])
+def test_the_printed_persona_names_a_profile_the_kernel_holds_whole_and_the_home_stays_without_it(
+    fleet_world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    from scripts.profiles import render
+
+    base = fleet_world["bundle"] / "profiles" / "rb-base"
+    _write(base / "doctrine.yaml", "version: 1\nkernel:\n  profile/rb-base/preamble: {path: CLAUDE.md}\n")
+    _commit(fleet_world["bundle"], "base kernel")
+    _switch(monkeypatch, on)
+    home = (_rendered() / "CLAUDE.md").read_text()
+
+    marker = "<!-- profile: rb-base -->\n"
+    assert "BASE PERSONA MARKER" in home
+    assert (marker in home) is not on
+    assert render.persona("rb-role", tmp_path / "scratch") == home + marker * on
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("on", [False, True])
 def test_the_source_rows_name_each_doctrine_id_with_the_switch_on(
     fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, on: bool
 ) -> None:

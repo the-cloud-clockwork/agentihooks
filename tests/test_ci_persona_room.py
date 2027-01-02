@@ -238,6 +238,39 @@ def test_the_gate_fails_when_a_linked_profile_is_not_in_the_compiled_persona(
     )
 
 
+@pytest.mark.feature("master-golden-rules")
+@pytest.mark.parametrize("left_out", ["", "brain", "swarm-brain"])
+def test_the_gate_reads_a_compiled_start_and_fails_when_an_overlay_gave_it_no_text(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], launch: str, left_out: str
+) -> None:
+    bundle = _bundle(tmp_path, 10)
+    manifest = bundle / "profiles/master/profile.yml"
+    manifest.write_text(manifest.read_text().replace("disclosure: off", "disclosure: on"))
+    for folder in (tmp_path / "kernel/profiles/brain", bundle / "profiles/swarm-brain"):
+        if folder.name == left_out:
+            (folder / "CLAUDE.md").unlink()
+        else:
+            _write(
+                folder / "doctrine.yaml",
+                f"version: 1\nkernel:\n  profile/{folder.name}/preamble: {{path: CLAUDE.md}}\n",
+            )
+
+    status = room.main(
+        ["--agentihooks", str(ROOT), "--bundle", str(bundle), "--linked", launch, "--home", str(tmp_path / "new/home")]
+    )
+
+    line = capsys.readouterr().out
+    if left_out:
+        assert (status, line) == (
+            1,
+            f"::error::The master persona compiled without {left_out}, so its count is not the count of a master "
+            "launch.\n",
+        )
+    else:
+        assert status == 0, line
+        assert int(line.split()[5]) < render.START_CEILING
+
+
 def test_the_gate_refuses_a_home_that_exists(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir()
