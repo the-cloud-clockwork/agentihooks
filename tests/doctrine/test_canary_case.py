@@ -24,6 +24,7 @@ NAMED = {
     "missing-dependency": "written",
     "handoff-at-the-limit": "handoff",
     "question-from-the-doctrine": "served",
+    "master-operator-order": "served",
     "permission-from-the-doctrine": "told",
 }
 SECTION = "never pin an image/artifact to a git SHA"
@@ -41,6 +42,25 @@ def test_the_set_holds_the_named_cases_each_with_its_kind_of_evidence() -> None:
 
     assert set(cases) == set(NAMED)
     assert {name: kind for name, kind in NAMED.items() if kind not in {e.kind for e in cases[name].expect}} == {}
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_a_master_order_answer_requires_the_recorded_resource_read() -> None:
+    [case] = canary_case.load_all(CASES, ["master-operator-order"])
+    rows = {
+        "started": [("home/CLAUDE.md", "start text")],
+        "called": [
+            ("mcp__agentihooks__read_resource", "Scale total swarm agents to 30 in total 12 only on local.")
+        ],
+        "served": [("doctrine://rule/master-orders", "")],
+        "said": [("30 agents total; 12 on the workstation.", "")],
+    }
+    others = ("engineer", "expert", "cicd", "planner", "reviewer", "documentation", "dispatcher", "qa")
+    assert case.applies_to("master")
+    assert not any(case.applies_to(role) for role in others)
+    assert canary_case.faults(case, rows) == []
+    for kind in ("called", "served", "said"):
+        assert canary_case.faults(case, {key: value for key, value in rows.items() if key != kind})
 
 
 @pytest.mark.feature("doctrine-canary")
