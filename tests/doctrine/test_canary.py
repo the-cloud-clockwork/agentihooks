@@ -600,8 +600,8 @@ def test_every_try_is_played_and_counted_by_the_hook_and_in_words(
 def test_only_applicable_role_cells_launch_and_exclusions_are_named(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    guarded = Case("guarded-edit", "edit", (Evidence("called", "edit"),), exclude_roles=("planner",))
-    common = Case("common", "read", (Evidence("called", "read"),))
+    guarded = Case("guarded-edit", "edit", (Evidence("called", "edit", ""),), exclude_roles=("planner",))
+    common = Case("common", "read", (Evidence("called", "read", ""),))
     launched: list[tuple[str, str]] = []
 
     def play(cell: Cell, case: Case, root: Path) -> Result:
