@@ -29,6 +29,7 @@ def test_cached_diagnostics_do_not_repeat_the_request(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, endpoint: str
 ) -> None:
     monkeypatch.setattr(github_reads, "home", lambda: tmp_path)
+    monkeypatch.setenv("GH_TOKEN", "fixture")
     agent = naming.build("engineer", "123456", 1)
     request = Mock(return_value=subprocess.CompletedProcess([], 0, "recorded answer"))
     monkeypatch.setattr(github_reads, "rest", request)
@@ -43,4 +44,5 @@ def test_cached_only_miss_and_paginated_scans_make_no_request(monkeypatch: pytes
     endpoint = "repos/o/r/actions/jobs/42/logs"
     with pytest.raises(ValueError, match="no GitHub request"):
         github_diagnostics.read(endpoint, "fixture", True, ["api", endpoint], {})
-    assert "pagination refused" in github_diagnostics.admit(["gh", "api", endpoint, "--paginate"], "fixture", 1000)
+    refusal = github_diagnostics.admit(["gh", "api", endpoint, "--paginate"], "fixture", 1000)
+    assert refusal is not None and "pagination refused" in refusal
