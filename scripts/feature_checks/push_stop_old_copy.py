@@ -55,7 +55,11 @@ def _stop(root: Path, old: Path, newer: Path) -> bool:
     metadata: dict[str, Any] = {"head_sha": _git(newer, "rev-parse", "HEAD"), "status": "in_progress"}
     metadata["repository"] = {"full_name": "proof/stop"}
     task = {"id": who.task, "kind": "code", "pr_url": ""}
-    ledger = SimpleNamespace(state=lambda slug: {"tasks": [task], "_meta": {"events": []}})
+
+    def state(slug: str) -> dict[str, Any]:
+        return {"tasks": [task], "_meta": {"events": []}}
+
+    ledger = SimpleNamespace(state=state)
     gate = push_stop.PushStop(connect=lambda: SimpleNamespace(redis=object()), ledger=lambda: ledger, root=root)
     with ExitStack() as stack:
         for method in ("frozen", "paused", "reviewing", "unrecorded"):

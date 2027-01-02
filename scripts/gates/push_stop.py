@@ -123,8 +123,10 @@ def copy_number(tree: Tree, name: str) -> int:
 
 
 def covered_copy(tree: Tree, found: list[Tree], name: str, left: "Callable[[], float]") -> bool:
+    if tree.dirty or not tree.unpushed:
+        return False
     candidates = [newer for newer in found if not newer.unpushed and copy_number(newer, name) > copy_number(tree, name)]
-    if tree.dirty or not tree.unpushed or not candidates:
+    if not candidates:
         return False
     try:
         common = bounded_git(tree.path, left, "rev-parse", "--path-format=absolute", "--git-common-dir")
