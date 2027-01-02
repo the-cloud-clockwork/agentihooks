@@ -343,6 +343,14 @@ def run_openbao(run: Run) -> int:
     return [_refresh_bao(run, secret, slug) for slug in slugs].count(False)
 
 
+def _newer(mine: str, theirs: str) -> bool:
+    return False
+
+
+def take_over(environ: Mapping[str, str] | None = None, deps: Deps | None = None) -> int:
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=PROG)
     parser.add_argument("--force")
