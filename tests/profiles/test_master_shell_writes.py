@@ -190,3 +190,19 @@ def test_the_master_profile_holds_for_slave_and_standalone_sessions(
     assert no_code_edits.deny_reason(write, "master", home)
     assert master_coding.observe(SID, "allow-master-coding", typed=True) == "open"
     assert no_code_edits.deny_reason(write, "master", home) == ""
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+def test_git_failure_is_logged_outside_the_parent_hook_process(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import hook_process
+
+    def failed(path: Path) -> bool:
+        raise OSError("git unavailable")
+
+    monkeypatch.setattr(hook_process, "active", False)
+    monkeypatch.setattr(refusal_trace, "folder", lambda: home / "refusals")
+    monkeypatch.setattr(no_code_edits, "_tracked", failed)
+    assert no_code_edits.deny_reason(payload(home, "printf changed > tracked.txt"), "master", home) == ""
+    record = json.loads((home / "refusals" / f"{SID}.jsonl").read_text())
+    assert record["step"] == "allowed"
+    assert record["text"] == "master shell decision failed open: OSError"

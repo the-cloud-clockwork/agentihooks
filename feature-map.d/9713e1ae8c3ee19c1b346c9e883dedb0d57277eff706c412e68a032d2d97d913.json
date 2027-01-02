@@ -17,6 +17,7 @@
     "tests/profiles/test_master_shell_writes.py::test_tracked_notes_inside_the_edit_tools_open_folders_stay_open",
     "tests/profiles/test_master_shell_writes.py::test_git_errors_leave_reads_and_writes_open",
     "tests/profiles/test_master_shell_writes.py::test_making_an_existing_folder_does_not_count_as_writing_its_tracked_files",
-    "tests/profiles/test_master_shell_writes.py::test_the_master_profile_holds_for_slave_and_standalone_sessions"
+    "tests/profiles/test_master_shell_writes.py::test_the_master_profile_holds_for_slave_and_standalone_sessions",
+    "tests/profiles/test_master_shell_writes.py::test_git_failure_is_logged_outside_the_parent_hook_process"
   ]
 }
