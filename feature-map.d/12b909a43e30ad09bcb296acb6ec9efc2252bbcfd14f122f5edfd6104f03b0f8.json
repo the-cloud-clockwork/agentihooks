@@ -15,6 +15,7 @@
     "tests/profiles/test_rendered_homes.py::test_codex_leaves_the_repository_limit_alone_with_the_switch_on",
     "tests/profiles/test_rendered_homes.py::test_a_front_door_named_by_a_profile_holds_with_the_switch_on",
     "tests/profiles/test_rendered_homes.py::test_a_start_text_above_its_limit_is_refused",
+    "tests/profiles/test_rendered_homes.py::test_the_finished_start_of_a_codex_master_is_held_to_the_limit",
     "tests/profiles/test_rendered_homes.py::test_a_preview_writes_no_rule_or_trigger_file",
     "tests/hive/test_config_gaps.py::test_a_rules_folder_passes_only_in_a_home_compiled_with_the_switch_on",
     "tests/profiles/test_rendered_homes.py::test_a_codex_home_reaches_the_path_rules_through_the_trigger_rows",

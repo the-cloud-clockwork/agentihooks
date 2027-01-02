@@ -354,6 +354,24 @@ def test_a_start_text_above_its_limit_is_refused(fleet_world: dict[str, Any], mo
 
 
 @pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("push", [False, True])
+def test_the_finished_start_of_a_codex_master_is_held_to_the_limit(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, push: bool
+) -> None:
+    from scripts.profiles import codex_master, render
+
+    _switch(monkeypatch, True)
+    finished = len(codex_master.persona((_rendered(name="master") / "CLAUDE.md").read_text(), push))
+    monkeypatch.setattr(render, "START_CEILING", finished - 1)
+    with pytest.raises(ValueError, match=rf"master.*{finished} characters.*{finished - 1}"):
+        render.render_codex("master", push=push)
+    monkeypatch.setattr(render, "START_CEILING", finished)
+    home = render.render_codex("master", force=True, push=push)
+    assert home is not None
+    assert len((home / "AGENTS.md").read_text()) == finished
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
 def test_a_preview_writes_no_rule_or_trigger_file(
     fleet_world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
