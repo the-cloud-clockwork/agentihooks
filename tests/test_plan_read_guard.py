@@ -534,3 +534,43 @@ def test_a_plan_name_the_command_puts_together_is_refused(ledger):
 )
 def test_a_set_variable_that_reads_no_plan_passes(ledger, command):
     assert check(bash(command.format(ledger=ledger)), env(ledger)) is None
+
+
+@pytest.mark.feature("plan-guard-reads-table-text")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 - <<'PY'\nrow = '''pod-0 {name} 425984 saved'''\nPY",
+        "timeout 5 /opt/venv/bin/python3.12 - <<'PY' | head -5\nrow = [ 'pod-0', 'saved/pod-0/{name}' ]\nPY",
+        "mkdir -p work; cat > table.tsv <<'E'\npod-0\t{name}\t425984\nE\ndate",
+        "cat <<'E' > table.tsv; date\npod-0\t{name}\t425984\nE",
+        "cd work && tee -a proof.md <<'E'\nsaved pod-0/{name} whole\nE\ndate",
+        "T=$(mktemp -d); cat > fix.py <<'E'\nU = 'http://127.0.0.1:8765/artifacts/demo/plan1.md'\nE\npython fix.py $T",
+        "cat > measure.py <<'E'\nif '/artifacts/' in path: kind = 'zip'\nE\nfor x in a b; do python measure.py $x; done",
+    ],
+    ids=["python", "python-piped", "table", "table-after", "tee", "script-address", "script-word"],
+)
+def test_a_task_table_written_by_a_heredoc_passes(ledger, command):
+    assert check(bash(command.format(name=ledger.name)), env(ledger)) is None
+
+
+@pytest.mark.feature("plan-guard-reads-table-text")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat > {root}/demo.media/{plan} <<'E'\nrow\nE",
+        "date; cat > {root}/demo.media/table.md <<'E'\nrow\nE",
+        "python3 - <<'PY'\nopen('{root}/demo.media/{plan}', 'w')\nPY",
+        "python3 - <<'PY'\nopen( '{plan}' )\nPY",
+        "python3 - <<'PY'\nfolder = '{root}'\nPY",
+        "python3 - <<'PY'\nfolder = Path.home() / '{name}'\nPY",
+        "python3 - <<'PY'\nfiles = glob( '{root}/*/*.md' )\nPY",
+        "cat > read.py <<'E'\nopen('{root}/demo.media/{plan}')\nE\npython read.py",
+        "python3 - <<'PY'\nrow = 1\nPY\ngrep -rn needle {name}",
+        "python3 x.py; bash <<'E'\ngrep -rn needle {name}\nE",
+        "cat > run.sh <<'E'\ngrep -rn needle {name}\nE\nbash run.sh",
+        "tee notes.md <<'E' | bash\ngrep -rn needle {name}\nE",
+    ],
+)
+def test_a_heredoc_that_names_a_plan_artifact_is_refused(ledger, command):
+    assert check(bash(command.format(root=ledger, name=ledger.name, plan=PLAN)), env(ledger))

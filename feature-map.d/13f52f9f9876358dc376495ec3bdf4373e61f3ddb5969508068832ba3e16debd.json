@@ -1,0 +1,14 @@
+{
+  "id": "plan-guard-reads-table-text",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-plan-guard-lets-task-tables-pass",
+  "behaviour": "The plan read guard judges the text of a quoted heredoc that Python reads, or that cat or tee writes to a data or Python file, only by the words that name a plan artifact whole: a stored plan, a media folder or a path of the ledger folder. A table of a task is written without a refusal. A heredoc a shell reads and every word outside the heredoc are judged whole.",
+  "seam": "hooks.context.plan_read_guard.check on a PreToolUse Bash payload",
+  "tests": [
+    "tests/test_plan_read_guard.py::test_a_task_table_written_by_a_heredoc_passes",
+    "tests/test_plan_read_guard.py::test_a_heredoc_that_names_a_plan_artifact_is_refused",
+    "tests/feature_checks/test_plan_guard_reads_table_text.py::test_fresh_check_tells_tables_from_plan_artifacts",
+    "tests/feature_checks/test_plan_guard_reads_table_text.py::test_fresh_check_fails_once_a_table_is_refused",
+    "tests/feature_checks/test_plan_guard_reads_table_text.py::test_fresh_check_fails_once_a_plan_artifact_passes"
+  ]
+}
