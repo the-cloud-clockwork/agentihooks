@@ -1,0 +1,15 @@
+{
+  "id": "front-door-on-automation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-starts-on-automation-when-silent",
+  "behaviour": "With the workstation silent and no second master live, the front door master starts on the automation machine although its worker cap is zero, and every front door duty passes to it. Workers, experts, slaves and numbered masters stay refused there, memory and CPU still bind, and the workstation keeps its cap.",
+  "seam": "HiveLaunch.reserve_room after master_move.fail_over, through the tick master step",
+  "live_check": ["python", "-m", "scripts.feature_checks.registered.front_door_on_automation"],
+  "tests": [
+    "tests/hive/test_front_door_on_automation.py::test_every_duty_of_the_front_door_passes_to_a_master_started_on_the_automation_machine",
+    "tests/hive/test_front_door_on_automation.py::test_a_hive_with_no_worker_places_still_refuses_every_other_agent",
+    "tests/hive/test_front_door_on_automation.py::test_a_hive_with_no_memory_or_processor_left_still_refuses_the_front_door",
+    "tests/hive/test_front_door_on_automation.py::test_the_fresh_check_passes_and_fails_once_the_front_door_is_capped_again",
+    "tests/hive/test_front_door_on_automation.py::test_the_fresh_check_fails_once_a_numbered_master_passes_the_cap"
+  ]
+}

@@ -272,3 +272,19 @@ def test_a_hive_with_no_memory_or_processor_left_still_refuses_the_front_door(
 ) -> None:
     measured(without_workstation, "automation", **changes)
     assert reason in reserve(without_workstation, "master", FRONT)
+
+
+def test_the_fresh_check_passes_and_fails_once_the_front_door_is_capped_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks.registered import front_door_on_automation as live
+    from scripts.swarm import readiness
+
+    assert live.check()
+    monkeypatch.setattr(readiness, "ROOT", live.HIVE)
+    assert not live.check()
+
+
+def test_the_fresh_check_fails_once_a_numbered_master_passes_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks.registered import front_door_on_automation as live
+
+    monkeypatch.setattr(front_door, "holds", lambda _slug, _seat: True)
+    assert not live.check()

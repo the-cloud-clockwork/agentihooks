@@ -135,12 +135,12 @@ def test_a_live_acknowledgement_clears_the_logical_place_wait(setup: SimpleNames
 
 
 @pytest.mark.feature("seat-priority-hive-order")
-def test_a_master_reservation_obeys_the_operator_hive_cap(setup: SimpleNamespace) -> None:
+def test_a_numbered_master_reservation_obeys_the_operator_hive_cap(setup: SimpleNamespace) -> None:
     from tests.hive.test_controller_launch import write_hive
 
     write_hive(setup, max_agents=0)
     selected = SimpleNamespace(hive="remote", master_placement=object(), first=False)
-    master = SimpleNamespace(name="master", lane="master", task={"id": "master"})
+    master = SimpleNamespace(name="master", lane="master", task={"id": "master-2", "seat": "master-2@fixture"})
     assert setup.launcher.reserve_room(master, selected)
     assert admission.pending(setup.store.redis, "remote") == 0
 
