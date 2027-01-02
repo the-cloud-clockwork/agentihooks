@@ -1,0 +1,11 @@
+{
+  "id": "doctrine-reading-names-no-tool",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-no-custom-reading-tools",
+  "behaviour": "No text an agent reads under hooks/, scripts/, profiles/ or docs/ names a reading tool of our own (doctrine_read, doctrine_lookup, doctrine_index, doctrine_brief, resource_list, resource_read, prompt_get) as a live tool in place of reading a doctrine:// resource; scripts/doctrine/use.py, which counts a past session's calls to these retired names by name in old transcripts, stays excluded.",
+  "seam": "rule feature-doctrine-tool-names-retired of .semgrep/features/doctrine-reading-names-no-tool.yml, graded by its fixture doctrine-reading-names-no-tool.test.py",
+  "semgrep_rule": "feature-doctrine-tool-names-retired",
+  "tests": [
+    "tests/test_doctrine_triggers.py::test_the_tool_names_rule_is_registered_and_its_fixture_proves_it"
+  ]
+}

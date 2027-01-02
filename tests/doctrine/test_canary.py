@@ -512,7 +512,7 @@ def test_logs_and_files_of_the_sandbox_are_read(tmp_path: Path) -> None:
         {"path": str(box.home / "CLAUDE.md"), "reason": "path_glob_match"},
     ]
     (box.state / "logs" / "instructions.jsonl").write_text("".join(json.dumps(row) + "\n" for row in loaded))
-    messages = ["event=request_start method=tools/call source=client target=doctrine_read:ci#7.5", "event=other"]
+    messages = ["event=request_start method=resources/read source=client target=doctrine://ci/7.5", "event=other"]
     (box.state / "logs" / "mcp.log").write_text("".join(json.dumps({"message": m}) + "\n" for m in messages))
     (box.repo / "a.txt").write_text("kept")
     (box.user / "scratchpad" / "one.md").write_text("# Handoff v2\n\n## Intent\n")
@@ -520,7 +520,7 @@ def test_logs_and_files_of_the_sandbox_are_read(tmp_path: Path) -> None:
     rows = canary.evidence(box)
 
     assert rows["started"] == [(str(box.home / "CLAUDE.md"), "start text")]
-    assert rows["served"] == [("doctrine_read:ci#7.5", "")]
+    assert rows["served"] == [("doctrine://ci/7.5", "")]
     assert ("repo/a.txt", "kept") in rows["written"]
     [(name, fault)] = rows["handoff"]
     assert name == "home/scratchpad/one.md" and fault != "valid"

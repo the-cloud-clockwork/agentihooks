@@ -1,0 +1,11 @@
+{
+  "id": "doctrine-reading-names-no-command",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-no-custom-reading-tools",
+  "behaviour": "No text an agent reads under hooks/, scripts/ or profiles/ names the agentihooks doctrine read|index|lookup shell command in place of reading a doctrine:// resource, except the command's own module and its help; scripts/doctrine/use.py, which counts a past session's calls to this shell spelling by name in old transcripts, stays excluded, and docs/reference/cli-commands.md, which documents the command for a person, stays outside the rule.",
+  "seam": "rule feature-doctrine-command-spelling-limited of .semgrep/features/doctrine-reading-names-no-tool.yml, graded by its fixture doctrine-reading-names-no-tool.test.py",
+  "semgrep_rule": "feature-doctrine-command-spelling-limited",
+  "tests": [
+    "tests/test_doctrine_triggers.py::test_the_command_spelling_rule_is_registered_and_its_fixture_proves_it"
+  ]
+}

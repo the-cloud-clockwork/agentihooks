@@ -116,7 +116,7 @@ def test_a_disclosed_chain_installs_its_compiled_output(
     for marker in ("SECURITY FLOOR MARKER", "FIVE MARKER", "PACKAGE ROLE MARKER"):
         assert persona.count(marker) == 1
     assert not [m for m in ("INTRO MARKER", "TWO MARKER", "FLEET MARKER", "PACKAGE RULE MARKER") if m in persona]
-    assert f"agentihooks doctrine read <id> --home {home}" in persona
+    assert "doctrine://<row>" in persona and "read resource" in persona
     assert doctrine.read(home, "ci#2.1").startswith("## 2.1 Fast Lane")
     assert doctrine.record(home)["home"] == str(home)
     skills = _skills(target)

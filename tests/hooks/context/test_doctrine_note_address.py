@@ -6,14 +6,13 @@ import json
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from hooks.context import doctrine_triggers, profile_chain
 from scripts.profiles import compiled, doctrine
 from tests.doctrine import master_world
-from tests.mcp_homes import caller, reply, write_home
+from tests.mcp_homes import caller, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -92,20 +91,28 @@ async def test_every_section_the_triggers_of_the_master_name_is_listed_and_read_
 
 
 @pytest.mark.feature("doctrine-note-address")
-async def test_the_reading_tool_still_answers_the_old_address_and_the_citation(home: Path) -> None:
+async def test_the_documents_template_still_answers_the_old_id_and_the_citation(home: Path) -> None:
     from hooks.mcp import build_server
+    from scripts.mcp_serving.content import document_uri
 
     async with caller(build_server(["doctrine", "disclosure"]), home) as client:
-        for name in ("CI-MANIFESTO#4.1", "doctrine://CI-MANIFESTO#4.1", "doctrine://ci/4.1", "ci.4.1"):
-            told: dict[str, Any] = await reply(client, "doctrine_read", id=name)
-            assert told["text"] == "BODY OF CI-MANIFESTO#4.1\n", name
+        tools = {tool.name for tool in await client.list_tools()}
+        assert tools.isdisjoint({"doctrine_read", "doctrine_lookup", "doctrine_index", "doctrine_brief"})
+        told = getattr((await client.read_resource("doctrine://ci/4.1"))[0], "text", "")
+        assert told == "BODY OF CI-MANIFESTO#4.1\n"
+        for old in ("CI-MANIFESTO#4.1", "ci.4.1"):
+            text = getattr((await client.read_resource(document_uri(old)))[0], "text", "")
+            assert text == "BODY OF CI-MANIFESTO#4.1\n", old
+        with pytest.raises(Exception):
+            await client.read_resource("doctrine://CI-MANIFESTO#4.1")
 
 
 @pytest.mark.feature("doctrine-note-address")
-def test_the_note_keeps_its_etag_its_read_command_and_its_limit(home: Path) -> None:
+def test_the_note_keeps_its_etag_its_read_resource_address_and_its_limit(home: Path) -> None:
     (home / compiled.TRIGGERS).write_text(json.dumps({"CI-MANIFESTO#4.1": {"digest": "D" * 3_000, "tools": ["edit"]}}))
     message = doctrine_triggers.entries()[0]["message"]
     assert len(message) <= doctrine_triggers.WHOLE_LIMIT
     etag = sha256(doctrine.read(home, "CI-MANIFESTO#4.1").encode()).hexdigest()
     assert f"\nETag: {etag}\n" in message
-    assert f"agentihooks doctrine read 'CI-MANIFESTO#4.1' --home {home}" in message
+    assert "Read it whole: read resource doctrine://ci/4.1" in message
+    assert "agentihooks doctrine" not in message

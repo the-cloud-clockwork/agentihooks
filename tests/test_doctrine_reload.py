@@ -27,7 +27,7 @@ ADDRESS = "doctrine://anton-core-ci/2.1"
 
 
 def _index(root: Path, docs: dict[str, str]) -> Any:
-    return rules_refresh.doctrine_index(write_home(root, docs))
+    return rules_refresh.home_index(write_home(root, docs))
 
 
 @pytest.fixture
@@ -105,7 +105,8 @@ def test_the_notice_stays_within_2000_characters_and_counts_what_it_leaves_out(t
     assert "Changed: 150" in notice and f"  and {150 - told} more" in notice
     assert "doctrine://rule/added" in notice and "doctrine://rule/gone" in notice
     assert notice.endswith("=== END PROFILE RELOADED ===")
-    assert "agentihooks doctrine read <id> --home <that home>" in notice
+    assert "read resource doctrine://<id>" in notice
+    assert "agentihooks doctrine" not in notice
 
 
 @pytest.mark.feature("doctrine-reload")
@@ -113,7 +114,7 @@ def test_every_address_of_the_index_is_one_the_server_serves(disclosed: Path) ->
     from hooks.mcp._library import LIBRARY
     from scripts.mcp_serving.doctrine import entries
 
-    index = rules_refresh.doctrine_index(disclosed)
+    index = rules_refresh.home_index(disclosed)
     assert index is not None and "anton-core-ci.2.1" in index["docs"]
     served = {entry.id: entry.uri for entry in entries(LIBRARY.home(disclosed))}
     assert {id: address for id, (address, _) in index["docs"].items()}.items() <= served.items()
@@ -268,7 +269,7 @@ def test_a_home_whose_index_cannot_be_read_gets_the_notice_without_ids(
 ) -> None:
     _change(doctrine_world, "TWO ONE MARKER", "TWO ONE CHANGED")
     (disclosed / "doctrine" / "docs").rename(disclosed / "doctrine" / "gone")
-    assert rules_refresh.doctrine_index(disclosed) is None
+    assert rules_refresh.home_index(disclosed) is None
     assert cli.main(["reload"]) == 0
     told = heard("s1")
     assert BANNER in told and "doctrine://" not in told

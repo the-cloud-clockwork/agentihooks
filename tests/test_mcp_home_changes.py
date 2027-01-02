@@ -15,7 +15,7 @@ import pytest
 
 from hooks.mcp import _library, _peer, _session
 from hooks.mcp._library import Library
-from tests.mcp_homes import caller, reply, write_home
+from tests.mcp_homes import caller, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -65,7 +65,8 @@ async def test_ten_sessions_on_two_homes_and_only_those_of_the_changed_home_hear
                 stream = client.listen(tools_list_changed=True, prompts_list_changed=True, resources_list_changed=True)
                 readers.append(asyncio.create_task(_heard(await running.enter_async_context(stream), told)))
         write_home(homes[0], {"rule/one": "new text"})
-        assert (await reply(clients[homes[0]], "doctrine_read", id="rule/one"))["text"] == "new text"
+        read = await clients[homes[0]].read_resource("doctrine://docs/rule/one")
+        assert read[0].text == "new text"
         assert await refresh(server) is True
         await _until(lambda: all(len(told) == KINDS for told in heard[homes[0]]))
         await asyncio.sleep(0.2)

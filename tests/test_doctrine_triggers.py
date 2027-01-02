@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from hooks.context import enforcement
 
@@ -70,7 +71,8 @@ def test_the_first_matching_call_gets_the_digest_and_its_read_command_once(home:
     assert _call(command="ls") == ""
     told = _call()
     assert f"{SECTION}: Fix in a worktree." in told
-    assert f"agentihooks doctrine read '{SECTION}' --home {home}" in told
+    assert "read resource doctrine://ci/2.1" in told
+    assert "agentihooks doctrine" not in told
     assert "Never told." not in told
     assert _call() == "" and _call(tool="Edit") == ""
 
@@ -263,7 +265,8 @@ def test_a_section_past_the_limit_tells_only_its_digest(tmp_path: Path, monkeypa
     root = _home(tmp_path / "long", ["bash.kubectl"], body=body)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root))
     told = _call()
-    assert f"agentihooks doctrine read '{SECTION}' --home {root}" in told
+    assert "read resource doctrine://ci/2.1" in told
+    assert "agentihooks doctrine" not in told
     assert body not in told
 
 
@@ -369,3 +372,26 @@ def test_compact_session_start_resets_doctrine(home: Path, monkeypatch: pytest.M
     with pytest.raises(RuntimeError, match="stop after reset"):
         hook_manager.on_session_start({"session_id": "compact-start", "source": "compact"})
     assert doctrine_triggers.due("compact-start", "Bash", {"command": "git push"})
+
+
+def _doctrine_lint_rule_ids() -> tuple[set[str], str]:
+    root = Path(__file__).resolve().parents[1]
+    rule = yaml.safe_load((root / ".semgrep/features/doctrine-reading-names-no-tool.yml").read_text())
+    fixture = (root / ".semgrep/features/doctrine-reading-names-no-tool.test.py").read_text()
+    return {entry["id"] for entry in rule["rules"]}, fixture
+
+
+@pytest.mark.feature("doctrine-reading-names-no-tool")
+def test_the_tool_names_rule_is_registered_and_its_fixture_proves_it() -> None:
+    ids, fixture = _doctrine_lint_rule_ids()
+    assert "feature-doctrine-tool-names-retired" in ids
+    assert "# ruleid: feature-doctrine-tool-names-retired" in fixture
+    assert "# ok: feature-doctrine-tool-names-retired" in fixture
+
+
+@pytest.mark.feature("doctrine-reading-names-no-command")
+def test_the_command_spelling_rule_is_registered_and_its_fixture_proves_it() -> None:
+    ids, fixture = _doctrine_lint_rule_ids()
+    assert "feature-doctrine-command-spelling-limited" in ids
+    assert "# ruleid: feature-doctrine-command-spelling-limited" in fixture
+    assert "# ok: feature-doctrine-command-spelling-limited" in fixture

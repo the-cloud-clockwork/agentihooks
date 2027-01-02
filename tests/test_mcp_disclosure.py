@@ -345,33 +345,34 @@ async def test_a_prompt_receives_the_whole_typed_request(tmp_path: Path, name: s
 
 
 @pytest.mark.feature("mcp-disclosure-tools")
-async def test_the_lookup_ranks_the_callers_documents_and_reports_progress(home: Path) -> None:
-    heard: list[tuple[float, float | None]] = []
+async def test_the_index_search_ranks_the_callers_documents(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastmcp.server.context import Context
 
-    async def hear(progress: float, total: float | None, message: str | None) -> None:
-        assert message
-        heard.append((progress, total))
+    heard: list[tuple[float, float | None, str | None]] = []
 
+    async def hear(self: Context, progress: float, total: float | None = None, message: str | None = None) -> None:
+        heard.append((progress, total, message))
+
+    monkeypatch.setattr(Context, "report_progress", hear)
     async with caller(_server(), home) as client:
         tools = {tool.name: tool.meta or {} for tool in await client.list_tools()}
-        answer: Any = await client.call_tool("doctrine_lookup", {"words": "second", "limit": 1}, progress_handler=hear)
-        nothing = await reply(client, "doctrine_lookup", words="zebra")
+        templates = {item.uri_template: item for item in await client.list_resource_templates()}
+        answer = json.loads((await client.read_resource("doctrine://index?q=second&limit=1"))[0].text)
+        nothing = json.loads((await client.read_resource("doctrine://index?q=zebra"))[0].text)
 
-    found = json.loads(answer.content[0].text)
-    assert found["success"] is True, found
-    matches = found["matches"]
+    matches = answer["matches"]
     assert [(row["id"], row["description"]) for row in matches] == [("MANIFESTO#2", "about MANIFESTO#2")]
     assert {"title", "disclosure", "digest", "uri", "score"} <= matches[0].keys()
-    assert heard == [(0, 1), (1, 1)]
-    assert nothing["success"] is True and nothing["matches"] == []
-    assert tools["doctrine_lookup"]["anthropic/alwaysLoad"] is True
-    assert tools["doctrine_read"]["anthropic/alwaysLoad"] is True
-    assert tools["doctrine_read"]["anthropic/maxResultSizeChars"] == 8_000
+    assert nothing["matches"] == []
+    assert heard == [
+        (0, 1, "ranking the documents"),
+        (1, 1, "ranked"),
+        (0, 1, "ranking the documents"),
+        (1, 1, "ranked"),
+    ]
+    assert set((templates["doctrine://index{?q,limit}"].meta or {})["fastmcp"]["tags"]) == {"doctrine"}
     assert set(tools) == {
-        "doctrine_index",
-        "doctrine_read",
         "doctrine_reload",
-        "doctrine_lookup",
         "list_resources",
         "read_resource",
         "list_prompts",
@@ -404,15 +405,14 @@ async def test_two_callers_at_once_see_their_own_content_on_every_operation(home
             return {
                 "resources": {str(found.uri) for found in await client.list_resources()},
                 "read": (await _read(client, "doctrine://docs/rule/one")).text,
-                "call": (await reply(client, "doctrine_read", id="rule/one"))["text"],
                 "tool": await text_of(client, "read_resource", uri="doctrine://docs/rule/one"),
                 "prompts": [found.name for found in await client.list_prompts()],
                 "greeting": client.instructions,
             }
 
     first, second = await asyncio.gather(everything(home), everything(other))
-    assert first["read"] == first["call"] == first["tool"] == "0123456789" * 3
-    assert second["read"] == second["call"] == second["tool"] == "the master's own"
+    assert first["read"] == first["tool"] == "0123456789" * 3
+    assert second["read"] == second["tool"] == "the master's own"
     assert (first["prompts"], second["prompts"]) == (["handoff"], ["release"])
     assert (first["greeting"], second["greeting"]) == ("Greeting one.", "Greeting two.")
     assert "skill://handoff/SKILL.md" in first["resources"] - second["resources"]
@@ -441,7 +441,8 @@ async def test_a_caller_that_names_no_home_sees_no_content(home: Path, monkeypat
     async with caller(_server(), None) as client:
         assert await client.list_resources() == []
         assert await client.list_prompts() == []
-        assert (await reply(client, "doctrine_lookup", words="one"))["success"] is False
+        with pytest.raises(Exception):
+            await client.read_resource("doctrine://index?q=one")
         refused = await client.call_tool_mcp("read_resource", {"uri": "doctrine://docs/rule/one"})
     assert refused.is_error and "names no profile home" in mcp_client.texts(refused)[0]
 
@@ -465,14 +466,17 @@ async def test_an_address_that_leaves_the_home_is_refused(home: Path, uri: str) 
 
 
 @pytest.mark.feature("mcp-disclosure-caller-isolation")
-async def test_a_tampered_record_serves_no_file_outside_the_assets(home: Path) -> None:
+async def test_a_tampered_record_serves_no_file_outside_the_assets(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.mcp import _library, doctrine
+
     index = home / "doctrine" / "index.json"
     record = json.loads(index.read_text())
     record["sidecar"]["sections"]["skill/handoff"]["assets"]["templates/handoff.md"] = "doctrine/index.json"
     index.write_text(json.dumps(record))
     async with caller(_server(), home) as client:
         assert await client.list_resources() == []
-        refused = await reply(client, "doctrine_index")
+    monkeypatch.setattr(_library, "caller_root", lambda: home)
+    refused = doctrine.answer("", lambda root: {})
     assert refused == {"success": False, "error": "invalid doctrine asset for skill/handoff"}
 
 
@@ -491,7 +495,7 @@ async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
 
         monkeypatch.setattr(server, f"notify_{kind}_changed", tell)
     async with caller(server, home) as client:
-        before = await reply(client, "doctrine_read", id="rule/one")
+        before = (await client.read_resource("doctrine://docs/rule/one"))[0]
         assert await refresh(server) is False
         write_home(home, {"rule/one": "new text", "rule/two": "added"}, instructions="Greeting three.")
         listed = [
@@ -499,8 +503,11 @@ async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
         ]
         assert await refresh(server) is True
         assert await refresh(server) is False
-        after = await reply(client, "doctrine_read", id="rule/one")
-    assert "notice" not in before
+        after = (await client.read_resource("doctrine://docs/rule/one"))[0]
+    assert "agentihooks/notice" not in (before.meta or {})
+    notice = after.meta["agentihooks/notice"]
+    assert "changed on disk at" in notice
+    assert after.text == f"new text\n\n[{notice}]"
     assert listed == [
         "doctrine://index",
         "doctrine://docs/rule/one",
@@ -509,8 +516,6 @@ async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
         "doctrine://rule/two",
         "skill://_front_door",
     ]
-    assert after["text"] == "new text"
-    assert "changed on disk at" in after["notice"]
     assert sorted(told) == ["prompts", "resources", "tools"]
 
 
@@ -556,7 +561,8 @@ async def test_one_watcher_runs_while_the_server_serves_and_none_when_it_is_only
         index.write_text(whole)
         (home / "doctrine" / "docs" / "000.md").write_text("changed under the watcher")
         await asyncio.wait_for(heard.wait(), timeout=10)
-        assert (await reply(first, "doctrine_read", id="rule/one"))["text"] == "changed under the watcher"
+        resource = (await first.read_resource("doctrine://docs/rule/one"))[0]
+        assert resource.text == "changed under the watcher"
     assert _watchers() == 0
 
 
@@ -709,7 +715,7 @@ async def test_the_greeting_is_the_callers_own_else_the_packages_on_either_proto
         assert client.instructions == "Greeting one."
     async with caller(_server(), None, mode=mode) as client:
         greeting = client.instructions or ""
-    assert "doctrine_read" in greeting.split("\n\n")[0]
+    assert "doctrine://index" in greeting.split("\n\n")[0]
     assert len(greeting.split("\n\n")[0]) <= doctrine_check.BUDGETS["opening"] == 512
     assert len(greeting) <= 2_000
     write_home(home, {"rule/one": "x"}, instructions="y" * 3_000)

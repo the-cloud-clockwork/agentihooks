@@ -287,7 +287,7 @@ def test_copilot_keeps_an_explicit_direct_brain_filter(
 
 
 @pytest.mark.feature("brain-server-once-per-home")
-@pytest.mark.parametrize("policy", [{"tools": []}, {"tools": ["doctrine_read"]}, {"excludeTools": ["brain_feed"]}])
+@pytest.mark.parametrize("policy", [{"tools": []}, {"tools": ["doctrine_reload"]}, {"excludeTools": ["brain_feed"]}])
 def test_copilot_keeps_the_direct_brain_when_the_shared_entry_is_filtered(
     brain: dict[str, Path], serve: Serve, policy: dict[str, list[str]]
 ) -> None:

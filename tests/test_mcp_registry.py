@@ -333,22 +333,20 @@ def test_composition_root_reports_unknown_without_package_metadata(
 
 
 @pytest.mark.feature("mcp-doctrine-contract")
-def test_doctrine_read_reports_unknown_without_package_metadata(
+def test_doctrine_render_reports_unknown_without_package_metadata(
     tmp_path: Path,
     without_package_metadata: None,
 ) -> None:
-    import json
-
-    from hooks.mcp.doctrine import doctrine_read
+    from hooks.mcp._library import LIBRARY
+    from scripts.mcp_serving.doctrine import render
     from tests.mcp_homes import write_home
 
     root = write_home(tmp_path / "profile", {"rule/one": "# One rule\nRULE\n"})
 
-    result = json.loads(doctrine_read("rule/one", home=str(root)))
+    text, _mime, meta = render(LIBRARY.home(root), "rule/one")
 
-    assert result["success"] is True
-    assert result["text"] == "# One rule\nRULE\n"
-    assert result["_meta"]["doctrine/version"] == "unknown"
+    assert text == "# One rule\nRULE\n"
+    assert meta["doctrine/version"] == "unknown"
 
 
 @pytest.mark.feature("mcp-composition-root")

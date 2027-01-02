@@ -30,5 +30,5 @@ async def test_section_template_preserves_documents_held_by_every_role(tmp_path:
             "doctrine://MANIFESTO/1?format=md&depth=0",
         ):
             assert (await resource_text(client, uri)).text == text
-        with pytest.raises(Exception, match="unknown id; call doctrine_lookup"):
+        with pytest.raises(Exception, match=r"unknown id; read resource doctrine://index\?q="):
             await client.read_resource("doctrine://MANIFESTO/999?format=md&depth=0")
