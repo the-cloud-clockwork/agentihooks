@@ -81,7 +81,7 @@ def release_section() -> str:
     try:
         file = Path(_session.caller_folder()) / "CLAUDE.md"
     except ValueError as exc:
-        raise PromptError(f"{exc}; source={_session.caller_folder_source()}") from exc
+        raise PromptError(f"{exc}; source={_session.caller_folder_source()}; {DANCE}") from exc
     location = f"{str(file)!r}; source={_session.caller_folder_source()}"
     try:
         text = file.read_text()
