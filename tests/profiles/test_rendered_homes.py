@@ -360,6 +360,21 @@ def test_a_front_door_named_by_a_profile_holds_with_the_switch_on(
     assert "<!-- doctrine: " not in (out / "CLAUDE.md").read_text()
 
 
+@pytest.mark.feature("compiled-start-says-when-to-read")
+@pytest.mark.parametrize(("target", "name"), [("claude", "CLAUDE.md"), ("codex", "AGENTS.md")])
+def test_a_compiled_home_tells_its_agent_to_read_before_it_answers(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, target: str, name: str
+) -> None:
+    _switch(monkeypatch, True)
+    text = (_rendered(target) / name).read_text()
+    sentence = (
+        "A row only names a document: say what a rule holds, what to do or what is allowed, or just do it, "
+        "only after reading it."
+    )
+    assert text.count(sentence) == 1
+    assert text.index(sentence) < text.index(" → doctrine://")
+
+
 @pytest.mark.feature("profile-rendered-homes-compiled")
 def test_a_start_text_above_its_limit_is_refused(fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.profiles import render

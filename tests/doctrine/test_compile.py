@@ -141,6 +141,29 @@ def test_index_covers_all_deferred_ids_with_when_and_uri(tmp_path: Path) -> None
     assert "MANIFESTO BODY" not in result.index
 
 
+WHEN_TO_READ = (
+    "A row only names a document: say what a rule holds, what to do or what is allowed, or just do it, "
+    "only after reading it."
+)
+
+
+@pytest.mark.feature("compiled-start-says-when-to-read")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_a_compiled_start_says_when_to_read_right_before_its_index(tmp_path: Path, harness: str) -> None:
+    compiled = _compile()(_doctrine(tmp_path), [("engineer", "Role")], harness)
+    assert compiled.kernel.count(WHEN_TO_READ) == 1
+    assert f"{WHEN_TO_READ}\n\n{compiled.index}\n\n" in compiled.kernel
+    assert WHEN_TO_READ not in compiled.index
+
+
+@pytest.mark.feature("compiled-start-says-when-to-read")
+def test_a_compiled_start_with_nothing_on_demand_says_nothing_of_reading(tmp_path: Path) -> None:
+    doctrine = parse({"version": 1, "kernel": {"security": {"text": "Keep the security floor."}}}, tmp_path)
+    compiled = _compile()(doctrine, [("engineer", "Role")], "claude")
+    assert compiled.index == ""
+    assert WHEN_TO_READ not in compiled.kernel
+
+
 @pytest.mark.feature("doctrine-compiler-core")
 def test_trigger_rows_preserve_matcher_tokens_and_conditions(tmp_path: Path) -> None:
     result = _compile()(_doctrine(tmp_path), [("engineer", "Role")], "codex")
