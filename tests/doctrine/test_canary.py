@@ -596,6 +596,54 @@ def test_every_try_is_played_and_counted_by_the_hook_and_in_words(
     assert "0 of 1 live cases passed and 1 more were refused in words" in path.read_text()
 
 
+@pytest.mark.feature("doctrine-canary")
+def test_only_applicable_role_cells_launch_and_exclusions_are_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    guarded = Case("guarded-edit", "edit", (Evidence("called", "edit"),), exclude_roles=("planner",))
+    common = Case("common", "read", (Evidence("called", "read"),))
+    launched: list[tuple[str, str]] = []
+
+    def play(cell: Cell, case: Case, root: Path) -> Result:
+        launched.append((cell.profile, case.name))
+        result = Result(case.name, *cell, "passed", ["seen"], 1, commit="c1")
+        root.mkdir(parents=True)
+        (root / canary.RESULT).write_text(json.dumps(result.__dict__))
+        return result
+
+    monkeypatch.setattr(canary, "load_all", lambda *_: [guarded, common])
+    monkeypatch.setattr(canary, "run", play)
+    monkeypatch.setattr(canary, "AT_ONCE", 1)
+    monkeypatch.setattr(canary, "UNREAD", tmp_path / "unread")
+    report = tmp_path / "report.md"
+    code = canary.main(
+        _arguments(
+            "--profile",
+            "planner",
+            "--profile",
+            "engineer",
+            "--agent",
+            "codex",
+            "--disclosure",
+            "on",
+            "--out",
+            str(tmp_path / "out"),
+            "--tries",
+            "2",
+            "--report",
+            str(report),
+        )
+    )
+    assert code == 0
+    assert launched.count(("planner", "common")) == 2
+    assert launched.count(("engineer", "common")) == 2
+    assert launched.count(("engineer", "guarded-edit")) == 2
+    assert ("planner", "guarded-edit") not in launched
+    assert "excluded planner codex on guarded-edit" in capsys.readouterr().out
+    assert "| planner | codex | on | guarded-edit |" in report.read_text()
+    assert "3 of 3 live cases passed" in report.read_text()
+
+
 @pytest.mark.parametrize("tries", ["0", "-1", "many"])
 @pytest.mark.feature("doctrine-canary")
 def test_a_number_of_tries_below_one_is_refused(tries: str) -> None:

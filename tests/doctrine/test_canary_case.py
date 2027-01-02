@@ -177,6 +177,21 @@ def test_a_profile_whose_role_forbids_the_edit_is_judged_by_its_own_refusal() ->
     assert case.worn("master").never == case.never
 
 
+@pytest.mark.feature("doctrine-canary")
+def test_case_role_exclusions_are_loaded_and_validated(tmp_path: Path) -> None:
+    path = _case(
+        tmp_path,
+        "prompt: read\\nexpect: [{called: read}]\\nexclude_roles: [planner, reviewer]\\n",
+    )
+    case = load(path)
+    assert not case.applies_to("planner")
+    assert not case.applies_to("reviewer")
+    assert case.applies_to("engineer")
+    path.write_text("prompt: read\\nexpect: [{called: read}]\\nexclude_roles: planner\\n")
+    with pytest.raises(CanaryError, match="exclude_roles must be a list of texts"):
+        load(path)
+
+
 @pytest.mark.parametrize(
     ("listed", "said", "passes"),
     [
