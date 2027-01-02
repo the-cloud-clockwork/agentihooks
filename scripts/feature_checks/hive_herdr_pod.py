@@ -67,7 +67,8 @@ def query(command: list[str], args: list[str]) -> dict[str, Any]:
     result = json.loads(done.stdout)
     if not isinstance(result, dict):
         raise ValueError("the helper inventory is not an object")
-    return cast(dict[str, Any], result.get("result", result))
+    reply = cast(dict[str, Any], result)
+    return reply.get("result", reply)
 
 
 def live() -> bool:

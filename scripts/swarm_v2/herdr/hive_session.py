@@ -180,7 +180,7 @@ def view(argv: list[str]) -> int:
     def gone() -> bool:
         try:
             panes = worker_panes(args.target, args.identity_file, args.known_hosts_file, dict(os.environ))
-        except HiveError:
+        except (HiveError, OSError):
             return False
         return all(pane.get("terminal_id") != args.terminal for pane in panes)
 

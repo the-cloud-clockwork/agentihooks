@@ -38,6 +38,7 @@
     "tests/hive/test_herdr_hive_session.py::test_an_unusable_answer_names_its_command_and_nothing_private",
     "tests/hive/test_herdr_hive_session.py::test_a_herdr_that_does_not_answer_in_time_names_its_command_and_nothing_private",
     "tests/hive/test_herdr_hive_session.py::test_an_unreadable_server_status_names_its_command",
+    "tests/hive/test_herdr_hive_session.py::test_a_viewer_stays_when_the_question_to_its_worker_can_not_start",
     "tests/hive/test_herdr_hive_session.py::test_an_empty_list_of_herdr_ends_the_pass_with_its_command",
     "tests/hive/test_herdr_hive_session.py::test_a_failed_pass_prints_the_command_that_failed",
     "tests/hive/test_herdr_hive_session.py::test_a_viewer_ends_only_when_its_worker_no_longer_lists_the_terminal",

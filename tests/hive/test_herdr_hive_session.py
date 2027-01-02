@@ -311,3 +311,13 @@ def test_a_viewer_ends_only_when_its_worker_no_longer_lists_the_terminal(
     monkeypatch.setattr(subprocess, "Popen", opened)
     assert hive_session.main(["view", "--target", "ssh://worker@pod-a:2222", "--terminal", "ended"]) == 0
     assert opened.call_count == attached
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+@pytest.mark.usefixtures("ticking")
+def test_a_viewer_stays_when_the_question_to_its_worker_can_not_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened = Mock(return_value=Mock(poll=Mock(return_value=1)))
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=OSError("no process left")))
+    monkeypatch.setattr(subprocess, "Popen", opened)
+    assert hive_session.main(["view", "--target", "ssh://worker@pod-a:2222", "--terminal", "ended"]) == 0
+    assert opened.call_count == 3
