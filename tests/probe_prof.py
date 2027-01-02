@@ -82,6 +82,10 @@ def pytest_terminal_summary(terminalreporter):
     w(f"PROBE F all {sum(fix.values()):.2f}")
     for name, secs in sorted(PHASE.items()):
         w(f"PROBE P {secs:8.1f} {name}")
+    functions(w)
+
+
+def functions(w):
     merged: dict[str, pstats.Stats] = {}
     for part in OUT.glob("*.path"):
         prof = str(part.with_suffix(".prof"))
