@@ -30,6 +30,7 @@ from collections.abc import Generator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from importlib import metadata
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 from urllib.parse import urlsplit
@@ -466,8 +467,7 @@ def run(cell: Cell, case: Case, root: Path) -> Result:
     finally:
         if left := play.end():
             print(f"processes of {root.name} outlived their end: {left}", file=sys.stderr)
-    commit = _output("git", "rev-parse", "HEAD")
-    result = Result(case.name, *cell, state, lines, round(time.monotonic() - began), session, commit)
+    result = Result(case.name, *cell, state, lines, round(time.monotonic() - began), session, _commit())
     (root / RESULT).write_text(json.dumps(asdict(result)))
     return result
 
@@ -515,6 +515,16 @@ def _output(*command: str) -> str:
     except (OSError, subprocess.SubprocessError):
         return "unknown"
     return done.stdout.strip() or "unknown"
+
+
+def _commit() -> str:
+    """The commit of this checkout or installed package, never that of a repository the package lies in."""
+    if (REPO / ".git").exists():
+        return _output("git", "rev-parse", "HEAD")
+    for package in metadata.distributions(name="agentihooks", path=[str(REPO)]):
+        origin = json.loads(package.read_text("direct_url.json") or "{}")
+        return origin.get("vcs_info", {}).get("commit_id") or "unknown"
+    return "unknown"
 
 
 def report(played: Sequence[Result]) -> str:
