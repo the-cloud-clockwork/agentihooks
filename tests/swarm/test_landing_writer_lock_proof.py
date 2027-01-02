@@ -177,3 +177,22 @@ def test_the_registered_check_rejects_always_pass_and_always_refuse(
 
     monkeypatch.setattr(writer_lock_proof, "require", broken)
     assert not fresh_proof.CHECKS["landing-asks-writer-lock-proof"]()
+
+
+@pytest.mark.feature("landing-asks-writer-lock-proof")
+def test_deleting_the_registry_cannot_exempt_a_changed_writer_input(writer: Any) -> None:
+    bench, _, _ = writer
+    _commit(bench.root, "scripts/writer.txt", "changed\n")
+    git(bench.root, "rm", ".github/input-keys.json")
+    git(bench.root, "commit", "-qm", "remove declarations")
+    with pytest.raises(SwarmError, match="writer.lock"):
+        bench.land()
+
+
+@pytest.mark.feature("landing-asks-writer-lock-proof")
+def test_narrowing_the_registry_cannot_exempt_a_changed_writer_input(writer: Any) -> None:
+    bench, _, _ = writer
+    _commit(bench.root, "scripts/writer.txt", "changed\n")
+    _commit(bench.root, ".github/input-keys.json", json.dumps({"writer-lock": {"paths": ["profiles"]}}))
+    with pytest.raises(SwarmError, match="writer.lock"):
+        bench.land()

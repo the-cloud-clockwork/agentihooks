@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from scripts.swarm import landing, merge_queue, naming
+from scripts.swarm import naming
 from scripts.swarm.store import SwarmError
 
 
@@ -43,6 +43,8 @@ def _commit(root: Path, path: str, text: str) -> None:
 
 
 def _land(root: Path, slug: str) -> str:
+    from scripts.swarm import landing
+
     try:
         landing.onto_dev(root, sys.executable, slug, guard=Mock())
     except SwarmError as error:
@@ -51,6 +53,8 @@ def _land(root: Path, slug: str) -> str:
 
 
 def _scenario(folder: Path) -> bool:
+    from scripts.swarm import landing, merge_queue
+
     remote, root = folder / "remote.git", folder / "work"
     _git(folder, "init", "-q", "--bare", "-b", "dev", str(remote))
     _git(folder, "clone", "-q", str(remote), str(root))

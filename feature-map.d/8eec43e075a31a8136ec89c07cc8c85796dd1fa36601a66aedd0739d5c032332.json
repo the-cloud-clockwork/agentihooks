@@ -15,6 +15,8 @@
     "tests/swarm/test_landing_writer_lock_proof.py::test_rebased_writer_content_requires_another_green_run",
     "tests/swarm/test_landing_writer_lock_proof.py::test_unreadable_github_refuses_the_writer_landing",
     "tests/swarm/test_landing_writer_lock_proof.py::test_the_registered_check_sees_missing_green_and_unrelated_landings",
-    "tests/swarm/test_landing_writer_lock_proof.py::test_the_registered_check_rejects_always_pass_and_always_refuse"
+    "tests/swarm/test_landing_writer_lock_proof.py::test_the_registered_check_rejects_always_pass_and_always_refuse",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_deleting_the_registry_cannot_exempt_a_changed_writer_input",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_narrowing_the_registry_cannot_exempt_a_changed_writer_input"
   ]
 }
