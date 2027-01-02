@@ -81,7 +81,8 @@ def _api(endpoint: str, timeout: int = 60) -> bytes:
     for attempt in range(SERVER_ATTEMPTS):
         try:
             limit = RECORD_S if endpoint.endswith("/zip") else timeout
-            return cast(bytes, gh_api([endpoint], timeout=limit).stdout)
+            options = {"observe": True} if endpoint.endswith("/zip") else {}
+            return cast(bytes, gh_api([endpoint], timeout=limit, **options).stdout)
         except subprocess.CalledProcessError as error:
             stderr = error.stderr.decode()
             print(stderr, file=sys.stderr)
