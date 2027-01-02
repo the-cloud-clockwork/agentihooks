@@ -15,6 +15,7 @@
     "tests/test_codex_hook_startup.py::test_only_pretool_registration_names_the_startup_contract",
     "tests/test_codex_hook_startup.py::test_install_replaces_the_whole_executable_wrapper_atomically",
     "tests/test_codex_hook_startup.py::test_fresh_check_observes_refusal_then_repair",
-    "tests/test_codex_hook_startup.py::test_fresh_check_rejects_the_original_fail_open_script"
+    "tests/test_codex_hook_startup.py::test_fresh_check_rejects_the_original_fail_open_script",
+    "tests/test_codex_hook_startup.py::test_python_initialization_failure_refuses_before_the_bootstrap"
   ]
 }

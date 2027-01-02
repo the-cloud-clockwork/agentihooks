@@ -178,3 +178,24 @@ def test_fresh_check_rejects_the_original_fail_open_script(tmp_path: Path, monke
 
     monkeypatch.setattr(codex_target, "wrapper_text", original)
     assert not codex_hook_startup.played(tmp_path)
+
+
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
+@pytest.mark.parametrize("failure", ["environment", "loader"])
+def test_python_initialization_failure_refuses_before_the_bootstrap(
+    wrapper: tuple[Path, Path, Path], failure: str
+) -> None:
+    script, root, python = wrapper
+    _package(root)
+    if failure == "environment":
+        python.write_text(
+            f"#!/bin/sh\nPYTHONHOME={shlex.quote(str(root / 'missing-runtime'))} "
+            f'exec {shlex.quote(sys.executable)} -S "$@"\n'
+        )
+    else:
+        python.write_text("#!/bin/sh\nprintf 'runtime loader is unavailable\\n' >&2\nexit 127\n")
+    result = _run(script)
+    assert result.returncode == 2, result.stderr
+    assert len(result.stderr.splitlines()) == 1
+    assert "python" in result.stderr.lower()
+    assert "agentihooks init --target codex" in result.stderr
