@@ -223,7 +223,7 @@ def render(output: Output, budget: Budget = CHECK_RUN_BUDGET) -> dict[str, str]:
         - budget.logs
         - budget.size(f"The full list of {len(output.units)} unit keys is at {output.details}")
     )
-    block = "" if output.flakes is None else check_text(output.flakes, room, budget.size)
+    block = "" if not output.flakes else check_text(output.flakes, room, budget.size)
     logs = _logs(output, budget)
     text, listed = _listing(output, budget.text - budget.size(logs) - budget.size(block), budget.size)
     facts = [
@@ -232,6 +232,9 @@ def render(output: Output, budget: Budget = CHECK_RUN_BUDGET) -> dict[str, str]:
         f"Details: {output.details}",
         f"Unit keys: {listed} of {len(output.units)} listed",
     ]
+    if output.flakes == ():
+        print("Lab flake rows: 0, published: 0, cut: 0")
+        facts.append("Lab flake snapshot: empty (lab-flakes-v1)")
     tail = "\n".join(["", "", *facts])
     room = budget.summary - budget.size(tail)
     if output.report is None:

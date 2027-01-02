@@ -3884,9 +3884,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 8
     permissions:
-      actions: read
       contents: read
-      checks: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -3972,12 +3970,23 @@ jobs:
         shell: bash
         run: echo "::warning::Lab export is restricted to a trusted default branch dispatch; grading the available Actions reports." | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Mint a lab flake checks read token
+        id: app-token
+        if: *flake-budget-lab-guard
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+          permission-checks: read
+
       - name: Read lab flakes from GitHub checks
         if: *flake-budget-lab-guard
         shell: bash
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           LAB_APP: ${{ vars.AGENTIHOOKS_LAB_APP }}
         run: |
           if ! timeout 60s uv run --frozen --no-dev agentihooks ci lab flakes --github-repository "$GITHUB_REPOSITORY" --github-app "$LAB_APP" --out "$HOME/flake-reports/lab" >/dev/null 2>&1; then
