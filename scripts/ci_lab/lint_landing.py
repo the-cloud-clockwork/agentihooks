@@ -5,7 +5,7 @@ import re
 import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.error import HTTPError
 
 import yaml
@@ -144,8 +144,11 @@ def changed(root: Path, promoted: str, previous: str = "origin/dev") -> tuple[st
 
 
 def _unserved(lint: Mapping[str, Any]) -> bool:
-    counts = lint.get("outcomes")
-    if not isinstance(counts, dict) or not counts.get("unserved"):
+    raw = lint.get("outcomes")
+    if not isinstance(raw, dict):
+        return False
+    counts = cast(dict[str, Any], raw)
+    if not counts.get("unserved"):
         return False
     return all(
         type(count) is int and count >= 0 and (count == 0 or outcome in {"passed", "unserved"})

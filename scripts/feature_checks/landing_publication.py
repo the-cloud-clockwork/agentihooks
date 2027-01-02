@@ -40,7 +40,7 @@ def observes() -> bool:
         return subprocess.CompletedProcess(command, 0)
 
     with (
-        patch.dict(os.environ, {"CI_LAB_URL": "http://lab-probe:8800"}),
+        patch.dict(os.environ, {"CI_LAB_URL": "https://lab-probe:8800"}),
         patch.object(lint_landing, "promoted", return_value=base),
         patch.object(lint_landing, "changed", return_value=["scripts/rule.py"]),
         patch.object(publish, "git", side_effect=git),
