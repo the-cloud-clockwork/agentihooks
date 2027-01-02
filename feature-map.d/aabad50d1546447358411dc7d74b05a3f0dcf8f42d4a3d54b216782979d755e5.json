@@ -1,0 +1,20 @@
+{
+  "id": "passed-check-closes-unlisted",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-passed-check-closes-before-build",
+  "behaviour": "A landed fix closes on a receipt that passed for its task, check and landing once dev registers the check, though neither the running build nor the hosted ledger service lists it or the service is silent. Dev is asked before the ledger lock and never under it. No receipt, a failed one, one of another check or landing or of a session older than the release, a check dev does not register, a fix that names none and a GitHub that does not answer stay refused, and the merge pass asks again after the last.",
+  "seam": "scripts.swarm.fresh_proof.require and ask_landings, scripts.swarm_ledger.ledger_tasks.fresh_refusal, scripts.swarm.ready.merge_pass, and the fresh session check passed-check-closes-unlisted",
+  "tests": [
+    "tests/swarm/test_passed_check_unlisted.py::test_a_passed_receipt_closes_the_fix_before_the_ledger_lists_its_check",
+    "tests/swarm/test_passed_check_unlisted.py::test_a_passed_receipt_closes_the_fix_while_the_ledger_service_is_silent",
+    "tests/swarm/test_passed_check_unlisted.py::test_the_rule_outside_the_lock_closes_on_the_receipt_and_asks_only_dev",
+    "tests/swarm/test_passed_check_unlisted.py::test_a_fix_without_a_receipt_stays_refused",
+    "tests/swarm/test_passed_check_unlisted.py::test_a_receipt_that_shows_something_else_stays_refused",
+    "tests/swarm/test_passed_check_unlisted.py::test_a_check_dev_does_not_hold_stays_refused_with_its_text",
+    "tests/swarm/test_passed_check_unlisted.py::test_a_fix_that_names_no_check_stays_refused_whatever_its_receipt_says",
+    "tests/swarm/test_passed_check_unlisted.py::test_the_locked_rule_asks_nobody_about_a_passed_receipt",
+    "tests/swarm/test_passed_check_unlisted.py::test_a_silent_github_refuses_without_an_alert_and_the_next_close_asks_again",
+    "tests/swarm/test_passed_check_unlisted.py::test_the_merge_pass_asks_again_after_a_refusal_given_while_github_was_silent",
+    "tests/swarm/test_passed_check_unlisted.py::test_the_session_check_fails_once_the_list_decides_or_dev_is_not_asked"
+  ]
+}
