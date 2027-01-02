@@ -1,0 +1,15 @@
+version: 1
+documents:
+  default:
+    path: role-sections.md
+    title: Default profile, retry circuit breaker
+    roles: [default]
+sections:
+  default.1:
+    document: default
+    title: Retry Circuit Breaker (CRITICAL)
+    level: request
+    roles: [default]
+    digest: >
+      After five identical failures stop, have two error-researcher agents look up the error and the tool, and try
+      another way; the hooks block the tenth.
