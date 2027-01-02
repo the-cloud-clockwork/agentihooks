@@ -42,6 +42,13 @@ def _profile(bundle: Path, name: str, text: str) -> Path:
     return folder
 
 
+def with_numbered_master(root: Path) -> None:
+    """Give the bundle a master profile that adds two numbered sections to those of the package."""
+    master = _profile(root, "master", "# Master\n\n- Read `doctrine://master.1` first.\n")
+    (master / "role-sections.md").write_text(SECTIONS)
+    (master / "doctrine.yaml").write_text(SIDECAR)
+
+
 def _passes() -> bool:
     return fresh_proof.CHECKS["role-texts-in-limit"]()
 
@@ -50,9 +57,7 @@ def _passes() -> bool:
 def bundle(tmp_path: Path) -> Path:
     root = tmp_path / "bundle"
     loaded_bundle(root)
-    master = _profile(root, "master", "# Master\n\n- Read `doctrine://master.1` first.\n")
-    (master / "role-sections.md").write_text(SECTIONS)
-    (master / "doctrine.yaml").write_text(SIDECAR)
+    with_numbered_master(root)
     return root
 
 

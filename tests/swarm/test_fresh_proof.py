@@ -205,6 +205,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_pages_from_home_check import public
     from tests.test_plain_profile_check import with_plain_profile
     from tests.test_release_tag_newest_check import public as released
+    from tests.test_role_texts_limit_check import with_numbered_master
 
     state = with_due_check(with_doc_copy(with_email_skill(progress_email_bundle(tmp_path / "bundle"))))
     loaded_bundle(tmp_path / "bundle")
@@ -220,6 +221,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with_send_script(tmp_path / "bundle")
     with_browser_table(tmp_path / "bundle")
     with_whole_floors(tmp_path / "bundle")
+    with_numbered_master(tmp_path / "bundle")
     home = with_browser_rule(
         with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle"), protections=EXPERTS)
     )
