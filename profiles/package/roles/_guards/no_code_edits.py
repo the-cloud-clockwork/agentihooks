@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -66,9 +67,38 @@ def _delegated(payload: dict, role: str) -> bool:
     )
 
 
-def _shell_deny(payload: dict, role: str, home: Path) -> str:
+def _tracked(path: Path) -> bool:
+    result = subprocess.run(
+        ["git", "--literal-pathspecs", "-C", str(path.parent), "ls-files", "--error-unmatch", "--", path.name],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=5,
+        check=False,
+    )
+    return result.returncode == 0
+
+
+def _master_shell_deny(payload: dict[str, Any]) -> str:
+    from hooks.context.read_only_shell import file_writes
+
+    if hotfix_open(payload, "master"):
+        return ""
+    cwd = Path(payload.get("cwd") or os.getcwd())
+    command = str(payload["tool_input"].get("command") or "")
+    for value, target in file_writes(command, cwd):
+        if _tracked(target):
+            return (
+                f"master cannot write through the shell: the command writes {value}, a tracked repository path. "
+                "Send the change to an engineer; the operator can open the emergency window with allow-master-coding."
+            )
+    return ""
+
+
+def _shell_deny(payload: dict[str, Any], role: str, home: Path) -> str:
     from hooks.context.read_only_shell import write_reason
 
+    if role == "master":
+        return _master_shell_deny(payload)
     cwd = Path(payload.get("cwd") or os.getcwd())
     found = write_reason(str(payload["tool_input"].get("command") or ""), cwd, _allowed_roots(role, home))
     if not found:

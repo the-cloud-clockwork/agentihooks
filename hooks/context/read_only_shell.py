@@ -974,8 +974,7 @@ def _command_reason(simple: Simple, words: list[str], base: Path | None, roots: 
     )
 
 
-def write_reason(command: str, cwd: Path | None, roots: list[Path]) -> str:
-    """What *command* writes outside *roots* or which repository write it runs, as a phrase, or empty."""
+def _commands(command: str, cwd: Path | None) -> Iterator[tuple[Simple, list[str], Path | None]]:
     bases: list[Path | None] = [cwd]
     for simple in _simple_commands(command):
         del bases[simple.depth + 1 :]
@@ -983,7 +982,25 @@ def write_reason(command: str, cwd: Path | None, roots: list[Path]) -> str:
         words = _unwrapped(simple.words)
         if words[:1] and words[0] in FOLDER_CHANGES and not simple.isolated:
             bases[-1] = _moved(words, bases[-1])
-        found = _command_reason(simple, words, bases[-1], roots)
+        yield simple, words, bases[-1]
+
+
+def file_writes(command: str, cwd: Path | None) -> Iterator[tuple[str, Path]]:
+    for simple, words, base in _commands(command, cwd):
+        for value in simple.targets + _write_targets(words):
+            target = _located(value, base)
+            if target is not None:
+                yield value, target
+        for script in _nested(words) + simple.scripts:
+            yield from file_writes(script, base)
+    for script in _heredoc_scripts(command):
+        yield from file_writes(script, cwd)
+
+
+def write_reason(command: str, cwd: Path | None, roots: list[Path]) -> str:
+    """What *command* writes outside *roots* or which repository write it runs, as a phrase, or empty."""
+    for simple, words, base in _commands(command, cwd):
+        found = _command_reason(simple, words, base, roots)
         if found:
             return found
     return _first(_heredoc_scripts(command), cwd, roots)
