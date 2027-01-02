@@ -1,0 +1,12 @@
+{
+  "id": "shared-fastmcp-rule-once-per-home",
+  "origin": "feature",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-shared-rule-once-per-home",
+  "behaviour": "Every home built from the package is told the shared FastMCP rule whole at its start, exactly once and not on demand; a later layer with the same rule file name gives one copy, the later one.",
+  "seam": "profiles/package/rules/fastmcp-components.md and its kernel entry through the doctrine loader, the compiler and the profile render",
+  "tests": [
+    "tests/doctrine/test_shared_fastmcp_rule.py::test_a_home_of_the_package_alone_is_told_the_rule_once_at_its_start",
+    "tests/doctrine/test_shared_fastmcp_rule.py::test_a_later_layer_with_the_same_rule_file_gives_one_copy_the_later_one",
+    "tests/doctrine/test_shared_fastmcp_rule.py::test_a_rendered_home_holds_the_rule_once"
+  ]
+}
