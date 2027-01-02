@@ -158,7 +158,9 @@ def test_a_failed_record_download_names_the_github_error_and_runs_every_test(
         raise subprocess.CalledProcessError(1, command, stderr=message.encode())
 
     monkeypatch.setattr(ci_test_plan, "_api", fetch)
-    monkeypatch.setattr(ci_test_plan.subprocess, "run", fail)
+    from scripts.ci_record_download import Transfer
+
+    monkeypatch.setattr(Transfer, "run", lambda self, *args, **kwargs: fail(*args, **kwargs))
     monkeypatch.setattr(ci_test_plan.time, "sleep", lambda seconds: None)
     out = tmp_path / "reused-tests.json"
     assert ci_test_plan.main(["--repository", REPOSITORY, "--head", HEAD, "--before", LATER, "--out", str(out)]) == 0
