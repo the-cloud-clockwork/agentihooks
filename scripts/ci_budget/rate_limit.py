@@ -25,23 +25,40 @@ def reset_wait() -> float:
     return min(MAX_WAIT, max(1.0, reset - time.time() + 1))
 
 
-def _run(args: list[str], timeout: float, text: bool) -> subprocess.CompletedProcess:
+def _run(args: list[str], timeout: float, text: bool, *, observe: bool = False) -> subprocess.CompletedProcess:
     from scripts import gh_audit
 
     global calls
     calls += 1
     github_reads = gh_audit.reads()
     caller = github_reads.CALLER.get(None) or gh_audit.process_caller()
+    if observe:
+        from scripts.ci_record_download import Transfer
+
+        transfer = Transfer()
+        return github_reads.rest(
+            caller,
+            ["api", *args],
+            transfer.run,
+            on_admitted=transfer.admitted,
+            capture_output=True,
+            check=True,
+            timeout=timeout,
+            text=text,
+        )
     return github_reads.rest(
         caller, ["api", *args], subprocess.run, capture_output=True, check=True, timeout=timeout, text=text
     )
 
 
-def gh_api(args: list[str], *, timeout: float, text: bool = False) -> subprocess.CompletedProcess:
+def gh_api(
+    args: list[str], *, timeout: float, text: bool = False, observe: bool = False
+) -> subprocess.CompletedProcess:
     global slept
+    options = {"observe": True} if observe else {}
     for _ in range(WAITS):
         try:
-            return _run(args, timeout, text)
+            return _run(args, timeout, text, **options)
         except subprocess.CalledProcessError as error:
             stderr = str(error.stderr)
             left = MAX_WAIT - slept if deadline is None else min(MAX_WAIT - slept, deadline - time.monotonic())
@@ -51,7 +68,7 @@ def gh_api(args: list[str], *, timeout: float, text: bool = False) -> subprocess
             print(f"GitHub API rate limit reached; waiting {wait:.0f} seconds for the reset", file=sys.stderr)
             time.sleep(wait)
             slept += wait
-    return _run(args, timeout, text)
+    return _run(args, timeout, text, **options)
 
 
 def report(name: str) -> None:
