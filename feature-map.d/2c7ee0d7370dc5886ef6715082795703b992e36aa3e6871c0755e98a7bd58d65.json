@@ -9,6 +9,7 @@
     "tests/test_ci_record_download.py::test_download_keeps_failure_output",
     "tests/test_ci_record_download.py::test_download_timeout_kills_and_reaps_the_child",
     "tests/test_ci_record_download.py::test_observed_archive_admission_is_inside_the_existing_pool",
-    "tests/test_ci_record_download.py::test_only_the_planner_archive_request_opts_into_timing"
+    "tests/test_ci_record_download.py::test_only_the_planner_archive_request_opts_into_timing",
+    "tests/test_ci_record_download.py::test_first_byte_includes_the_signing_delay"
   ]
 }
