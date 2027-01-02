@@ -20,6 +20,7 @@ from hooks.doctrine.loader import load
 from hooks.doctrine.schema import Doctrine, Section
 from hooks.doctrine.search import rank as rank_doctrine
 from hooks.doctrine.search import scored as scored_doctrine
+from scripts.instruction_register import operator_rules
 from scripts.profiles import binding, compiled, doctrine, sidecar
 from scripts.profiles.sidecar import DoctrineError
 
@@ -113,7 +114,20 @@ def _compiled(home: Path) -> gate.Compiled:
     rows = _rows(found)
     requests = {row["id"]: (home / row["file"]).read_text() for row in rows if row["place"] == "demand"}
     skills = frozenset(row["id"].removeprefix("skill/") for row in rows if row["id"].startswith("skill/"))
-    return gate.Compiled(_outputs(home, found), requests, skills, compiled.MCP_POINTER not in _persona(home))
+    uncompiled = compiled.MCP_POINTER not in _persona(home)
+    return gate.Compiled(_outputs(home, found), requests, skills, uncompiled, _recorded(requests))
+
+
+def _recorded(requests: Mapping[str, str]) -> dict[str, Sequence[str]]:
+    """The live orders of the linked bundle's register for the document that is the record of them."""
+    state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
+    bundle = cast(Slot, profile_chain.bundle_path)(state, os.environ)
+    path = bundle / operator_rules.RECORDS if bundle is not None else None
+    if path is None or not path.is_file():
+        return {}
+    record = path.read_text()
+    live = operator_rules.lapsed(bundle).kept
+    return {key: live for key, text in requests.items() if text == record}
 
 
 def _installed_chain(home: Path, state: Mapping[str, Any]) -> str:

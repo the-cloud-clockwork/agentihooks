@@ -40,12 +40,14 @@ class Finding:
 
 @dataclass(frozen=True)
 class Compiled:
-    """What a session loads at start by output, ``role:<name>`` for one role of many, and the sections on demand."""
+    """What a session loads at start by output, ``role:<name>`` for one role of many, and the sections on demand.
+    ``recorded`` names the live orders each record of the operator's orders may repeat."""
 
     outputs: Mapping[str, str]
     requests: Mapping[str, str]
     skills: frozenset[str] = frozenset()
     uncompiled: bool = False
+    recorded: Mapping[str, Sequence[str]] = field(default_factory=dict[str, Sequence[str]])
 
 
 @dataclass(frozen=True)
@@ -293,6 +295,22 @@ def _short_source_copies(key: str, source: str, compiled: Compiled) -> Iterator[
             yield Finding("duplicate", key, f"the {name} output also loads the whole kernel source {key}")
 
 
+def _shared(
+    text: str, locations: Mapping[str, list[tuple[str, int]]], outputs: Mapping[str, str], orders: Sequence[str]
+) -> Iterator[tuple[str, str, bool]]:
+    """Each run *text* shares with an output, and whether it is part of one of *orders*. Those are taken out of the
+    text first, so a longer one hides no other run."""
+    live = [_plain(words) for words in orders]
+    while shared := _longest(text, locations, outputs):
+        quoted = {name: run for name, run in shared.items() if any(run.strip() in words for words in live)}
+        yield from ((name, run, True) for name, run in quoted.items())
+        if not quoted:
+            yield from ((name, run, False) for name, run in shared.items())
+            return
+        for run in quoted.values():
+            text = text.replace(run, "\0")
+
+
 def _duplicates(doctrine: Doctrine, compiled: Compiled, floors: Mapping[str, str]) -> Iterator[Finding]:
     digests = sorted(
         filter(None, (_plain(section.digest) for section in _entries(doctrine).values())), key=len, reverse=True
@@ -312,9 +330,9 @@ def _duplicates(doctrine: Doctrine, compiled: Compiled, floors: Mapping[str, str
             else:
                 compared = outputs | {"kernel": _mask_digests(kernel.replace(source, "\0", 1), digests)}
                 locations = _duplicate_index(compared)
-        for name, run in _longest(text, locations, compared).items():
+        for name, run, quoted in _shared(text, locations, compared, compiled.recorded.get(key, ())):
             message = f"the {name} output and {key} share {len(run)} characters: {run[:60].strip()}"
-            yield Finding("duplicate", key, message, soft=key.startswith("skill/"))
+            yield Finding("duplicate", key, message, soft=quoted or key.startswith("skill/"))
 
 
 def _front(doctrine: Doctrine, layers: Sequence[Layer]) -> tuple[str, ...]:
