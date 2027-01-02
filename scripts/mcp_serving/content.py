@@ -125,23 +125,11 @@ async def _home() -> Home:
     return home
 
 
-def _notice(root: Path) -> str:
-    """The sentence a reader is told once the home changed on disk since it last read, "" when it did not."""
-    return LIBRARY.notice(root).get("notice", "")
-
-
-def _text_noticed(text: str, meta: Mapping[str, Any], sentence: str) -> tuple[str, dict[str, Any]]:
-    if not sentence:
-        return text, dict(meta)
-    return f"{text}\n\n[{sentence}]", {**meta, META + "notice": sentence}
-
-
-def _json_noticed(text: str, sentence: str) -> str:
-    if not sentence:
-        return text
-    payload = json.loads(text)
-    payload["notice"] = sentence
-    return json.dumps(payload, ensure_ascii=False)
+def _noticed(meta: Mapping[str, Any], root: Path) -> dict[str, Any]:
+    """The metadata of an answer, with the sentence a reader is told once the home changed on disk. The text it
+    answers with stays what the home holds; the read tool tells the sentence as a part of its own."""
+    sentence = LIBRARY.notice(root).get("notice", "")
+    return {**meta, META + "notice": sentence} if sentence else dict(meta)
 
 
 async def read_document(
@@ -156,9 +144,8 @@ async def read_document(
         text, _mime, _meta = await asyncio.to_thread(disclosure.render, home, id)
     except (DoctrineError, ValueError) as exc:
         raise ResourceError(str(exc)) from exc
-    text, extra = _text_noticed(text, {}, _notice(home.root))
     whole = _piece(text, MARKDOWN, offset, limit)
-    meta = {**(whole.contents[0].meta or {}), **extra}
+    meta = _noticed(whole.contents[0].meta or {}, home.root)
     if etag and etag == meta[META + "etag"]:
         return ResourceResult([ResourceContent("", mime_type=MARKDOWN, meta={**meta, META + "not-modified": True})])
     whole.contents[0].meta = meta
@@ -276,23 +263,17 @@ class DoctrineResource(Resource):
 
     async def read(self) -> ResourceResult:
         home = await _home()
-        sentence = _notice(home.root)
         if self.document == "index":
             text = json.dumps({"documents": [row.row() for row in await asyncio.to_thread(disclosure.entries, home)]})
-            text = _json_noticed(text, sentence)
             meta = {"doctrine/etag": etag(text), "doctrine/disclosure": "index", "doctrine/version": self.version}
-            return ResourceResult([ResourceContent(text, mime_type="application/json", meta=meta)])
+            noticed = _noticed(meta, home.root)
+            return ResourceResult([ResourceContent(text, mime_type="application/json", meta=noticed)])
         try:
             text, mime, meta = await asyncio.to_thread(disclosure.render, home, self.document, self.format, self.depth)
         except (DoctrineError, ValueError) as exc:
             raise ResourceError(str(exc)) from exc
-        if mime == "application/json":
-            text = _json_noticed(text, sentence)
-        else:
-            text, extra = _text_noticed(text, {}, sentence)
-            meta = {**meta, **extra}
         result = _piece(text, mime)
-        result.contents[0].meta = {**(result.contents[0].meta or {}), **meta}
+        result.contents[0].meta = _noticed({**(result.contents[0].meta or {}), **meta}, home.root)
         return result
 
 
@@ -315,8 +296,8 @@ async def read_index(q: str = "", limit: int = RANKED) -> ResourceResult:
     await context.report_progress(0, 1, "ranking the documents")
     matches = await asyncio.to_thread(disclosure.lookup, home, q, bounded)
     await context.report_progress(1, 1, "ranked")
-    text = _json_noticed(json.dumps({"matches": matches}), _notice(home.root))
-    meta = {META + "etag": etag(text), "doctrine/disclosure": "index"}
+    text = json.dumps({"matches": matches})
+    meta = _noticed({META + "etag": etag(text), "doctrine/disclosure": "index"}, home.root)
     return ResourceResult([ResourceContent(text, mime_type="application/json", meta=meta)])
 
 
@@ -347,8 +328,9 @@ async def read_brief(q: str = "") -> ResourceResult:
         brief = " ".join((await configured(os.environ).complete(BRIEF_PROMPT, body, TOKENS)).split())
     except ToolError as exc:
         raise ResourceError(str(exc)) from exc
-    text = _json_noticed(json.dumps({"brief": brief[:BRIEF_LIMIT], "sources": list(sources)}), _notice(home.root))
-    return ResourceResult([ResourceContent(text, mime_type="application/json", meta={META + "etag": etag(text)})])
+    text = json.dumps({"brief": brief[:BRIEF_LIMIT], "sources": list(sources)})
+    meta = _noticed({META + "etag": etag(text)}, home.root)
+    return ResourceResult([ResourceContent(text, mime_type="application/json", meta=meta)])
 
 
 async def brief_prompt(q: str = "") -> str:

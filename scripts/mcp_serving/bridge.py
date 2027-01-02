@@ -6,6 +6,7 @@ pages and a text in pieces, leaves out the arguments only a prompt menu fills an
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 from collections.abc import Awaitable, Callable, Sequence
@@ -19,6 +20,7 @@ from fastmcp.tools.tool_transform import forward
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
 
+from hooks.mcp._library import LIBRARY, UNREADABLE, caller_root
 from hooks.mcp.doctrine import ALWAYS_LOAD
 from hooks.mcp.prompts import WORDS
 
@@ -41,6 +43,17 @@ async def _bounded(bound: Callable[[str], list[str]], **arguments: Any) -> ToolR
         return result
     text = "".join(block.text for block in result.content if isinstance(block, TextContent))
     return ToolResult(content=[TextContent(type="text", text=part) for part in bound(text)])
+
+
+async def _home_notice() -> list[str]:
+    """What a reader is told once its home changed on disk under this server, for a client that hears no
+    notification: a part of the answer of its own, so the text read stays what the home holds."""
+    try:
+        root = caller_root()
+        sentence = (await asyncio.to_thread(LIBRARY.notice, root)).get("notice", "") if root else ""
+    except UNREADABLE:
+        return []
+    return [f"[{sentence}]"] if sentence else []
 
 
 async def list_resources(
@@ -77,7 +90,11 @@ async def read_resource(
         cut = [f"[cut at character {end} of {len(text)}: read on with offset={end}]"] if end < len(text) else []
         return [text[start:end], *cut]
 
-    return await _bounded(bound, uri=uri)
+    result = await _bounded(bound, uri=uri)
+    if isinstance(result, InputRequiredToolResult):
+        return result
+    told = [TextContent(type="text", text=part) for part in await _home_notice()]
+    return ToolResult(content=[*result.content, *told])
 
 
 async def list_prompts() -> ToolResult:

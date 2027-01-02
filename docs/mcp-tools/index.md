@@ -104,8 +104,9 @@ The server greets a caller with the `instructions` of its home's sidecar, else w
 
 One watcher in the server looks at the homes last asked for every 15 seconds. When one changed, the server reads it
 again and reports changed lists to the listening clients that name this home; clients of other homes hear nothing. Other
-clients of the home see a `notice` with the time of the change in later answers of the doctrine tools. The home a render
-makes to ask whether the server serves the brain is answered and not watched.
+clients of the home are told the time of the change in later answers: as `agentihooks/notice` in the metadata of a
+doctrine read, whose text stays what the home holds, and as a part of its own in the answer of the `read_resource` tool.
+The home a render makes to ask whether the server serves the brain is answered and not watched.
 
 ### A brief from a model
 
