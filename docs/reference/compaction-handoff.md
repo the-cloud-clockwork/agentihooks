@@ -12,14 +12,15 @@ earlier, at `AGENTIHOOKS_COMPACT_LIMIT`, and so never reaches it.
 
 ## The limit
 
-`AGENTIHOOKS_AUTO_COMPACT_AT` holds the limit in thousands of tokens (default 600). It is
-read when the settings are rendered, at install, and written for each harness:
+`AGENTIHOOKS_AUTO_COMPACT_AT` holds the limit in thousands of tokens (default 650, an
+operator standing rule that gives the handoff offset room — it was 600 before 2 January
+2027). It is read when the settings are rendered, at install, and written for each harness:
 
 | Harness | What is written | With the default |
 |---|---|---|
-| Claude Code | `autoCompactWindow` and `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the limit plus 33 thousand, because Claude Code compacts 33 thousand tokens below its window | 633000 |
+| Claude Code | `autoCompactWindow` and `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the limit plus 33 thousand, because Claude Code compacts 33 thousand tokens below its window | 683000 |
 | Claude Code | `idleCompaction` false and `DISABLE_AUTO_COMPACT` 0: a session compacts at the limit and never while it sits idle | |
-| Codex | `model_auto_compact_token_limit`, the limit itself. Codex lowers it to 90 percent of the window of its model | 600000 |
+| Codex | `model_auto_compact_token_limit`, the limit itself. Codex lowers it to 90 percent of the window of its model | 650000 |
 
 The setting wins over a profile or bundle layer: a layer can neither raise the window nor
 turn idle compaction on. A changed value reaches a new session with the next install. A running
@@ -31,7 +32,7 @@ before a compaction at 519914 tokens with the window 633000, where the window of
 reach the hooks: `compact_at` in the JSON of that session still names the setting.
 
 Claude Code prepares its compaction ahead of the cut. About 80 thousand tokens before it,
-at 520 thousand with the default, it raises its event before a compaction, asks the model
+at 570 thousand with the default, it raises its event before a compaction, asks the model
 for the summary in the background and keeps it in `precompact.json` in the folder of the
 session. At the cut it swaps the summary in and keeps what was said since word for word,
 82 to 113 thousand tokens in the nine automatic compactions of 25 to 30 December 2026. A
@@ -42,10 +43,10 @@ thousand before its handover pays for one summary it never uses.
 
 Codex names two figures, and only one of them compacts. `Context` is the size of its last
 model call against the window of its model: a session compacts when that call holds the
-limit, 600 thousand tokens, which is about 72 percent of the 828 thousand Codex reports as
-its window, so with a little more than a quarter of the context left. The used or total
+limit, 650 thousand tokens, which is about 78 percent of the 828 thousand Codex reports as
+its window, so with about a fifth of the context left. The used or total
 figure adds up every token the session spent since it started, call after call. It only
-grows, never falls after a compaction and passes 600 thousand without one: it says what the
+grows, never falls after a compaction and passes 650 thousand without one: it says what the
 session cost, not how full it is.
 
 A running Codex session keeps the limit its config file held when it started, within a

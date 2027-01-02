@@ -207,7 +207,7 @@ def test_a_named_agent_whose_first_event_is_a_tool_call_keeps_one_pair(
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0002")
     (tmp_path / "repo").mkdir()
     monkeypatch.chdir(tmp_path / "repo")
-    context_usage.record_context_usage(SESSION, {"context_window_size": 1_000_000, "used_percentage": 56.0})
+    context_usage.record_context_usage(SESSION, {"context_window_size": 1_000_000, "used_percentage": 63.0})
     refusal = compaction_gate.check("Bash", PUSH, SESSION)
     compaction_handoff.start(event(tmp_path, source="startup"))
     found = compaction_handoff.own_pair(SESSION, str(tmp_path / "repo"), os.environ)
@@ -260,7 +260,7 @@ def test_the_brief_prints_the_markdown_the_orders_and_the_state_of_the_json(tmp_
     assert told is not None
     assert "keep the rig alive" in told and str(markdown) in told and str(data) in told
     assert told.index("no session above 600k") < told.index("an order typed after the compaction")
-    assert '"compact_at": 600000' in told and '"trigger": "auto"' in told
+    assert '"compact_at": 650000' in told and '"trigger": "auto"' in told
     assert [row["text"] for row in json.loads(data.read_text())["orders"]][-1] == "an order typed after the compaction"
     assert "empty template" not in told
     markdown.write_text(compaction_handoff.TEMPLATE)
@@ -348,7 +348,7 @@ def test_the_command_lists_each_open_session_with_the_window_it_really_runs_with
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     older, current, silent = SESSION, SESSION[:-1] + "2", "codex-13-77"
-    for session, window in ((older, "933000"), (current, "633000")):
+    for session, window in ((older, "933000"), (current, "683000")):
         monkeypatch.setenv(context_usage.WINDOW_VARIABLE, window)
         context_usage.record_context_usage(session, {"context_window_size": 1_000_000, "used_percentage": 44.0})
     live = {
@@ -369,17 +369,17 @@ def test_the_command_lists_each_open_session_with_the_window_it_really_runs_with
         "tokens": 440_000,
         "window": 933_000,
         "compacts_at": 900_000,
-        "installed": 600_000,
+        "installed": 650_000,
         "state": compaction_cli.OLDER,
     }
-    assert (rows[current]["compacts_at"], rows[current]["state"]) == (600_000, compaction_cli.AS_INSTALLED)
+    assert (rows[current]["compacts_at"], rows[current]["state"]) == (650_000, compaction_cli.AS_INSTALLED)
     assert (rows[silent]["tokens"], rows[silent]["window"], rows[silent]["compacts_at"]) == (None, None, None)
     assert rows[silent]["state"] == compaction_cli.UNKNOWN
     assert len({compaction_cli.OLDER, compaction_cli.AS_INSTALLED, compaction_cli.UNKNOWN}) == 3
     assert compaction_cli.main(["sessions"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 3
-    assert all(word in lines[0] for word in (older[:8], "antoncore-servers", "440", "900", "600", compaction_cli.OLDER))
+    assert all(word in lines[0] for word in (older[:8], "antoncore-servers", "440", "900", "650", compaction_cli.OLDER))
     assert compaction_cli.AS_INSTALLED in lines[1] and compaction_cli.UNKNOWN in lines[2]
 
 
@@ -471,11 +471,11 @@ def started(tmp_path: Path) -> Path:
 @pytest.mark.feature("compaction-handoff")
 def test_near_the_limit_tool_calls_wait_until_the_markdown_is_written(tmp_path: Path) -> None:
     markdown = started(tmp_path)
-    used(54.9)
+    used(59.9)
     assert compaction_gate.check("Bash", PUSH, SESSION) is None
-    used(55.0)
+    used(60.0)
     refusal = compaction_gate.check("Bash", PUSH, SESSION)
-    assert refusal and refusal.startswith("BLOCKED") and str(markdown) in refusal and "550" in refusal
+    assert refusal and refusal.startswith("BLOCKED") and str(markdown) in refusal and "600" in refusal
     assert compaction_gate.check("Write", {"file_path": str(tmp_path / "other.md")}, SESSION)
     for tool, asked in (
         ("Read", {"file_path": str(markdown)}),
@@ -494,10 +494,10 @@ def test_the_margin_moves_the_edge_and_the_switches_leave_it_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     started(tmp_path)
-    used(56.0)
+    used(61.0)
     monkeypatch.setattr("hooks.config.COMPACTION_MARGIN", 30)
     assert compaction_gate.check("Bash", PUSH, SESSION) is None
-    used(57.0)
+    used(62.0)
     assert compaction_gate.check("Bash", PUSH, SESSION)
     for switch in ("COMPACTION_GATE", "COMPACTION_HANDOFF"):
         monkeypatch.setattr(f"hooks.config.{switch}", False)
@@ -515,7 +515,7 @@ def test_a_seat_that_hands_over_is_not_asked_to_prepare(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     started(tmp_path)
-    used(58.0)
+    used(63.0)
     monkeypatch.setenv(name, "rig")
     assert compaction_gate.check("Bash", PUSH, SESSION) is None
     monkeypatch.delenv(name)
@@ -525,7 +525,7 @@ def test_a_seat_that_hands_over_is_not_asked_to_prepare(
 @pytest.mark.feature("compaction-handoff")
 def test_the_preparation_is_asked_once_for_each_approach_to_the_limit(tmp_path: Path) -> None:
     markdown = started(tmp_path)
-    used(56.0)
+    used(63.0)
     assert compaction_gate.check("Bash", PUSH, SESSION)
     markdown.write_text("## Intent\n\nkeep the rig alive\n")
     compaction_handoff.snapshot(event(tmp_path, trigger="auto"))
@@ -535,7 +535,7 @@ def test_the_preparation_is_asked_once_for_each_approach_to_the_limit(tmp_path: 
     used(12.0)
     assert compaction_gate.check("Bash", PUSH, SESSION) is None
     os.utime(markdown, (1, 1))
-    used(56.0)
+    used(63.0)
     assert compaction_gate.check("Bash", PUSH, SESSION)
 
 
@@ -553,7 +553,7 @@ def codex(monkeypatch: pytest.MonkeyPatch, found: CodexContext | None) -> list[s
 
 @pytest.mark.parametrize(
     ("window", "below", "above", "limit"),
-    [(828_400, 549_000, 551_000, 600), (400_000, 327_000, 330_000, 378)],
+    [(828_400, 599_000, 601_000, 650), (400_000, 327_000, 330_000, 378)],
     ids=["a window above the limit", "a window below the limit"],
 )
 @pytest.mark.feature("compaction-handoff")
