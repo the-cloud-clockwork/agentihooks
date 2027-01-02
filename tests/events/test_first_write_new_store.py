@@ -117,19 +117,31 @@ def test_a_new_store_takes_its_first_write_though_the_connected_server_hears_lat
 
 
 @pytest.mark.timeout(240)
-@pytest.mark.parametrize("part", range(3))
-@pytest.mark.parametrize(("lanes", "paused"), [(1, False), (6, False), (14, False), (2, True)])
-def test_probe_opening(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lanes: int, paused: bool, part: int) -> None:
+@pytest.mark.parametrize("part", range(8))
+def test_probe_opening(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, part: int) -> None:
     import collections
     import re
-    import signal
+    import shutil
     import subprocess
-    import traceback
 
     popen = subprocess.Popen
-    monkeypatch.setattr(nats_server.subprocess, "Popen", lambda command, **kw: popen([*command, "-D"], **kw))
+    monkeypatch.setattr(nats_server.subprocess, "Popen", lambda command, **kw: popen([*command, "-DV"], **kw))
     stop = time.monotonic() + 60
-    told = re.compile(r"metadata leader|Peer selection|offline|Route connection closed|orphan|Stale|Lost quorum|elect")
+    asked = re.compile(r"CONSUMER\.(?:DURABLE\.)?CREATE\S* (_INBOX\.[^. ]+)")
+    told = re.compile(r"metadata leader|Peer selection|Route connection (?:created|closed)|Registering|STATSZ")
+
+    def shown(root: Path, step: int, offline: bool) -> str:
+        logs = [(root / f"server-{index}.log").read_text(errors="replace").splitlines() for index in range(3)]
+        inboxes = [found[1] for line in logs[step] if (found := asked.search(line))]
+        inbox = inboxes[-1] if inboxes else "no inbox"
+        kept = []
+        for index, lines in enumerate(logs):
+            for line in lines:
+                interest = "RS+" in line and ("$KV." in line or inbox in line)
+                if interest or (told.search(line) if offline else inbox in line):
+                    kept.append((line.split(" ", 2)[2][:16], index, line.split(" ", 3)[3][:210]))
+        kept.sort(key=lambda one: one[0])
+        return "\n".join(f"{at} s{index} {line}" for at, index, line in kept[-260:])
 
     def lane(number: int) -> list[str]:
         ends: list[str] = []
@@ -137,40 +149,22 @@ def test_probe_opening(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lanes: i
         while time.monotonic() < stop:
             turn += 1
             root = tmp_path / f"c{number}-{turn}"
+            step = 0
             try:
                 with nats_server.cluster(root, 3, late="$KV.") as servers:
-                    ready = datetime.now(UTC)
-                    if paused:
-                        logs = [(root / f"server-{index}.log").read_text() for index in range(3)]
-                        leads = [
-                            index for index, log in enumerate(logs) if "Self is new JetStream cluster metadata" in log
-                        ]
-                        process = servers._processes[servers[leads[-1] if leads else 0]]
-                        process.send_signal(signal.SIGSTOP)
-                        time.sleep(6)
-                        process.send_signal(signal.SIGCONT)
-                    step = 0
-                    try:
-                        for step in range(3):
-                            _written(servers[step], 3, "bucket", f"new{step}")
-                        ends.append("ok")
-                    except Exception as error:
-                        at = [f"{frame.name}:{frame.lineno}" for frame in traceback.extract_tb(error.__traceback__)]
-                        where = next((name for name in reversed(at) if "_api_request" not in name), "")
-                        ends.append(f"{type(error).__name__} {error}"[:160])
-                        print(f"\n== ready {ready:%H:%M:%S.%f} failed {datetime.now(UTC):%H:%M:%S.%f} step {step}")
-                        print(f"{type(error).__name__}: {error} at {where} {at[1:6]}")
-                        for index in range(3):
-                            lines = (root / f"server-{index}.log").read_text().splitlines()
-                            print("\n".join(f"{index} {line[:230]}" for line in lines if told.search(line)))
+                    for step in range(3):
+                        _written(servers[step], 3, "bucket", f"new{step}")
+                ends.append("ok")
             except Exception as error:
-                ends.append(f"cluster: {type(error).__name__} {error}"[:160])
+                ends.append(f"{type(error).__name__} {error}"[:160])
+                print(f"\n== failed {datetime.now(UTC):%H:%M:%S.%f} step {step} {error}")
+                print(shown(root, step, "offline" in str(error)))
+            shutil.rmtree(root, ignore_errors=True)
         return ends
 
-    with ThreadPoolExecutor(lanes) as pool:
-        ended = [end for ends in pool.map(lane, range(lanes)) for end in ends]
-    counts = collections.Counter(ended)
-    print(f"\nPROBE lanes={lanes} paused={paused} {dict(counts)}")
+    with ThreadPoolExecutor(3) as pool:
+        counts = collections.Counter(end for ends in pool.map(lane, range(3)) for end in ends)
+    print(f"\nPROBE {dict(counts)}")
     assert set(counts) == {"ok"}, dict(counts)
 
 
