@@ -2,7 +2,7 @@
   "id": "shared-fastmcp-rule-session-check",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-shared-rule-once-per-home",
-  "behaviour": "A registered fresh session check renders the start text of every package role and the plain home for Claude and Codex and rejects missing or repeated shared rule headings and every removed doctrine tool spelling. It does the same for the default profile of the package and each profile of the linked bundle whose own file says disclosure on, and leaves the others alone. For those switched profiles it also builds the finished start text with the renderer and rejects one above the renderer's own limit, the longer Codex start of a switched master included.",
+  "behaviour": "A registered fresh session check renders the start text of every package role and the plain home for Claude and Codex and rejects missing or repeated shared rule headings and every removed doctrine tool spelling. It does the same for the default profile of the package and each profile of the linked bundle whose own file says disclosure on, and leaves the others alone. For those switched profiles it also builds the finished start text with the renderer and rejects one above the renderer's own limit, the longer Codex start of a switched master included. It holds every package role alone to the same limit.",
   "seam": "scripts/feature_checks/shared_fastmcp_rule.py through the package doctrine compiler and start text renderer",
   "tests": [
     "tests/doctrine/test_shared_rule_check.py::test_registered_check_renders_all_package_homes",
@@ -12,6 +12,7 @@
     "tests/doctrine/test_shared_rule_check.py::test_registered_check_renders_the_default_profile",
     "tests/doctrine/test_shared_rule_check.py::test_registered_check_refuses_a_finished_start_one_character_over_the_limit_of_the_renderer",
     "tests/doctrine/test_shared_rule_check.py::test_registered_check_refuses_a_codex_start_of_a_switched_master_over_the_limit",
+    "tests/doctrine/test_shared_rule_check.py::test_registered_check_refuses_a_package_role_start_one_character_over_the_limit",
     "tests/doctrine/test_shared_rule_check.py::test_registered_check_leaves_a_bundle_profile_without_the_switch_alone"
   ]
 }

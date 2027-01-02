@@ -2,6 +2,7 @@ from pathlib import Path
 from shutil import copytree, ignore_patterns
 
 import pytest
+import yaml
 
 from hooks.doctrine import budget
 from scripts.swarm import fresh_proof
@@ -147,6 +148,44 @@ def test_registered_check_refuses_a_codex_start_of_a_switched_master_over_the_li
     assert longest(1 + room) == render.START_CEILING
     assert fresh_proof.CHECKS[CHECK]()
     assert longest(2 + room) == render.START_CEILING + 1
+    assert not fresh_proof.CHECKS[CHECK]()
+
+
+@pytest.mark.feature("shared-fastmcp-rule-session-check")
+@pytest.mark.parametrize("role", ROLES)
+def test_registered_check_refuses_a_package_role_start_one_character_over_the_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, role: str
+) -> None:
+    from hooks.doctrine import layers, loader
+    from scripts.doctrine import compile as compiler
+    from scripts.feature_checks import shared_fastmcp_rule
+    from scripts.instruction_register import operator_rules
+    from scripts.profiles import codex_master, compiled, render
+
+    package = copytree(PACKAGE, tmp_path / "package", ignore=ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+    folder = package / "roles" / role
+    source, card = folder / "CLAUDE.md", folder / "doctrine.yaml"
+    own = yaml.safe_load(card.read_text()) if card.is_file() else {"version": 1}
+
+    def home(filler: int) -> compiler.Compiled:
+        kernel = {**own.get("kernel", {}), "filler": {"text": "w" * filler}}
+        card.write_text(yaml.safe_dump({**own, "kernel": kernel}, sort_keys=False))
+        roots = [layers.Layer("package", package), layers.Layer(f"package:{role}", folder)]
+        return compiler.compile(loader.load(roots), [(role, source)], "claude")
+
+    def longest(filler: int) -> int:
+        whole = compiled.start_text(home(filler), (render.HEADER, render.FOOTER))
+        start = render.finished(role, whole, operator_rules.Lapsed(), switched=True)
+        codex = [codex_master.persona(start, push) for push in (False, True)] if role == "master" else []
+        return max(map(len, [start, *codex]))
+
+    source.write_text(f"{source.read_text()}\n{'x' * (budget.ROLE - len(home(1).role) - 100)}\n")
+    monkeypatch.setattr(shared_fastmcp_rule, "PACKAGE", package)
+    room = render.START_CEILING - longest(1)
+    assert room > 0
+    assert longest(1 + room) == render.START_CEILING
+    assert fresh_proof.CHECKS[CHECK]()
+    assert len(home(2 + room).kernel) <= budget.KERNEL
     assert not fresh_proof.CHECKS[CHECK]()
 
 
