@@ -269,7 +269,7 @@ def _mask_digests(text: str, digests: Sequence[str]) -> str:
 
 
 def _kernel_sources(doctrine: Doctrine, floors: Mapping[str, str]) -> dict[str, str]:
-    entries = _entries(doctrine)
+    entries = {index.canonical(key): section for key, section in _entries(doctrine).items()}
     kernel = {index.canonical(key): entry for key, entry in doctrine.kernel.items()}
     sources: dict[str, str] = {}
     for key, text in floors.items():
