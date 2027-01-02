@@ -497,6 +497,7 @@ def test_codex_exports_are_read_as_values_and_other_lines_as_commands():
     assert worker_home._strings({"a": ["x", {"b": "y"}, 3, None], "c": "z"}) == ["x", "y", "z"]
 
 
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
 @pytest.mark.parametrize(
     "control",
     [

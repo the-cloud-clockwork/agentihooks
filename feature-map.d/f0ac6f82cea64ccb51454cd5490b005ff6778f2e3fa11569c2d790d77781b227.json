@@ -16,6 +16,7 @@
     "tests/test_codex_hook_startup.py::test_install_replaces_the_whole_executable_wrapper_atomically",
     "tests/test_codex_hook_startup.py::test_fresh_check_observes_refusal_then_repair",
     "tests/test_codex_hook_startup.py::test_fresh_check_rejects_the_original_fail_open_script",
-    "tests/test_codex_hook_startup.py::test_python_initialization_failure_refuses_before_the_bootstrap"
+    "tests/test_codex_hook_startup.py::test_python_initialization_failure_refuses_before_the_bootstrap",
+    "tests/test_worker_home.py::test_codex_startup_controls_admit_only_the_exact_pathless_statements"
   ]
 }
