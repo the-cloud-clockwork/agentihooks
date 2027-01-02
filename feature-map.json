@@ -2,6 +2,18 @@
   "fragments": true,
   "features": [
     {
+      "id": "engineer-disclosure-rollout",
+      "origin": "feature",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t11-1",
+      "behaviour": "A nearer disclosure mapping restores the environment decision while undeclared descendants inherit an explicit switch. Intentional whole kernel sources remain readable without duplicate faults, while altered sources and every additional loaded copy remain refused.",
+      "seam": "Profile inheritance resolution and the public doctrine drift check against compiler kernel entries",
+      "tests": [
+        "tests/doctrine/test_compile.py::test_nearer_mapping_restores_its_environment_without_changing_inheritance",
+        "tests/doctrine/test_gate.py::test_kernel_source_is_retained_without_a_false_duplicate",
+        "tests/doctrine/test_gate.py::test_whole_kernel_sources_do_not_hide_changed_or_additional_copies"
+      ]
+    },
+    {
       "id": "timed-out-test-ends-owned-processes",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-timed-out-test-ends-its-processes",

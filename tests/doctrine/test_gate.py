@@ -9,6 +9,7 @@ from hooks.context import guards_registry
 from hooks.doctrine import budget, gate
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.loader import load
+from hooks.doctrine.schema import Doctrine, KernelEntry, Section
 from tests.test_profile_render import _write
 
 DOCTRINE = """version: 1
@@ -281,3 +282,46 @@ def test_the_registry_names_every_guard_module_that_exists() -> None:
     assert named | {"serena_edit_guard"} <= guards_registry.GUARDS
     assert all((folder / f"{name}.py").is_file() for name in guards_registry.GUARDS)
     assert {path.stem for path in folder.glob("*_guard.py")} <= guards_registry.GUARDS
+
+
+def _kernel_floor_policy(tmp_path: Path, heading: bool) -> tuple[Doctrine, str]:
+    from hooks.doctrine import slicer
+
+    source = tmp_path / "floor.md"
+    body = " ".join(f"word{number} remains required." for number in range(50))
+    text = f"## Required floor\n\n{body}\n"
+    _write(source, text + ("\n## Other section\n\nOther words.\n" if heading else ""))
+    entry = KernelEntry("shared/floor", "", source, "Required floor" if heading else "")
+    floor = slicer.kernel_text(entry)
+    section = Section("Keep the full floor.", (), (), {}, id=entry.id, text=floor, path=source)
+    return Doctrine(sections={entry.id: section}, kernel={entry.id: entry}), floor
+
+
+@pytest.mark.feature("engineer-disclosure-rollout")
+@pytest.mark.parametrize("heading", [False, True])
+def test_kernel_source_is_retained_without_a_false_duplicate(tmp_path: Path, heading: bool) -> None:
+    policy, floor = _kernel_floor_policy(tmp_path, heading)
+    built = gate.Compiled({"kernel": floor}, {"shared/floor": floor})
+    assert not [item for item in gate.check(policy, [], built) if item.kind == "duplicate"]
+
+
+@pytest.mark.feature("engineer-disclosure-rollout")
+@pytest.mark.parametrize("plant", ["changed", "role", "unnamed", "twice", "partial"])
+@pytest.mark.parametrize("heading", [False, True])
+def test_whole_kernel_sources_do_not_hide_changed_or_additional_copies(
+    tmp_path: Path, heading: bool, plant: str
+) -> None:
+    policy, floor = _kernel_floor_policy(tmp_path, heading)
+    outputs = {"kernel": floor}
+    if plant == "changed":
+        outputs["kernel"] = floor.replace("word25", "altered")
+    elif plant == "role":
+        outputs["role"] = floor
+    elif plant == "unnamed":
+        policy = Doctrine(sections=policy.sections)
+    elif plant == "twice":
+        outputs["kernel"] += "\n" + floor
+    else:
+        outputs["kernel"] += "\n" + floor[:500]
+    built = gate.Compiled(outputs, {"shared/floor": floor})
+    assert any(item.kind == "duplicate" for item in gate.check(policy, [], built))
