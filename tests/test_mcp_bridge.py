@@ -64,6 +64,8 @@ async def _refused(client: Any, tool: str, **arguments: Any) -> str:
 async def test_a_session_reads_a_skill_a_section_and_a_prompt_through_the_four_and_is_offered_no_copy(
     target: str, home: Path
 ) -> None:
+    from scripts.mcp_serving.bridge import BOUNDED
+
     async with _session_of(target, home) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
         found = json.loads((await _said(client, "list_resources", prefix="skill://handoff/SKILL"))[0])
@@ -71,7 +73,7 @@ async def test_a_session_reads_a_skill_a_section_and_a_prompt_through_the_four_a
         section = await _said(client, "read_resource", uri=f"{RULES}one")
         prompts = {row["name"]: row for row in json.loads((await _said(client, "list_prompts"))[0])}
         prompt = json.loads((await _said(client, "get_prompt", name="handoff", arguments={"request": "the work"}))[0])
-    assert tools.keys() >= BRIDGE
+    assert tools.keys() >= BRIDGE == BOUNDED.keys()
     assert not REMOVED & tools.keys()
     assert all(tools[name].annotations and tools[name].annotations.read_only_hint for name in BRIDGE)
     assert all(tools[name].output_schema is None for name in BRIDGE)
