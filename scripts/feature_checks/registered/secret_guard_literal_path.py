@@ -1,0 +1,3 @@
+from scripts.feature_checks import secret_guard_literal_path
+
+check = secret_guard_literal_path.explains_literal_paths

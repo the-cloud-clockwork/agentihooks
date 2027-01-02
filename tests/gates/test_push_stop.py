@@ -124,6 +124,7 @@ def test_the_template_is_the_operator_text() -> None:
     )
 
 
+@pytest.mark.feature("push-stop-old-copy")
 def test_a_fresh_worktree_with_no_work_stops_freely(rig):
     decision = rig.stop()
     assert (decision.allowed, decision.reason) == (True, "")
@@ -192,6 +193,7 @@ def test_dirty_work_still_pushes_the_commits_it_holds(rig):
     assert rig.remote_head() == head
 
 
+@pytest.mark.feature("push-stop-old-copy")
 def test_a_live_review_helper_of_the_session_holds_the_commit_demand_until_it_ends(monkeypatch, rig, tmp_path):
     from hooks import config, hook_manager
 
@@ -756,6 +758,7 @@ def test_a_pre_push_gate_past_its_timeout_is_killed_with_its_children_and_keeps_
     assert gone(int(pid.read_text()))
 
 
+@pytest.mark.feature("push-stop-old-copy")
 def test_the_reserve_holds_the_measured_push_and_ledger_write_and_the_floor_is_one_second():
     assert (RESERVE_S, FLOOR_S) == (3.5, 1.0)
 

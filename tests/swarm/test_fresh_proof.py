@@ -28,6 +28,7 @@ from tests.swarm.hold_discovery import tracked
 from tests.swarm.test_hive_image_commit import clone as clone
 
 READ_PULL = ledger_events.view
+READ_PULLS = ledger_events.views
 SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
 TEST_PACKAGES = {"pytest", "mutmut", "libcst", "coverage"}
@@ -481,6 +482,8 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
         from tests.codex_status_line import in_codex
 
         in_codex(monkeypatch, request.getfixturevalue("tmp_path") / "codex")
+    if name == "hive-status-survives-refused-cache":
+        monkeypatch.setattr(ledger_events, "views", READ_PULLS)
     started = time.monotonic()
     with nullcontext() if name in ASK_FOR_COVERAGE else without_test_packages():
         found = failing({name: lambda: fresh_proof.CHECKS[name]()})
@@ -1274,3 +1277,41 @@ def test_skills_are_real_copies_check_refuses_removed_behavior(monkeypatch: pyte
     play = f"from scripts.profiles import skills_cache\n{fault}\n{skills_are_real_copies.PLAY}"
     monkeypatch.setattr(skills_are_real_copies, "PLAY", play)
     assert not fresh_proof.CHECKS["skills-are-real-copies"]()
+
+
+@pytest.mark.feature("hive-status-survives-refused-cache")
+def test_the_hive_status_cache_check_is_registered_and_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ledger_events, "views", READ_PULLS)
+    assert fresh_proof.CHECKS["hive-status-survives-refused-cache"]()
+
+
+@pytest.mark.feature("hive-status-survives-refused-cache")
+@pytest.mark.parametrize("kind", ["merged-pull-view", "workflow-gate-files"])
+def test_the_hive_status_cache_check_rejects_either_unhandled_cache_write(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from typing import Any
+
+    from scripts.feature_checks import hive_status_survives_refused_cache as probe
+
+    monkeypatch.setattr(ledger_events, "views", READ_PULLS)
+    if kind == "merged-pull-view":
+
+        def unhandled(cache: Any, found: dict[str, Any]) -> None:
+            for url, pull in found.items():
+                if pull is not None and pull.state == "MERGED":
+                    cache.set(f"swarm:merged-pull-view:{url}", "{}")
+
+        monkeypatch.setattr(ledger_events, "_keep_merged", unhandled)
+    else:
+        read = ledger_events._workflow_gates
+
+        def unhandled_tree(data: dict[str, Any], source: Any, cache: Any) -> dict[str | None, Any]:
+            gates = read(data, source, None)
+            for tree, gate in gates.items():
+                if tree is not None:
+                    cache.set(f"swarm:workflow-gate-files:{tree}", json.dumps(gate))
+            return gates
+
+        monkeypatch.setattr(ledger_events, "_workflow_gates", unhandled_tree)
+    assert not probe.holds()

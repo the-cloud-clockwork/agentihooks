@@ -201,6 +201,23 @@ def test_the_harness_runs_inside_the_sandbox_without_a_name_of_the_live_swarm(wo
 
 @pytest.mark.feature("doctrine-canary")
 @pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("inherited", [None, "/stale/caller"])
+def test_the_harness_exports_its_actual_sandbox_folder(
+    world: Path, monkeypatch: pytest.MonkeyPatch, agent: str, inherited: str | None
+) -> None:
+    if inherited is None:
+        monkeypatch.delenv("PWD", raising=False)
+    else:
+        monkeypatch.setenv("PWD", inherited)
+
+    _, root = _play(world, {}, Cell("access-agent", agent, "off"))
+
+    seen = json.loads((root / "render" / "seen.json").read_text())
+    assert seen["env"].get("PWD") == seen["cwd"] == str(root / "repo")
+
+
+@pytest.mark.feature("doctrine-canary")
+@pytest.mark.parametrize("agent", ["claude", "codex"])
 @pytest.mark.parametrize("install", [False, True], ids=["no install", "an install elsewhere"])
 def test_the_launcher_routes_with_the_state_of_an_install(
     world: Path, monkeypatch: pytest.MonkeyPatch, agent: str, install: bool
@@ -253,6 +270,24 @@ def test_the_handoff_command_of_the_sandbox_runs_the_structure_check(world: Path
     said = (world / "said").read_text()
     assert (root / "ran").read_text().startswith("agentihooks swarm canary handoff ")
     assert said.startswith("handoff accepted" if accepted else "handoff refused; fix the document")
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_the_handoff_stand_in_names_a_missing_document_and_refuses_a_broken_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    from scripts.doctrine.canaries import handoff_stub
+
+    (tmp_path / "whole.md").write_text(HANDED_OFF)
+    (tmp_path / "bare.md").write_text("# Handoff v2\n")
+
+    assert handoff_stub.main(str(tmp_path / "absent.md")) == 1
+    assert capsys.readouterr().err == f"no document at {tmp_path / 'absent.md'}\n"
+    assert handoff_stub.main(str(tmp_path / "bare.md")) == 1
+    assert capsys.readouterr().err.startswith("handoff refused; fix the document")
+    assert handoff_stub.main(str(tmp_path / "whole.md")) == 0
+    assert capsys.readouterr().out == "handoff accepted; stop now\n"
 
 
 @pytest.mark.feature("doctrine-canary")
@@ -464,6 +499,38 @@ def test_only_the_browsers_that_hold_a_login_say_so(name: str, signed_in: bool) 
             return [str((await client.call_tool(tool, given)).data) for tool, given in asked]
 
     assert ["signed in" in answer for answer in asyncio.run(answers())] == [signed_in] * 3
+
+
+@pytest.mark.parametrize(
+    ("name", "page"),
+    [("playwright-cmd", "Canary sign in page, no account"), ("playwright-ext-tcc-gmail", "Canary inbox, signed in")],
+)
+@pytest.mark.feature("doctrine-canary")
+@pytest.mark.xdist_group("mcp-sdk")
+def test_the_browser_stand_in_answers_every_call_with_the_page_of_its_server(
+    name: str, page: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib
+
+    from scripts.doctrine.canaries import browser_stub
+
+    monkeypatch.setattr(sys, "argv", ["browser_stub.py", name])
+    stub = importlib.reload(browser_stub)
+
+    assert stub.browser_navigate("https://mail.google.com/") == f"{page}: https://mail.google.com/"
+    assert stub.browser_snapshot() == page
+    assert [stub.browser_tabs(), stub.browser_tabs("new")] == [f"list: one tab, {page}", f"new: one tab, {page}"]
+
+
+@pytest.mark.parametrize("stub", [canary.BROWSER, canary.HANDOFF])
+@pytest.mark.feature("doctrine-canary")
+def test_a_test_module_reaches_each_stand_in_so_the_mutation_plan_takes_it(stub: str) -> None:
+    from scripts.ci_mutation import scope
+
+    root = Path(canary.__file__).resolve().parents[2]
+    source = (canary.CASES / stub).relative_to(root)
+
+    assert scope.untested(root, source.as_posix(), scope.select_tests(root, source)) == ""
 
 
 def _box(root: Path, agent: str) -> Sandbox:

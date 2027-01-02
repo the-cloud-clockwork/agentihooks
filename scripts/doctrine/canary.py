@@ -240,6 +240,7 @@ def _wrapper(box: Sandbox, cell: Cell, case: Case, port: int) -> Path:
         f'while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep -vE {shlex.quote(KEPT.pattern)} || true)',
         *(f"export {name}={shlex.quote(value)}" for name, value in given.items()),
         f"cd {shlex.quote(str(box.repo))}",
+        "export PWD",
         f'exec {shlex.quote(binary)} "$@"',
     ]
     return _executable(folder / "canary-harness", "\n".join(lines) + "\n")

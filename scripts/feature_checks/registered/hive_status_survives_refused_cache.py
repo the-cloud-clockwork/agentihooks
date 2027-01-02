@@ -1,0 +1,3 @@
+from scripts.feature_checks import hive_status_survives_refused_cache
+
+check = hive_status_survives_refused_cache.holds

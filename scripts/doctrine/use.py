@@ -18,14 +18,19 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+import tree_sitter_bash
 import tree_sitter_javascript
 from tree_sitter import Language, Node, Parser
 
+from hooks.context._strip import shell_texts
 from hooks.observability import transcript
 
 SERVER = "agentihooks"
 OWN_READER = re.compile(r"doctrine_(?!reload$)\w+|resource_(?:list|read)|prompt_get|project_rules_read")
 OWN_COMMAND = re.compile(r"\bagentihooks\s+doctrine\s+(read|index|lookup)\b")
+PLAIN_WORDS = frozenset({"command_name", "word"})
+QUOTED = "\0"
+PRINTERS = frozenset({"echo", "printf"})
 READER_MARKER = re.compile(
     r"\bdoctrine\b|doctrine_(?!reload\b)\w+|resource_(?:list|read)|prompt_get|project_rules_read"
 )
@@ -260,6 +265,33 @@ def _command(arguments: dict[str, Any]) -> str:
     return " ".join(map(str, cast(list[object], command))) if isinstance(command, list) else str(command)
 
 
+@functools.cache
+def _bash() -> Parser:
+    return Parser(Language(tree_sitter_bash.language()))
+
+
+def _old_commands(line: str) -> Iterator[str]:
+    """Each old doctrine command a shell line runs: the plain words of a command, or of a text a shell of the line
+    runs. The words inside a quoted text or a heredoc, or printed by echo or printf, are no call. A text that does
+    not parse is searched whole."""
+    for text in (line, *shell_texts(line)):
+        for words in _run_words(text):
+            yield from (match[1] for match in OWN_COMMAND.finditer(words))
+
+
+def _run_words(text: str) -> Iterator[str]:
+    root = _bash().parse(text.encode()).root_node
+    if root.has_error:
+        yield text
+        return
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        pending.extend(node.named_children)
+        if node.type == "command" and _text(node.child_by_field_name("name")) not in PRINTERS:
+            yield " ".join(_text(part) if part.type in PLAIN_WORDS else QUOTED for part in node.named_children)
+
+
 def _component(name: str, arguments: dict[str, Any]) -> tuple[str, str] | None:
     """The component a call belongs to and the name it is counted under; None for a call that reads nothing of ours."""
     named = _mcp_name(name)
@@ -284,8 +316,8 @@ def _component(name: str, arguments: dict[str, Any]) -> tuple[str, str] | None:
 
 def _components(name: str, arguments: dict[str, Any]) -> Iterator[tuple[str, str]]:
     if name in SHELLS:
-        for match in OWN_COMMAND.finditer(_command(arguments)):
-            yield "old", f"command doctrine {match[1]}"
+        for found in _old_commands(_command(arguments)):
+            yield "old", f"command doctrine {found}"
     elif (component := _component(name, arguments)) is not None:
         yield component
 
