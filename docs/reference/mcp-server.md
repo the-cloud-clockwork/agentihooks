@@ -147,7 +147,8 @@ list shows it once, the highest version answers, and a call that pins `1` in its
 
 A renamed tool keeps its old name through `deprecated_alias(mcp, old, new)` of `hooks.mcp._tags`: the same tool under the
 old name, tagged `deprecated`, with the name to use in its description and in `agentihooks/replaced-by` of its metadata.
-`brain_refresh` and `brain_status` are such names for the connector tools.
+`brain_status` and `brain_refresh` are deprecated the same way, with functions of their own: use `connector_status` and
+`connector_refresh` with the name `brain`.
 `agentihooks refresh-rules` is likewise the old name of the command `agentihooks doctrine reload`.
 
 ---
@@ -166,7 +167,7 @@ old name, tagged `deprecated`, with the name to use in its description and in `a
 | **Enforcement** (`enforcement`) | `enforcement_set`, `enforcement_list`, `enforcement_clear`, `enforcement_ttl` (a time to live up to 90 days or never to expire on one enforcement) — doctrine banners injected at PreToolUse; `type="rule"` with an absolute `path` injects the complete current file; `matcher` limits one to matching tool calls; `local=true` scopes it to the session's repository |
 | **Scheduler** (`scheduler`) | `timer_add`, `timer_list`, `timer_cancel`, `stopwatch_start`, `stopwatch_stop`, `stopwatch_show`, `cron_add`, `cron_list`, `cron_remove` — deliver a message once, when a stopwatch crosses its limit, or on a cron expression; `target` is `fleet` (a broadcast), `swarm` (one inbox item per live agent of the swarm in `name`), `seat` or `session` (an inbox item to `name`). On a shared network server a caller passes `agent_name` or `session_id` so its schedule has an owner and a swarm firing skips it. The same commands run as `agentihooks timer`, `agentihooks stopwatch` and `agentihooks cron` |
 | **Recall** (`recall`) | `recall_search`, `recall_get`, `recall_timeline`, `recall_sources` — read only recall of earlier ledgers and swarms; see [Recall](#recall) |
-| **Doctrine** (`doctrine`) | `doctrine_index(home)` and `doctrine_read(id, home)` list and read [profile instructions on demand](progressive-disclosure.md). Pass the rendered home where the harness sends none. `doctrine_reload` makes the server read the caller's home again |
+| **Doctrine** (`doctrine`) | `doctrine_index(home)` and `doctrine_read(id, home)` list and read [profile instructions on demand](progressive-disclosure.md). Pass the rendered home where the harness sends none. `doctrine_reload` makes the server read every changed home it holds again and tells the connected sessions |
 | **Connectors** (`connectors`) | `connector_status(name, session_id, cwd)` and `connector_refresh(name, session_id, cwd)` tell how the [context connectors](connectors.md) of the caller's home stand and make one read its source again |
 | **Disclosure** (`disclosure`) | `doctrine_lookup`, `resource_list`, `resource_read`, `prompt_get`, and `doctrine_brief` where a sampler is configured — the documents, skills, templates and prompts of the caller's home; see [Disclosure](#disclosure) |
 
@@ -227,7 +228,7 @@ doctrine is shown and protects no secret.
 | `resource_list(prefix, page)` | `resources`: addresses and descriptions, fifty to a page |
 | `resource_read(uri, offset)` | `text`: at most 40,000 characters, with `next_offset` when there is more |
 | `prompt_get(name, arguments)` | `text`: one prompt filled in; without a name, `prompts` lists them |
-| `doctrine_brief(words)` | `brief`: at most 400 characters on the three closest documents, and their ids as `sources` |
+| `doctrine_brief(query)` | `brief`: at most 400 characters on the three closest documents, and their ids as `sources`. `words` still works as the older name of `query` |
 
 The prompts `release`, `audit`, `handoff` and `swarm` carry one document of the home each, name the related ones and
 link their templates. A prompt whose document the home does not hold is not listed and not answered. Each takes an
@@ -251,15 +252,14 @@ makes to ask whether the server serves the brain is answered and not watched.
 
 `doctrine_brief` is not served unless `AGENTIHOOKS_DOCTRINE_SAMPLER` names a model; see
 [Configuration](configuration.md). `borrow_caller_model` asks the calling client for its model and is
-refused by a client that lends none. The shared server keeps no session by default, so it refuses every caller there
-until `MCP_STATELESS_HTTP` is `false`.
+refused where the client lends none or speaks a protocol older than 2026-07-28.
 
 ## Limits and visibility
 
 What a caller is shown follows the [tags](#tags).
 
-- An answer of a tool is cut at 80,000 characters and says so. Lists come in pages of 1,000, those of
-  `resource_list` in pages of fifty.
+- An answer of a tool is cut at 80,000 characters and says so. Lists come in pages of 50, those of
+  `resource_list` too.
 - Each caller may send 20 requests a second, with a burst of 200.
 - A failed request leaves its method, component, kind of failure and duration in the hooks log, never an argument or
   a message.

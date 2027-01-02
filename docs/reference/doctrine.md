@@ -30,7 +30,7 @@ render.
 
 | Field of a section or rule | Meaning |
 |---|---|
-| `digest` | One line that says what the section asks. Every level but `request` needs one |
+| `digest` | One line that says what the section asks. Every level but `request` needs one, except for a rule with a `path` |
 | `level` | When the text is told; see below. `request` when left out |
 | `roles` | The roles that receive it. Left out, those of its document |
 | `document`, `title`, `heading` | The document it belongs to, its title and the heading it is cut from |

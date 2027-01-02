@@ -64,7 +64,7 @@ AgentiHooks is organized around four pillars. When working on this codebase, und
 |--------|-----------|-------------|
 | **Identity** | `scripts/install.py`, `profiles/`, `settings.base.json`, `scripts/targets/` | Profile system, chaining, two-axis model, bundle merge, install targets |
 | **Guardrails** | `hooks/secrets.py`, `hooks/context/retry_breaker.py`, `hooks/context/branch_guard.py`, `hooks/context/prod_lockdown.py`, `hooks/context/ci_manifesto.py`, `hooks/context/_strip.py`, `hooks/context/version_guard.py`, `hooks/context/claude_md_sanity.py` | Two-tier secrets, retry breaker, branch/PR gating, prod lockdown, CI manifesto signal parsing, shared command stripping, version guard, CLAUDE.md bloat guard |
-| **Context Intelligence** | `hooks/context/preprocessor.py`, `hooks/connectors/`, `hooks/context/rules_refresh.py`, `hooks/context/conditions.py`, `hooks/context/tool_matcher.py` | Token compression, task recall, one-shot rule refresh to running sessions, bundle conditions and the tool matcher they share with enforcements |
+| **Context Intelligence** | `hooks/context/preprocessor.py`, `hooks/connectors/`, `hooks/context/rules_refresh.py`, `hooks/context/conditions.py`, `hooks/context/tool_matcher.py`, `hooks/mcp/` (a module per category, `tools/` the category list, `providers/`, `prompts/`, `middleware/`) | Token compression, task recall, one-shot rule refresh to running sessions, bundle conditions and the tool matcher they share with enforcements, the shared MCP server (`docs/reference/mcp-server.md`) |
 | **Fleet Command** | `hooks/context/broadcast.py`, `scripts/inbox/channel_send.py`, `hooks/mcp/channels.py`, CLI in `install.py`, `scripts/claude_quota_balancer.py`, `scripts/init_agent.py`, `hooks/context/account_sessions.py`, `hooks/context/quota_policy.py` | The session list and broadcasts through the inbox with channel-based targeting, Claude account load balancing and the quota handoff policy |
 
 ## Architecture
@@ -97,7 +97,7 @@ Per-target reference: `docs/reference/CODEX-COMPAT.md`,
 - **`agentihooks` CLI** → `scripts/entry.py:main()` — runs `ledger` and `api` on their own code and hands the rest to `scripts/install.py:main()`, which installs hooks/settings/MCPs, manages profiles/bundles, broadcast CLI
 - **Lifecycle hooks** → all 10 hook events point to `python -m hooks` → `hooks/hook_manager.py:main()` (codex wires 10, copilot 12 — the extras fold onto the same handlers)
 - **StatusLine** → `hooks/statusline.py` — 2-3 line status bar (not a hook event)
-- **MCP tools** → `hooks/mcp/` — one shared HTTP process registered as `agentihooks`: a module per category, listed in `tools/`, with `providers/`, `prompts/`, `middleware/` and the caller and tag modules beside them; `docs/reference/mcp-server.md`
+- **MCP tools** → `hooks/mcp/` — one shared HTTP process registered as `agentihooks`; layout in `docs/reference/mcp-server.md`
 
 ### Hook dispatch
 

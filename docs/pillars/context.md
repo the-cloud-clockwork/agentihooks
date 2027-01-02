@@ -106,7 +106,8 @@ What covers live re-emphasis now, at a fraction of the token cost:
 A profile with `disclosure` starts a session with a short kernel, its role text and an index of everything else. The rest
 reaches the session when it is needed:
 
-- The first tool call that matches a trigger of a section brings the section's digest and its read command.
+- The first tool call that matches a trigger of a section brings the section's digest and its read command, and
+  the whole text where all of it fits in 2,000 characters.
 - `doctrine_read` of the [MCP server](../reference/mcp-server.md#disclosure) and `agentihooks doctrine read` answer any
   section by its address, such as `doctrine://ci/3.1`.
 
