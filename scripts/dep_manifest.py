@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tokenize
 from collections.abc import Callable, Iterable, Iterator
+from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
@@ -641,6 +642,21 @@ def relisted(manifest: dict[str, Any], repo: Path, head: str) -> set[str]:
     before, after = _entries(repo, manifest["commit"]), _entries(repo, head)
     moved = {folder for folder in listed if before.get(folder) != after.get(folder)}
     return {test for test, found in tests.items() if not moved.isdisjoint(found["files"])}
+
+
+def outdated(manifest: dict[str, Any]) -> set[str]:
+    """Return the tests that read a file outside the repository, recorded as its path and digest, which this machine
+    holds with other content or not at all."""
+
+    @cache
+    def differs(name: str) -> bool:
+        path, _, digest = name.rpartition("@")
+        try:
+            return hashlib.sha256(Path(path).read_bytes()).hexdigest() != digest
+        except OSError:
+            return True
+
+    return _openers(manifest["tests"], lambda files: any(name.startswith("/") and differs(name) for name in files))
 
 
 def _module(test: str) -> str:
