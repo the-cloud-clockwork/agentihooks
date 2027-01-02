@@ -29,7 +29,7 @@ def test_the_port_of_the_chaos_server_stays_its_own_before_it_starts_and_over_a_
         for _ in range(2):
             server.start()
             with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
-                assert client.recv(5) == b"INFO "
+                assert client.recv(5, socket.MSG_WAITALL) == b"INFO "
             server.kill()
             assert _refused(port)
     finally:
