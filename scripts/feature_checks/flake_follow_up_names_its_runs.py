@@ -9,6 +9,7 @@ from scripts.swarm import lab_control
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm_ledger import ledger_agent_ops
 from scripts.swarm_ledger.api import schemas
+from scripts.swarm_ledger.api.errors import APIError
 
 TEST = "tests/test_probe.py::test_probe"
 URL = "https://github.com/the-cloud-clockwork/agentihooks/actions/runs/31"
@@ -55,5 +56,5 @@ def check() -> bool:
             ],
             "omitted": 0,
         }
-    except (ValueError, KeyError, TypeError):
+    except (APIError, ValueError, KeyError, TypeError):
         return False

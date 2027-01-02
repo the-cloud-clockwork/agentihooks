@@ -447,7 +447,7 @@ class LedgerClient:
     def add_task(self, slug, fields, by):
         self._call(slug, [{**_op("task_add", by), **fields}])
 
-    def _notice(self, slug, op, kind):
+    def _notice(self, slug: str, op: dict[str, Any], kind: str) -> bool:
         op = {**op, "text": notice_text.plain(op["text"], kind)}
         try:
             self._call(slug, [op])
