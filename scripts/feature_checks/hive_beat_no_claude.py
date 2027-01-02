@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -11,7 +12,21 @@ from scripts.swarm.lab_start_check import CannotTell
 PROC = Path("/proc")
 
 
+def pod_service_pid() -> int:
+    """The one process started as agentihooks hive run, 0 when none or several are."""
+    from hooks import proc
+
+    found = [
+        process.pid
+        for process in proc.processes(PROC).values()
+        if process.argv[-2:] == ("hive", "run") and Path(process.argv[-3]).name == "agentihooks"
+    ]
+    return found[0] if len(found) == 1 else 0
+
+
 def service_pid() -> int:
+    if shutil.which("systemctl") is None:
+        return pod_service_pid()
     try:
         result = subprocess.run(
             ["systemctl", "--user", "show", "agentihooks-hive.service", "--property=MainPID", "--value"],
