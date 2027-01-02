@@ -164,11 +164,18 @@ class PagesRead:
 
 
 def assert_few_pages(repository: Any, directory: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import patch
+
+    from scripts.swarm_ledger.repository import gate_read
+
     slug, _ = stored(repository, large_crew(DEPARTED), EVENTS)
     with repository.connect() as connection, connection:
         connection.execute("ANALYZE fields")
     pages: list[int] = []
-    with watched(monkeypatch, lambda connection: PagesRead(connection, pages)):
+    with (
+        patch.object(gate_read, "lead", return_value=MASTER),
+        watched(monkeypatch, lambda connection: PagesRead(connection, pages)),
+    ):
         state = storage.read_gate(directory, slug, ME)
     assert state is not None
     assert list(state["_meta"]["members"]) == [IDLE, MASTER, CLAIMANT, ME]
