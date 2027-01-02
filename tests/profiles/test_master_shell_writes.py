@@ -62,6 +62,10 @@ def test_the_master_profile_refuses_a_tracked_shell_write(
     [
         "git diff && cat tracked.txt",
         "printf note >> ~/scratchpad/notes.md",
+        "printf note >> untracked.txt",
+        "printf note >> ../outside.txt",
+        "mkdir -p ../new-folder",
+        "git status --short",
         "cat >> ~/.agentihooks/swarm/proof-swarm/handoffs/handoff.md <<'EOF'\nnext\nEOF",
         "printf proof >> ~/.agentihooks/swarm/proof-swarm/tasks/master/proof.md",
         "agentihooks api --slug proof-swarm --as master join",
