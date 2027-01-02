@@ -43,12 +43,6 @@ def build_server() -> FastMCP[Any]:
     if not available():
         return server
 
-    @server.tool(
-        description="Move one active artifact between existing containers. A stale source is refused. The bookmark and version history are preserved.",
-        annotations=ToolAnnotations(
-            read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
-        ),
-    )
     async def move_artifact(
         slug: Annotated[Slug, Field(description="Stable file slug from search_artifacts")],
         from_container: Annotated[Slug, Field(description="Current container slug from read_artifact")],
@@ -66,6 +60,12 @@ def build_server() -> FastMCP[Any]:
             raise ToolError("Move could not be verified. Read the file before retrying.")
         return result
 
+    server.tool(
+        description="Move one active artifact between existing containers. A stale source is refused. The bookmark and version history are preserved.",
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+        ),
+    )(move_artifact)
     return server
 
 
