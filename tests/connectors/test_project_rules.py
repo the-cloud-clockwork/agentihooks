@@ -10,7 +10,7 @@ import pytest
 from hooks import config
 from hooks.connectors import host, lifecycle
 from hooks.connectors.contract import Event
-from hooks.connectors.project_rules import connector, read_rule
+from hooks.connectors.project_rules import connector
 from hooks.targets import emitter
 from tests.connectors.conftest import Homes
 
@@ -188,9 +188,14 @@ def test_claude_reads_the_rules_itself_so_the_connector_says_nothing(
 
 
 @pytest.mark.feature("connector-project-rules")
-def test_the_tool_reads_a_rule_by_name_and_nothing_else(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_rule_is_read_by_name_and_nothing_else(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastmcp.exceptions import ResourceError
+
+    from hooks.connectors.project_rules import rule_resource, rules_resource
+
     monkeypatch.chdir(repo)
-    assert json.loads(read_rule())["rules"] == ["a.md", "b.md"]
-    assert json.loads(read_rule(name="a.md"))["text"] == "first\n"
+    assert json.loads(rules_resource())["addresses"] == ["project://rules/a.md", "project://rules/b.md"]
+    assert rule_resource("a.md") == "first\n"
     for name in ("c.md", "README.md", "../../../outside.md"):
-        assert json.loads(read_rule(name=name))["success"] is False
+        with pytest.raises(ResourceError, match=r"no rule .*; there are: a\.md, b\.md"):
+            rule_resource(name)

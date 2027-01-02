@@ -19,6 +19,12 @@ BRIDGE_READ = "resource_read returns pieces of a document in bounded bytes"
 # ruleid: feature-doctrine-tool-names-retired
 PROMPT_TOOL = "call prompt_get for a client with no prompt capability"
 
+# ruleid: feature-doctrine-tool-names-retired
+PROJECT_RULES = "mcp__agentihooks__project_rules_read"
+
+# ok: feature-doctrine-tool-names-retired
+PROJECT_RULE = "Read resource project://rules, then project://rules/<name>; loads_project_rules is a capability."
+
 # ok: feature-doctrine-tool-names-retired
 WHOLE = "Read resource doctrine://index, then doctrine://<id>; doctrine_reload still reloads a home."
 

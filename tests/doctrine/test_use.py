@@ -51,6 +51,7 @@ def test_standard_reads_are_counted_by_component(tmp_path: Path) -> None:
             ("ReadMcpResourceTool", {"server": "agentihooks", "uri": "doctrine://ci/3.1"}),
             ("mcp__agentihooks__read_resource", {"uri": "doctrine://index?q=land"}),
             ("mcp__agentihooks__read_resource", {"uri": "doctrine://docs/rule/worktrees"}),
+            ("mcp__agentihooks__read_resource", {"uri": "project://rules/worktrees.md"}),
             ("mcp__agentihooks__list_resources", {"prefix": "skill://"}),
             ("mcp__agentihooks__get_prompt", {"name": "handoff"}),
             ("mcp__agentihooks__list_prompts", {}),
@@ -61,13 +62,22 @@ def test_standard_reads_are_counted_by_component(tmp_path: Path) -> None:
     report = _report(tmp_path)
 
     assert report["sessions"] == 1
-    assert report["totals"] == {"old": 0, "resources": 2, "templates": 2, "prompts": 2}
+    assert report["totals"] == {"old": 0, "resources": 2, "templates": 3, "prompts": 2}
     assert report["calls"]["resources"] == {"ReadMcpResourceTool": 1, "list_resources": 1}
     assert report["percent"]["old"] == 0.0
 
 
 @pytest.mark.parametrize(
-    "name", ["doctrine_read", "doctrine_lookup", "doctrine_index", "doctrine_brief", "resource_list", "prompt_get"]
+    "name",
+    [
+        "doctrine_read",
+        "doctrine_lookup",
+        "doctrine_index",
+        "doctrine_brief",
+        "resource_list",
+        "prompt_get",
+        "project_rules_read",
+    ],
 )
 @pytest.mark.feature("pdo-standard-calls-count")
 def test_a_call_to_a_reading_tool_of_our_own_counts_as_old(tmp_path: Path, name: str) -> None:

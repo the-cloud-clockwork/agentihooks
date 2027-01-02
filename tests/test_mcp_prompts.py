@@ -9,7 +9,7 @@ import pytest
 from hooks.context import profile_chain
 from hooks.mcp import _session
 from hooks.mcp._library import LIBRARY, Home
-from tests.mcp_homes import caller, reply, skill, text_of, typed, write_home
+from tests.mcp_homes import caller, read_text, reply, skill, text_of, typed, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk"), pytest.mark.feature("mcp-operator-workflows")]
 
@@ -274,7 +274,7 @@ async def test_release_uses_the_header_helpers_actual_working_directory(
     assert headers["x-agentihooks-helper-pwd"] == str(repo)
 
 
-@pytest.mark.parametrize("operation", ["prompt", "get_prompt", "project_rules_read"])
+@pytest.mark.parametrize("operation", ["prompt", "get_prompt", "project_rules"])
 @pytest.mark.feature("mcp-operator-workflows")
 async def test_slot_helper_keeps_the_launch_repository_after_changing_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
@@ -324,13 +324,9 @@ async def test_slot_helper_keeps_the_launch_repository_after_changing_directory(
     async with caller(build_server(["doctrine", "disclosure", "connectors"]), home, sent=headers) as client:
         if operation == "prompt":
             assert "publish caller repository" in prompt_text(await client.get_prompt("release_dance"))
-        elif operation == "project_rules_read":
-            result = await client.call_tool(operation)
-            listed = next(
-                json.loads(text) for row in result.content if (text := getattr(row, "text", "")).startswith("{")
-            )
-            assert listed == {"success": True, "rules": ["workflow.md"]}
-            assert (await reply(client, operation, name="workflow.md"))["text"] == "Use this repository's workflow.\n"
+        elif operation == "project_rules":
+            assert json.loads(await read_text(client, "project://rules"))["rules"] == [".claude/rules/workflow.md"]
+            assert await read_text(client, "project://rules/workflow.md") == "Use this repository's workflow.\n"
         else:
             assert "publish caller repository" in str(await client.call_tool(operation, {"name": "release_dance"}))
     assert headers[_session.header("PWD")] == str(repo)
