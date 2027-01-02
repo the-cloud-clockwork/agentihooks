@@ -10,7 +10,7 @@ import pytest
 from scripts import cli_delegates
 from scripts.lifecycle import artifact_library as library
 
-pytestmark = pytest.mark.feature("durable-html-pages")
+pytestmark = [pytest.mark.feature("durable-html-pages"), pytest.mark.xdist_group("mcp-sdk")]
 
 
 @pytest.fixture
@@ -41,11 +41,13 @@ def test_only_the_local_move_is_exposed(tmp_path: Path, workbench: Mock, monkeyp
         async with Client(artifact_move.build_server()) as client:
             tools = await client.list_tools()
             assert [t.name for t in tools] == ["move_artifact"]
-            assert not tools[0].annotations.read_only_hint
+            annotations = tools[0].annotations
+            assert annotations is not None and not annotations.read_only_hint
             schema = tools[0].input_schema
             assert set(schema["properties"]) == set(schema["required"]) == set(data)
             assert schema["additionalProperties"] is False
             result = await client.call_tool("move_artifact", data)
+            assert result.structured_content is not None
             assert result.structured_content["container"] == "studio"
             for name in ("delete_artifact", "rename_artifact", "search_artifacts", "upload", "tools/call"):
                 assert (await client.call_tool(name, data, raise_on_error=False)).is_error

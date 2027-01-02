@@ -322,6 +322,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/design_rules.py",
         "scripts/docs_sanity.py",
         "scripts/fastmcp_lint.py",
+        "scripts/lifecycle/artifact_move.py",
         "scripts/inbox/channel.py",
         "scripts/kept_steps.py",
         "scripts/locked_tests.py",
