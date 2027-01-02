@@ -37,6 +37,7 @@ def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Mock]
     monkeypatch.setattr(storage, "shared", lambda: None)
     client = Mock()
     client.hget.return_value = None
+    client.get.return_value = None
     client.hgetall.return_value = {"occupant": MASTERS[2], "generation": "3"}
     monkeypatch.setattr(store, "shared_client", lambda: client)
     return tmp_path, client
