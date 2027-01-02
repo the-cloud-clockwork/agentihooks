@@ -1,0 +1,12 @@
+{
+  "id": "push-stop-old-copy",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-push-stop-old-copy",
+  "behaviour": "A pushed newer copy and its recorded proof wait permit stopping while dirty or unique old work remains protected.",
+  "seam": "PushStop.decide with owned worktrees and a recorded GitHub run wait",
+  "tests": [
+    "tests/gates/test_push_stop.py::test_a_fresh_worktree_with_no_work_stops_freely",
+    "tests/gates/test_push_stop.py::test_a_live_review_helper_of_the_session_holds_the_commit_demand_until_it_ends",
+    "tests/gates/test_push_stop.py::test_the_reserve_holds_the_measured_push_and_ledger_write_and_the_floor_is_one_second"
+  ]
+}
