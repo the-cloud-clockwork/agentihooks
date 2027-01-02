@@ -518,6 +518,15 @@ def _helm_deploys(command: str) -> bool:
     return False
 
 
+def _whole_command_violation(command: str, stripped: str) -> str | None:
+    if _helm_deploys(command):
+        return _violation("helm-deploy", "helm install/upgrade/rollback (deploys go through git + ArgoCD)")
+    for pattern, rule, description in _WHOLE_CMD_PATTERNS:
+        if pattern.search(stripped):
+            return _violation(rule, description)
+    return None
+
+
 def check_kubectl_mutation_command(command: str) -> Optional[str]:
     """Return a rejection message if `command` is a forbidden mutation.
 
@@ -533,14 +542,9 @@ def check_kubectl_mutation_command(command: str) -> Optional[str]:
     if not command:
         return None
 
-    if _helm_deploys(command):
-        return _violation("helm-deploy", "helm install/upgrade/rollback (deploys go through git + ArgoCD)")
-
     stripped = _strip_quoted_strings(command)
-
-    for pattern, rule, description in _WHOLE_CMD_PATTERNS:
-        if pattern.search(stripped):
-            return _violation(rule, description)
+    if reason := _whole_command_violation(command, stripped):
+        return reason
 
     for match in _KUBECTL_EXEC_RE.finditer(command):
         reason = _exec_violation(match.group(1), match.group(2))
