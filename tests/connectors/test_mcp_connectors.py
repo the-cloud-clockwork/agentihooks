@@ -251,6 +251,64 @@ async def test_a_name_the_repository_does_not_hold_is_refused_with_the_names_it_
             await client.read_resource("project://rules/a.md")
 
 
+def _nested(tmp_path: Path) -> tuple[Path, Path]:
+    """A repository with a package that has rules of its own, and a folder deep inside that package."""
+    repo = _repository(tmp_path / "repo", flow="root\n", top="top\n")
+    rules = repo / "packages" / "hub" / ".claude" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "flow.md").write_text("nearest\n")
+    (rules / "own.md").write_text("own\n")
+    (rules / "shared.md").symlink_to(repo / ".claude" / "rules" / "top.md")
+    (tmp_path / "secret.md").write_text("private")
+    (rules / "secret.md").symlink_to(tmp_path / "secret.md")
+    deep = repo / "packages" / "hub" / "src" / "deep"
+    deep.mkdir(parents=True)
+    (repo / "packages" / "hub" / "src" / ".claude").mkdir()
+    return repo, deep
+
+
+@pytest.mark.feature("connector-project-rules")
+@pytest.mark.parametrize("asked", ["the caller's own", "absolute", "relative"])
+async def test_the_rules_folder_nearest_to_the_asked_folder_is_served_beside_the_root(
+    asked: str, home: Homes, tmp_path: Path
+) -> None:
+    repo, deep = _nested(tmp_path)
+    works_in, folder = {
+        "the caller's own": (deep, ""),
+        "absolute": (repo, str(deep)),
+        "relative": (repo, "packages/hub/../hub/src/deep"),
+    }[asked]
+    query = f"?folder={quote(folder, safe='')}" if folder else ""
+    sent = {_session.header("PWD"): str(works_in)}
+    async with caller(_server(), home({"project-rules": {}}), sent=sent) as client:
+        listed = json.loads(await read_text(client, f"project://rules{query}"))
+        assert listed["root"] == str(repo)
+        assert listed["rules"] == [
+            "packages/hub/.claude/rules/flow.md",
+            "packages/hub/.claude/rules/own.md",
+            "packages/hub/.claude/rules/shared.md",
+            ".claude/rules/top.md",
+        ]
+        texts = ["nearest\n", "own\n", "top\n", "top\n"]
+        assert [await read_text(client, uri) for uri in listed["addresses"]] == texts
+        assert await read_text(client, f"project://rules/own.md{query}") == "own\n"
+
+
+@pytest.mark.feature("connector-project-rules")
+async def test_a_nested_folder_serves_nothing_from_outside_the_repository(home: Homes, tmp_path: Path) -> None:
+    repo, deep = _nested(tmp_path)
+    (tmp_path / "outside").mkdir()
+    (repo / "away").symlink_to(tmp_path / "outside")
+    sent = {_session.header("PWD"): str(deep)}
+    async with caller(_server(), home({"project-rules": {}}), sent=sent) as client:
+        for name in ("gone.md", "secret.md", "..%2F..%2F..%2F..%2F..%2Fsecret.md"):
+            with pytest.raises(Exception, match=r"no rule .*; there are: flow\.md, own\.md, shared\.md, top\.md"):
+                await client.read_resource(f"project://rules/{name}")
+        for folder in (repo, repo / "away"):
+            listed = json.loads(await read_text(client, f"project://rules?folder={quote(str(folder), safe='')}"))
+            assert listed["rules"] == [".claude/rules/flow.md", ".claude/rules/top.md"]
+
+
 STARTED = """
 import json, sys
 from hooks.connectors import discovery
