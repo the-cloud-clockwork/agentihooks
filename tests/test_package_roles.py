@@ -2,7 +2,9 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -11,6 +13,7 @@ from tests.test_profile_render import world as render_world
 world = render_world
 ROLES = Path(__file__).resolve().parents[1] / "profiles" / "package" / "roles"
 ALL_ROLES = ("master", "engineer", "cicd", "planner", "qa", "reviewer")
+SHIPPED_ROLES = tuple(sorted(path.parent.name for path in ROLES.glob("*/profile.yml")))
 GUARDED = ("master", "planner", "qa", "reviewer")
 GUARDS = {"pre-edit+write+notebookedit-no_code_edits.py", "pre-mcp__serena-no_serena_writes.py"}
 GATED = ("engineer", "cicd", "qa", "reviewer")
@@ -34,6 +37,39 @@ PULL_GUARD = (
 LIMIT_GUARD = "pre-agent+task+bash.agentihooks-order_limit.py"
 SHELL_GUARDED = ("master", "qa", "reviewer")
 SHELL_GUARD = "pre-bash-no_shell_writes.py"
+
+
+@pytest.mark.feature("package-roles-start-inside-limit")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("role", SHIPPED_ROLES)
+def test_a_package_role_alone_starts_inside_the_limit_and_keeps_the_rest_one_read_away(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, role: str, target: str
+) -> None:
+    from hooks import config
+    from scripts.profiles import binding, compiled, doctrine, render
+
+    monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", ROLES.parent / "manifestos")
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", False)
+    world["install"]._save_state({})
+    out = render.render(target, f"package:{role}")
+    assert out is not None
+
+    text = (out / binding.PERSONAS[target]).read_text()
+    assert len(text) <= render.START_CEILING
+    assert (out.parent / "claude" / compiled.TRIGGERS).is_file()
+    assert (ROLES / role / "CLAUDE.md").read_text().strip() in text
+    assert text.splitlines().count("# FastMCP — Four Components, One Way (HARD RULE)") == 1
+    servers = (
+        json.loads((out / ".claude.json").read_text())["mcpServers"]
+        if target == "claude"
+        else tomllib.loads((out / "config.toml").read_text())["mcp_servers"]
+    )
+    assert "agentihooks" in servers
+    own = ROLES / role / ".claude"
+    rules = [*(ROLES.parent / "rules").glob("*.md"), *(own / "rules").glob("*.md")]
+    kept = {f"rule/{rule.stem}": rule for rule in rules if rule.name != "README.md"}
+    kept |= {f"skill/{skill.parent.name}": skill for skill in (own / "skills").glob("*/SKILL.md")}
+    assert [name for name, source in kept.items() if doctrine.read(out, name) != source.read_text()] == []
 
 
 @pytest.mark.parametrize("role", ALL_ROLES)
@@ -139,8 +175,6 @@ def test_no_serena_writes_guard_denies_writes_and_passes_reads(tmp_path, role):
 
 
 def test_package_data_ships_the_guard_scripts():
-    import tomllib
-
     data = tomllib.loads((ROLES.parents[2] / "pyproject.toml").read_text())["tool"]["setuptools"]["package-data"]
 
     assert "**/*.py" in data["profiles"]
