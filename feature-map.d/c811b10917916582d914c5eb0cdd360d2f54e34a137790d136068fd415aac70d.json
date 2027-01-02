@@ -1,0 +1,17 @@
+{
+  "id": "github-refusal-headers-and-diagnostic-ceiling",
+  "origin": "regression",
+  "behaviour": "GitHub refusal readers trust headers of the actual answer, preserve the named reset and allow a fresh read at its expiry. Wrapper diagnostics retain their agent and admit at most 300 job or log reads per rolling hour, while explicit internal readers remain exempt. The reserve uses actual endpoint headers and never keeps its cached refusal beyond reset. Cached diagnostics reuse retained answers.",
+  "seam": "scripts.github_app_cli.main and budget; scripts.github_diagnostics.admit and read; scripts.swarm.run_wait.read; scripts.github_response",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-github-quota-spenders-named",
+  "tests": [
+    "tests/test_ci_rate_limit.py::test_a_real_refusal_waits_for_its_headers_instead_of_the_quota_page",
+    "tests/swarm/test_run_wait_rate_limit.py::test_real_refusal_headers_override_a_plentiful_page_and_expire",
+    "tests/test_github_app_cli.py::test_agent_diagnostic_reads_stop_at_three_hundred_and_internal_readers_still_run",
+    "tests/test_github_app_cli.py::test_wrapper_keeps_the_agent_as_the_audited_reader",
+    "tests/test_github_app_cli.py::test_the_reserve_samples_a_real_answer_instead_of_the_quota_page",
+    "tests/test_github_diagnostics.py::test_concurrent_scan_is_limited_and_the_first_slot_expires",
+    "tests/test_github_diagnostics.py::test_cached_diagnostics_do_not_repeat_the_request",
+    "tests/test_github_diagnostics.py::test_cached_only_miss_and_paginated_scans_make_no_request"
+  ]
+}
