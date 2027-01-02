@@ -1,0 +1,22 @@
+{
+  "id": "prepush-sdk-tests",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-tests-load-kit-late",
+  "behaviour": "The prepush check refuses a push with a test file that loads the MCP SDK while tests are collected, or a test that loads it outside the shared mcp-sdk worker, and names the file, the import or test and the repair. It asks the rule of scripts.collection_imports about the test files the push adds, changes or renames and about the test files that import a module it changes, runs no test, and reads the tests folder only when a changed module can load the SDK.",
+  "seam": "scripts.ci_prepush.plan and scripts.ci_prepush.run with scripts.ci_prepush.sdk_tests.main on a temporary git repository, and scripts.collection_imports.heavy_import",
+  "tests": [
+    "tests/test_ci_prepush_sdk_tests.py::test_a_test_file_that_loads_the_sdk_through_a_module_of_ours_is_refused_with_the_import_and_the_repair",
+    "tests/test_ci_prepush_sdk_tests.py::test_an_import_inside_a_test_outside_the_shared_worker_is_refused_by_test_name",
+    "tests/test_ci_prepush_sdk_tests.py::test_an_import_inside_a_marked_test_passes",
+    "tests/test_ci_prepush_sdk_tests.py::test_every_offending_file_is_named_and_a_clean_one_beside_it_is_not",
+    "tests/test_ci_prepush_sdk_tests.py::test_a_changed_module_that_starts_to_load_the_sdk_is_refused_by_the_standing_test_that_imports_it",
+    "tests/test_ci_prepush_sdk_tests.py::test_a_changed_module_that_cannot_load_the_sdk_reads_no_test",
+    "tests/test_ci_prepush_sdk_tests.py::test_the_step_reads_the_python_files_the_push_adds_changes_or_renames",
+    "tests/test_ci_prepush_sdk_tests.py::test_a_push_without_a_python_file_gets_no_step_and_reads_no_hold",
+    "tests/test_ci_prepush_sdk_tests.py::test_a_repository_without_the_check_gets_no_step",
+    "tests/test_ci_prepush_sdk_tests.py::test_the_step_is_left_out_once_its_hold_is_retired",
+    "tests/test_ci_prepush_sdk_tests.py::test_the_import_that_loads_the_sdk_is_named_and_a_clean_module_names_none",
+    "tests/test_ci_prepush_sdk_tests.py::test_a_package_of_the_test_that_loads_the_sdk_is_named",
+    "tests/test_prepush_sdk_tests_check.py::test_the_registered_check_fails_once_the_step_is_gone_or_refuses_none_or_every_test"
+  ]
+}
