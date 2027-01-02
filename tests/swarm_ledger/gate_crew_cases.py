@@ -95,21 +95,28 @@ def stored(repository: Any, crew: dict[str, dict[str, Any]], events: list[dict[s
 
 
 def assert_same_answers(repository: Any, directory: Any, case: str) -> None:
+    from unittest.mock import patch
+
+    from scripts.swarm_ledger.repository import gate_read
+
     slug, whole = stored(repository, CREWS[case], EVENTS)
-    for name in whole["_meta"]["members"]:
-        for state in (storage.read_gate(directory, slug, name), storage.read_prompt(directory, slug, name, ())[0]):
-            assert state is not None, (case, name)
-            found, expected = state["_meta"]["members"], whole["_meta"]["members"]
-            tasks = whole["tasks"]
-            for event in EVENTS:
-                assert ledger_gate.owner(event, found, tasks) == ledger_gate.owner(event, expected, tasks), (
-                    name,
-                    event,
+    leader = ledger_gate.orchestrator(whole["_meta"]["members"])
+    whole["_meta"]["front_door"] = {"occupant": leader}
+    with patch.object(gate_read, "lead", return_value=leader):
+        for name in whole["_meta"]["members"]:
+            for state in (storage.read_gate(directory, slug, name), storage.read_prompt(directory, slug, name, ())[0]):
+                assert state is not None, (case, name)
+                found, expected = state["_meta"]["members"], whole["_meta"]["members"]
+                tasks = whole["tasks"]
+                for event in EVENTS:
+                    assert ledger_gate.owner(event, found, tasks) == ledger_gate.owner(event, expected, tasks), (
+                        name,
+                        event,
+                    )
+                assert ledger_gate.unhandled_for(state["_meta"], name, tasks) == ledger_gate.unhandled_for(
+                    whole["_meta"], name, tasks
                 )
-            assert ledger_gate.unhandled_for(state["_meta"], name, tasks) == ledger_gate.unhandled_for(
-                whole["_meta"], name, tasks
-            )
-            assert list(found) == [member for member in expected if member in found]
+                assert list(found) == [member for member in expected if member in found]
 
 
 def large_crew(departed: int) -> dict[str, dict[str, Any]]:

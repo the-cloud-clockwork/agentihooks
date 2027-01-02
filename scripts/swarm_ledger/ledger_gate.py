@@ -39,7 +39,9 @@ def policy(doc):
     return {**DEFAULT_POLICY, **{k: v for k, v in given.items() if k in DEFAULT_POLICY and isinstance(v, int)}}
 
 
-def orchestrator(members: dict[str, dict[str, Any]]) -> str | None:
+def orchestrator(members: dict[str, dict[str, Any]], front_door: dict[str, Any] | None = None) -> str | None:
+    if front_door is not None:
+        return front_door.get("occupant")
     found = [name for name, member in members.items() if member.get("role") == "orchestrator"]
     master = next((name for name in found if ports.swarm().naming.lane_of(name) == "master"), None)
     return master or next(iter(found), None)
@@ -59,11 +61,12 @@ def owner(
     members: dict[str, dict[str, Any]],
     tasks: Iterable[dict[str, Any]] = (),
     live: Collection[str] | None = None,
+    front_door: dict[str, Any] | None = None,
 ) -> str | None:
     """The member who owes the operator a reaction to event; a claimant outside the live set falls back to the
     orchestrator, as operator mail does, and no live set keeps every crew member eligible. What this reads of the
     crew is what `gate_read.needed` asks the database for."""
-    boss = orchestrator(members)
+    boss = orchestrator(members, front_door)
     target = event.get("target", "")
     if about_crew(target):
         named = mentioned(event)
@@ -119,19 +122,30 @@ def task_targets(meta: dict[str, Any], name: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(target for target in targets if target.startswith("tasks/")))
 
 
-def pending_for(meta, name, events, tasks, owners):
+def pending_for(
+    meta: dict[str, Any],
+    name: str,
+    events: list[tuple[int, dict[str, Any]]],
+    tasks: Iterable[dict[str, Any]],
+    owners: dict[int, str | None],
+) -> list[dict[str, Any]]:
     members = meta.get("members", {})
     me = members.get(name)
     if me is None:
         return []
     since = me.get("handled_rev", 0)
+    front_door = meta.get("front_door")
     mine = []
     for index, event in events:
         if event.get("rev", 0) <= since:
             continue
         if index not in owners:
-            owners[index] = owner(event, members, tasks)
-        if event.get("kind") == "sync requested" or owners[index] in (name, None):
+            owners[index] = owner(event, members, tasks, front_door=front_door)
+        if (
+            event.get("kind") == "sync requested"
+            or owners[index] == name
+            or (front_door is None and owners[index] is None)
+        ):
             mine.append(event)
     return mine
 

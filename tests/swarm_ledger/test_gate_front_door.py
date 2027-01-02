@@ -79,3 +79,22 @@ def test_the_next_gate_sees_a_new_holder_without_a_cached_owner(ledger: tuple[Pa
     client.hgetall.return_value = {"occupant": MASTERS[1], "generation": "4"}
     assert owed(directory, MASTERS[2]) == []
     assert owed(directory, MASTERS[1]) == [1, 2]
+
+
+@pytest.mark.feature("ledger-gate-front-door-owner")
+def test_the_registered_fresh_check_proves_seat_ownership() -> None:
+    from scripts.feature_checks.registered import gate_front_door_owner
+
+    assert gate_front_door_owner.check()
+
+
+@pytest.mark.feature("ledger-gate-front-door-owner")
+@pytest.mark.parametrize("leader", (*MASTERS[:2], None, SLAVE))
+def test_the_fresh_check_rejects_a_wrong_or_empty_seat_reader(
+    monkeypatch: pytest.MonkeyPatch, leader: str | None
+) -> None:
+    from scripts.feature_checks import gate_front_door
+    from scripts.swarm_ledger.repository import gate_read
+
+    monkeypatch.setattr(gate_read, "lead", lambda slug: leader)
+    assert not gate_front_door.holds()

@@ -41,7 +41,9 @@ def _document(departed: int) -> dict[str, Any]:
 
 def holds() -> bool:
     """A gate read answers as the whole crew does and does no more work with many departed members than with few."""
+    from scripts.swarm import naming
     from scripts.swarm_ledger import composition, ledger_gate, storage
+    from scripts.swarm_ledger.repository import gate_read
 
     composition.wire()
     opened = sqlite3.connect
@@ -60,6 +62,7 @@ def holds() -> bool:
     with (
         TemporaryDirectory(prefix="agentihooks-gate-crew-") as folder,
         patch.object(storage, "shared", return_value=None),
+        patch.object(gate_read, "lead", return_value=naming.build("master", "abcdef", 1)),
         patch.object(sqlite3, "connect", watched),
     ):
         repository = cast(Any, storage.build(Path(folder) / storage.DATABASE))

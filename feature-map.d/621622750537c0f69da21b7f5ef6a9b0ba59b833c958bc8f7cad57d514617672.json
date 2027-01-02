@@ -8,6 +8,8 @@
     "tests/swarm_ledger/test_gate_front_door.py::test_only_the_front_door_holder_owes_unnamed_lines",
     "tests/swarm_ledger/test_gate_front_door.py::test_an_empty_front_door_leaves_unnamed_lines_unowned",
     "tests/swarm_ledger/test_gate_front_door.py::test_each_gate_reads_the_seat_once_for_all_pending_lines",
-    "tests/swarm_ledger/test_gate_front_door.py::test_the_next_gate_sees_a_new_holder_without_a_cached_owner"
+    "tests/swarm_ledger/test_gate_front_door.py::test_the_next_gate_sees_a_new_holder_without_a_cached_owner",
+    "tests/swarm_ledger/test_gate_front_door.py::test_the_registered_fresh_check_proves_seat_ownership",
+    "tests/swarm_ledger/test_gate_front_door.py::test_the_fresh_check_rejects_a_wrong_or_empty_seat_reader"
   ]
 }
