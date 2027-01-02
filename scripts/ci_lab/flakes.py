@@ -120,7 +120,11 @@ def _head_snapshot(
         at = datetime.fromisoformat(run["completed_at"]).timestamp()
         if now_s - WINDOW_HOURS * HOUR_S < at <= now_s:
             output = cast(dict[str, Any], run.get("output") or {})
-            rows = _check_rows(str(output.get("text") or ""), now_s)
+            rows = (
+                []
+                if "Lab flake snapshot: empty (lab-flakes-v1)" in str(output.get("summary") or "")
+                else _check_rows(str(output.get("text") or ""), now_s)
+            )
             if rows is not None:
                 return at, int(run["id"]), rows
     return None

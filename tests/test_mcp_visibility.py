@@ -225,7 +225,7 @@ async def test_every_component_carries_the_tags_of_its_category() -> None:
     operator = {name for name in found if name.startswith(("enforcement_", "condition_"))}
     old = {"brain_refresh", "brain_status"}
     documents = {"doctrine_index", "doctrine_lookup", "doctrine_read", "doctrine_reload"}
-    assert len(operator) == 7 and {"channel_publish", "timer_add", "cron_add", "stopwatch_start"} <= set(found)
+    assert len(operator) == 8 and {"channel_publish", "timer_add", "cron_add", "stopwatch_start"} <= set(found)
     assert {name: tags for name, tags in found.items() if tags} == {
         **dict.fromkeys(operator, {"operator"}),
         **dict.fromkeys(old, {"deprecated"}),

@@ -1,0 +1,32 @@
+{
+  "id": "conditions-never-end",
+  "origin": "operator",
+  "operator_words": "Conditions are guardrails and they never expire",
+  "ordered_at": "2027-01-02",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine",
+  "behaviour": "Conditions are guardrails and never expire. No condition of any layer, package, bundle, profile, runtime or directory, ends, is skipped or is deleted because time has passed, on Claude, Codex and Copilot: the scan takes every file whatever its age, an old table of ends, an old row and an old record of ends in the runtime store end nothing, a created runtime condition records no end, the cached index holds no end and never lapses by time, an index cached under the old rule is built again, and the host job of the instruction expiry step deletes no condition file. The package ships no table of ends. Every condition the package ships runs with the clock years ahead, the five that agents had left to end included. A condition goes only by a commit that removes it or by the clear command. The fresh session check guards-fire-whatever-the-date sets its clock to 1 January 2032 and fails once a loaded condition leaves the scan, the package's guard on a planner's code edits lets an edit through or is gone, or a loaded bundle's guard on GitHub rules lets the deletion of a repository through.",
+  "seam": "hooks.context.conditions scan_layers, load_index, matching and create_condition, scripts.ttl expire_local, and scripts.feature_checks.guards_whatever_the_date fires, registered as guards-fire-whatever-the-date",
+  "semgrep_rule": "feature-conditions-never-end",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.guards_whatever_the_date"
+  ],
+  "tests": [
+    "tests/hooks/test_conditions_never_end.py::test_a_condition_of_every_layer_still_runs_years_later",
+    "tests/hooks/test_conditions_never_end.py::test_the_expiry_job_deletes_no_runtime_condition",
+    "tests/hooks/test_conditions_never_end.py::test_a_created_runtime_condition_records_no_end",
+    "tests/hooks/test_conditions_never_end.py::test_the_cached_index_holds_no_end_and_never_lapses",
+    "tests/hooks/test_conditions_never_end.py::test_an_index_cached_under_the_old_rule_is_built_again",
+    "tests/hooks/test_conditions_never_end.py::test_every_condition_the_package_ships_still_runs_years_later",
+    "tests/hooks/test_conditions_never_end.py::test_the_five_conditions_that_were_left_to_end_run_again",
+    "tests/hooks/test_conditions_never_end.py::test_the_conditions_module_keeps_no_path_that_ends_one",
+    "tests/hooks/test_conditions_never_end.py::test_the_package_ships_no_table_of_ends_and_no_check_of_renewals",
+    "tests/feature_checks/test_guards_whatever_the_date.py::test_the_check_is_registered_and_passes_with_the_clock_years_ahead",
+    "tests/feature_checks/test_guards_whatever_the_date.py::test_the_check_fails_once_a_date_takes_a_condition_out_of_the_scan",
+    "tests/feature_checks/test_guards_whatever_the_date.py::test_the_check_fails_once_the_package_guard_lets_the_edit_through",
+    "tests/feature_checks/test_guards_whatever_the_date.py::test_the_check_fails_once_the_package_guard_is_gone",
+    "tests/feature_checks/test_guards_whatever_the_date.py::test_a_loaded_bundle_guard_must_refuse_and_no_loaded_bundle_asks_nothing",
+    "tests/feature_checks/test_guards_whatever_the_date.py::test_the_report_names_the_machine_the_minute_and_the_clock_of_the_check"
+  ]
+}

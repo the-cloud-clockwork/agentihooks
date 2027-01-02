@@ -71,7 +71,7 @@ def _write_text(path: Path, record: dict[str, Any]) -> None:
 
 
 def record_ends(directory, cache, records):
-    # ok: feature-conditions-target-dir
+    # ruleid: feature-conditions-target-dir
     _write_json(directory / TTL_FILE, records)
     # ok: feature-conditions-target-dir
     _write_json(cache, records)

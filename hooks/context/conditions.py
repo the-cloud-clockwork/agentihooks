@@ -100,12 +100,8 @@ def runtime_dir() -> Path:
     return AGENTIHOOKS_HOME / "conditions"
 
 
-ENDS_FILE = "condition-ends.json"
-PACKAGE_ENDS_FILE = profile_chain.BUILT_IN_PROFILES / "package" / ENDS_FILE
-
-
 def short_name(filename: str) -> str:
-    """A condition's name after its tools, with its extension: the package table's row key for *filename*."""
+    """A condition's name after its tools, with its extension."""
     meta = parse_filename(filename)
     return meta["name"] + meta["ext"]
 

@@ -268,23 +268,45 @@ def _mask_digests(text: str, digests: Sequence[str]) -> str:
     return text
 
 
-def _duplicates(doctrine: Doctrine, compiled: Compiled) -> Iterator[Finding]:
+def _kernel_sources(doctrine: Doctrine, floors: Mapping[str, str]) -> dict[str, str]:
+    entries = {index.canonical(key): section for key, section in _entries(doctrine).items()}
+    kernel = {index.canonical(key): entry for key, entry in doctrine.kernel.items()}
+    sources: dict[str, str] = {}
+    for key, text in floors.items():
+        name = index.canonical(key)
+        entry, section = kernel[name], entries.get(name)
+        if section is None or entry.path is None or entry.text:
+            continue
+        if section.path is not None and section.path.resolve() != entry.path.resolve():
+            continue
+        if section.heading and section.heading != entry.heading:
+            continue
+        sources[name] = _plain(text)
+    return sources
+
+
+def _short_source_copies(key: str, source: str, compiled: Compiled) -> Iterator[Finding]:
+    if len(source) >= RUN:
+        return
+    for name, text in compiled.outputs.items():
+        if name != "kernel" and source in _plain(text):
+            yield Finding("duplicate", key, f"the {name} output also loads the whole kernel source {key}")
+
+
+def _duplicates(doctrine: Doctrine, compiled: Compiled, floors: Mapping[str, str]) -> Iterator[Finding]:
     digests = sorted(
         filter(None, (_plain(section.digest) for section in _entries(doctrine).values())), key=len, reverse=True
     )
     outputs = {name: _mask_digests(_plain(text), digests) for name, text in compiled.outputs.items()}
     indexed = _duplicate_index(outputs)
-    sources = {
-        index.canonical(entry.id): _plain(slicer.kernel_text(entry))
-        for entry in doctrine.kernel.values()
-        if entry.path is not None and not entry.text
-    }
+    sources = _kernel_sources(doctrine, floors)
     kernel = _plain(compiled.outputs.get("kernel", ""))
     for key, request in compiled.requests.items():
         compared, locations = outputs, indexed
         text = _plain(request)
         source = sources.get(index.canonical(key), "")
         if source and source in text:
+            yield from _short_source_copies(key, source, compiled)
             if kernel.count(source) != 1:
                 yield Finding("duplicate", key, f"the kernel must hold {key} unchanged exactly once")
             else:
@@ -356,8 +378,14 @@ def _citations(layers: Sequence[Layer], held: Catalogue) -> Iterator[Finding]:
                 yield Finding("citation", f"{layer.name}/CLAUDE.md", f"the profile {layer.name} {fault}")
 
 
+def _kernel_texts(doctrine: Doctrine) -> tuple[dict[str, str], list[Finding]]:
+    texts, findings = _floors(doctrine)
+    invalid = {finding.where for finding in findings}
+    keys = [key for key in doctrine.kernel if key not in invalid]
+    return dict(zip(keys, texts, strict=True)), findings
+
+
 def _floors(doctrine: Doctrine) -> tuple[list[str], list[Finding]]:
-    """The text of each kernel entry, and the entries whose file no longer holds it."""
     texts: list[str] = []
     findings: list[Finding] = []
     for key, entry in doctrine.kernel.items():
@@ -392,8 +420,8 @@ def check(doctrine: Doctrine, layers: Sequence[Layer], compiled: Compiled | None
     held = catalogue(layers)
     sources, findings = _headings(doctrine, held)
     held = replace(held, sources=sources)
-    floors, faults = _floors(doctrine)
-    built = _compile(doctrine, held, floors) if compiled is None else compiled
+    floors, faults = _kernel_texts(doctrine)
+    built = _compile(doctrine, held, list(floors.values())) if compiled is None else compiled
     front = _front(doctrine, layers)
     return [
         *findings,
@@ -402,7 +430,7 @@ def check(doctrine: Doctrine, layers: Sequence[Layer], compiled: Compiled | None
         *_triggers(doctrine, held),
         *_enforcements(doctrine, layers, held),
         *_budgets(doctrine, built, front, held),
-        *_duplicates(doctrine, built),
+        *_duplicates(doctrine, built, floors),
         *_front_door(front, held, built),
         *_templates(doctrine),
         *_citations(layers, held),

@@ -10,7 +10,8 @@
       "tests": [
         "tests/doctrine/test_compile.py::test_nearer_mapping_restores_its_environment_without_changing_inheritance",
         "tests/doctrine/test_gate.py::test_kernel_source_is_retained_without_a_false_duplicate",
-        "tests/doctrine/test_gate.py::test_whole_kernel_sources_do_not_hide_changed_or_additional_copies"
+        "tests/doctrine/test_gate.py::test_whole_kernel_sources_do_not_hide_changed_or_additional_copies",
+        "tests/doctrine/test_gate.py::test_short_whole_kernel_floors_still_refuse_an_additional_loaded_copy"
       ]
     },
     {
@@ -8548,6 +8549,7 @@
         "tests/ci_lab/test_flake_checks.py::test_snapshot_read_failure_does_not_expose_provider_text",
         "tests/ci_lab/test_flake_checks.py::test_scheduler_attaches_snapshot_only_to_completed_required_output",
         "tests/ci_lab/test_flake_checks.py::test_check_and_store_transport_count_one_run_and_do_not_renew_its_time",
+        "tests/test_ci_execution_authority.py::test_lab_check_app_token_scope_is_read_only_and_confined_to_the_trusted_budget",
         "tests/test_flake_budget.py::test_the_job_reads_lab_checks_with_its_own_token_after_the_unchanged_store_export"
       ]
     },
@@ -19735,6 +19737,16 @@
       "id": "broadcast-record-forgets-ended-sub-agent",
       "reason": "The record of what broadcast text a sub agent was told is gone with the delivery of that text; broadcast-delivery-file-keeps-session-registry holds that a stopped sub agent closes its own record.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-emit-by-inbox"
+    },
+    {
+      "id": "instruction-ttl-conditions",
+      "reason": "Conditions are guardrails and never expire, ordered on 2 January 2027; no condition records or reaches an end, and conditions-never-end holds that no layer's condition ends, is skipped or is deleted by time.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine"
+    },
+    {
+      "id": "shipped-guards-judged",
+      "reason": "The package's table of ends is gone with the order of 2 January 2027 that conditions never expire, so no guard is judged or renewed by a date; conditions-never-end holds that the guards fire whatever the date.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine"
     }
   ]
 }

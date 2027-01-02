@@ -76,7 +76,7 @@ def _cache_file() -> Path:
     return cache
 
 
-@pytest.mark.feature("instruction-ttl-conditions")
+@pytest.mark.feature("conditions-never-end")
 @pytest.mark.parametrize("row", [True, False], ids=["old row", "no row"])
 @pytest.mark.parametrize("source", LAYERS)
 def test_a_condition_of_every_layer_still_runs_years_later(
@@ -92,7 +92,7 @@ def test_a_condition_of_every_layer_still_runs_years_later(
     assert guard.is_file()
 
 
-@pytest.mark.feature("instruction-ttl-conditions")
+@pytest.mark.feature("conditions-never-end")
 def test_the_expiry_job_deletes_no_runtime_condition() -> None:
     directory = conditions.runtime_dir()
     directory.mkdir(parents=True, exist_ok=True)
@@ -104,7 +104,7 @@ def test_the_expiry_job_deletes_no_runtime_condition() -> None:
     assert guard.is_file()
 
 
-@pytest.mark.feature("instruction-ttl-conditions")
+@pytest.mark.feature("conditions-never-end")
 def test_a_created_runtime_condition_records_no_end(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(conditions, "hive_configured", lambda: False)
     made = conditions.create_condition(step="pre", matcher="Bash", name="probe", script="exit 0")
@@ -115,7 +115,7 @@ def test_a_created_runtime_condition_records_no_end(monkeypatch: pytest.MonkeyPa
     assert [entry["file"] for entry in entries] == [made["file"]]
 
 
-@pytest.mark.feature("instruction-ttl-conditions")
+@pytest.mark.feature("conditions-never-end")
 @pytest.mark.parametrize("target", TARGETS)
 def test_the_cached_index_holds_no_end_and_never_lapses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
@@ -134,7 +134,7 @@ def test_the_cached_index_holds_no_end_and_never_lapses(
     assert len(scanned) == 1
 
 
-@pytest.mark.feature("instruction-ttl-conditions")
+@pytest.mark.feature("conditions-never-end")
 def test_an_index_cached_under_the_old_rule_is_built_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     guard = _guard(tmp_path)
     scanned = _cached(monkeypatch, guard)
@@ -146,7 +146,7 @@ def test_an_index_cached_under_the_old_rule_is_built_again(tmp_path: Path, monke
     assert len(scanned) == 2
 
 
-@pytest.mark.feature("instruction-ttl-conditions")
+@pytest.mark.feature("conditions-never-end")
 def test_every_condition_the_package_ships_still_runs_years_later(monkeypatch: pytest.MonkeyPatch) -> None:
     _years_ahead(monkeypatch)
     folders = _package_folders()
@@ -160,7 +160,7 @@ def test_every_condition_the_package_ships_still_runs_years_later(monkeypatch: p
         assert invalid == [], folder
 
 
-@pytest.mark.feature("instruction-ttl-conditions")
+@pytest.mark.feature("conditions-never-end")
 def test_the_five_conditions_that_were_left_to_end_run_again() -> None:
     running = {
         conditions.short_name(entry["file"])
@@ -170,9 +170,19 @@ def test_the_five_conditions_that_were_left_to_end_run_again() -> None:
     assert sorted(set(LEFT_TO_END) - running) == []
 
 
-@pytest.mark.feature("instruction-ttl-conditions")
+@pytest.mark.feature("conditions-never-end")
 def test_the_conditions_module_keeps_no_path_that_ends_one() -> None:
     assert [name for name in GONE if hasattr(conditions, name)] == []
+
+
+@pytest.mark.feature("conditions-never-end")
+def test_the_package_ships_no_table_of_ends_and_no_check_of_renewals() -> None:
+    from scripts.swarm import fresh_proof
+
+    assert sorted(path.name for path in PACKAGE.rglob(OLD_TABLE)) == []
+    assert [name for name in ("ENDS_FILE", "PACKAGE_ENDS_FILE") if hasattr(conditions, name)] == []
+    assert "shipped-guards-renewed" not in fresh_proof.CHECKS
+    assert "guards-fire-whatever-the-date" in fresh_proof.CHECKS
 
 
 @pytest.mark.feature("quiet-gate-knows-steady-work")
