@@ -239,9 +239,9 @@ def test_a_shallow_skipper_chain_scans_each_function_a_bounded_number_of_times(
     calls: list[int] = []
     disables = locked_tests._disables
 
-    def counted(nodes: list[ast.AST], skippers: set[str]) -> bool:
+    def counted(mentions: set[str], skippers: set[str]) -> bool:
         calls.append(1)
-        return disables(nodes, skippers)
+        return disables(mentions, skippers)
 
     monkeypatch.setattr(locked_tests, "_disables", counted)
     chain = (
