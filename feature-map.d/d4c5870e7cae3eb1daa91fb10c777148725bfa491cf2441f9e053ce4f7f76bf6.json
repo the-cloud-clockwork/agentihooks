@@ -1,0 +1,18 @@
+{
+  "id": "close-counts-fixture-loaders",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-close-counts-tests-that-load-fixture",
+  "behaviour": "A landing that changed a conftest.py closes on a green development run in which a test that loads it passed, by pytest's own lookup or by import as the record of a full round lists it, when the run selected none of the tests that read the file as text. One that no passed test loads, one the record does not know, a selected reader that did not pass and any other file are refused as before. A close that passes on a reader reads nothing more.",
+  "seam": "scripts.swarm.tests_only_proof.require and the fresh session check fixture-closes-on-loading-tests",
+  "tests": [
+    "tests/swarm/test_fixture_loaders_proof.py::test_the_recorded_landing_closes_on_the_run_of_its_folder",
+    "tests/swarm/test_fixture_loaders_proof.py::test_a_fixture_alone_closes_on_a_passed_test_that_loads_it",
+    "tests/swarm/test_fixture_loaders_proof.py::test_a_fixture_no_passed_test_loads_stays_refused",
+    "tests/swarm/test_fixture_loaders_proof.py::test_a_record_that_lists_no_loaded_files_proves_no_loader",
+    "tests/swarm/test_fixture_loaders_proof.py::test_another_file_still_needs_its_recorded_reader",
+    "tests/swarm/test_fixture_loaders_proof.py::test_a_selected_scanner_that_did_not_pass_still_holds_the_close",
+    "tests/swarm/test_fixture_loaders_proof.py::test_a_close_that_passes_on_its_scanner_reads_no_other_log_and_no_archive",
+    "tests/swarm/test_fixture_loaders_proof.py::test_a_loader_is_looked_for_only_in_the_legs_that_selected_one_and_never_in_the_archive",
+    "tests/feature_checks/test_fixture_loaders_count.py::test_the_check_fails_once_a_loader_does_not_count_or_needs_no_passed_test"
+  ]
+}
