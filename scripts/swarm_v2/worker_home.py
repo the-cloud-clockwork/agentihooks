@@ -333,13 +333,19 @@ def _unheaded(servers: object) -> object:
 
 
 def _wrapper(text: str) -> tuple[list[str], list[str]]:
+    controls = {
+        'if [[ "${1:-}" == PreToolUse ]]; then',
+        "if [[ $attempt != 3 ]]; then sleep 1; fi",
+        "if [[ $ready != true ]]; then",
+        "exit $?",
+    }
     exports, commands = [], []
     for line in text.splitlines()[1:]:
         name, _, value = line.removeprefix("export ").partition("=")
         prefix = f'"${{{name}:='
         if line.startswith("export ") and value.startswith(prefix) and value.endswith('}"'):
             exports += shlex.split(value[len(prefix) : -2])
-        else:
+        elif line.strip() not in controls:
             commands.append(line)
     return exports, commands
 

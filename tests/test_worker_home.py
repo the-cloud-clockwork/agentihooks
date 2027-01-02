@@ -497,6 +497,25 @@ def test_codex_exports_are_read_as_values_and_other_lines_as_commands():
     assert worker_home._strings({"a": ["x", {"b": "y"}, 3, None], "c": "z"}) == ["x", "y", "z"]
 
 
+@pytest.mark.parametrize(
+    "control",
+    [
+        'if [[ "${1:-}" == PreToolUse ]]; then',
+        "if [[ $attempt != 3 ]]; then sleep 1; fi",
+        "if [[ $ready != true ]]; then",
+        "exit $?",
+    ],
+)
+def test_codex_startup_controls_admit_only_the_exact_pathless_statements(tmp_path: Path, control: str) -> None:
+    codex_home(tmp_path, wrapper=f"  {control}\n")
+    check(tmp_path, "codex")
+    script = tmp_path / "homes/codex/.codex/agentihooks-hook.sh"
+    for unsafe in (f"{control} /home/operator/hook", f"{control}; exec $OUTSIDE"):
+        script.write_text(f"#!/usr/bin/env bash\n{unsafe}\n")
+        with pytest.raises(worker_home.BootstrapError, match="leaves the execution root"):
+            check(tmp_path, "codex")
+
+
 def test_a_home_file_owned_by_another_user_is_refused(tmp_path, monkeypatch):
     claude_home(tmp_path, {})
     real = Path.lstat
