@@ -1,5 +1,5 @@
 ---
-description: How an agent uses the agentihooks server, four FastMCP components, strict and mandatory
+description: How an agent uses the agentihooks server; for what a gate or control means, use `read-docs`
 ---
 
 # FastMCP — Four Components, One Way (HARD RULE)
