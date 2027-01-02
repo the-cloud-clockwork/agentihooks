@@ -2,22 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 from scripts.profiles import doctrine, skills_cache
 
 START_LIMIT = 32_768
 
 
-def compiled_home(home: Path, settings: Mapping[str, Any], skills: Path) -> list[tuple[bool, str]]:
+def compiled_home(home: Path, limit: object, skills: Path) -> list[tuple[bool, str]]:
     """The checks of a compiled home, none for an inline one: that keeps its raised limit."""
     if not (home / doctrine.DIR).is_dir():
         return []
     start = home / "AGENTS.md"
     size = start.stat().st_size if start.is_file() else 0
-    limit = settings.get("project_doc_max_bytes")
     links = [path for path in skills.iterdir() if path.is_symlink()] if skills.is_dir() else []
     faulty = sorted({path.name for path in (*links, *skills_cache.verify(skills))})
     recorded = sum(path.parent == skills for path in skills_cache.rows())

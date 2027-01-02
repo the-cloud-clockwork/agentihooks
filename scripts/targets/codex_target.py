@@ -1162,7 +1162,7 @@ class CodexAdapter:
         skills = codex_skills_home()
         n_skills = len(list(skills.iterdir())) if skills.is_dir() else 0
         checks.append((n_skills > 0, f"{n_skills} skill(s) in {skills}"))
-        checks.extend(compiled_home(home, settings, skills))
+        checks.extend(compiled_home(home, settings.get(_LIMIT), skills))
 
         failed = 0
         for ok, msg in checks:
