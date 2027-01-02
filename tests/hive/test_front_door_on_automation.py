@@ -146,6 +146,12 @@ class Replay:
             self.live.add(successor.name)
         return said
 
+    def clear_lost(self) -> list[str]:
+        """The tick step that drops the agents of a hive that stopped reporting."""
+        from scripts.swarm import tick
+
+        return tick._reap(self.slug, self.store, _ledger(), self.runtime, {}, self.now)
+
     def successor(self) -> AgentRecord | None:
         agents = self.store.agents(self.slug)
         return next((agent for agent in agents if agent.lane == MASTER and agent.name != self.front.name), None)
@@ -218,6 +224,8 @@ def test_every_duty_of_the_front_door_passes_to_a_master_started_on_the_automati
     successor = replay.successor()
     assert successor is not None, said
     assert (successor.seat, successor.hive, successor.route_kind) == (FRONT, "automation", "master-login")
+    cleared = replay.clear_lost()
+    assert cleared == [f"retired {replay.slave.name}: its hive stopped reporting"]
     after = replay.carriers()
     print(json.dumps({"after": after}, indent=1))
     old, beside, new = replay.front.name, replay.slave.name, successor.name

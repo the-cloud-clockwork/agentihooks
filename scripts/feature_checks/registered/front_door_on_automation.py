@@ -36,7 +36,7 @@ def _starts(lane: str, seat: str, hive: str = HIVE, **changes: Any) -> bool:
         return not launcher.reserve_room(request, selected)
 
 
-def check() -> bool:
+def _check() -> bool:
     front = f"master@{SLUG}"
     others = (("eng", ""), ("expert", ""), ("slave", f"slave@{SLUG}"), ("master", f"master-2@{SLUG}"), ("master", ""))
     return (
@@ -46,6 +46,9 @@ def check() -> bool:
         and not _starts("master", front, available_mb=100)
         and not _starts("master", front, load5=400.0)
     )
+
+
+check = _check
 
 
 if __name__ == "__main__":
