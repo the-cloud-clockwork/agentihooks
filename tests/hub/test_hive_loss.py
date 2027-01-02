@@ -1,5 +1,7 @@
 import json
+from collections.abc import Iterator
 from dataclasses import asdict, replace
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -16,7 +18,8 @@ def reading():
 
 
 @pytest.fixture
-def rig():
+def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
+    """One hub over the memory bus on a clock the test sets, asking its empty queues without waiting for mail."""
     from scripts.events import memory
     from scripts.events.config import BusConfig, QueuePolicy
     from scripts.events.envelope import Envelope
@@ -100,6 +103,7 @@ def rig():
     life = lifecycle.Lifecycle(bus, store, ledger, release=lambda *args: returned.append(args))
     loss = hive_loss.HiveLoss(bus, clock, store)
     hub = runner.HubRunner(bus, registry.Registry([loss.reactor(), life.reactor()]), "hub", clock)
+    monkeypatch.setattr(hub, "run_once", partial(hub.run_once, timeout_ms=0))
     first = spoke("hive-a", "agent-a", "execution-a", 7)
     offer(0)
     yield SimpleNamespace(
