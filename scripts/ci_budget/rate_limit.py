@@ -36,16 +36,16 @@ def _run(args: list[str], timeout: float, text: bool, *, observe: bool = False) 
         from scripts.ci_record_download import Transfer
 
         transfer = Transfer()
-        return github_reads.rest(
-            caller,
-            ["api", *args],
-            transfer.run,
-            on_admitted=transfer.admitted,
-            capture_output=True,
-            check=True,
-            timeout=timeout,
-            text=text,
-        )
+        with github_reads.observing_admission(transfer.admitted):
+            return github_reads.rest(
+                caller,
+                ["api", *args],
+                transfer.run,
+                capture_output=True,
+                check=True,
+                timeout=timeout,
+                text=text,
+            )
     return github_reads.rest(
         caller, ["api", *args], subprocess.run, capture_output=True, check=True, timeout=timeout, text=text
     )
