@@ -330,15 +330,14 @@ def test_the_main_section_of_every_prompt_holds_text_of_its_own_in_the_package()
     from scripts.mcp_serving.content import COMPOSITIONS
 
     manifestos = Path(__file__).resolve().parents[1] / "profiles" / "package" / "manifestos"
-    for composition in COMPOSITIONS:
-        name, _, section = composition.main.partition("#")
-        if not section:
-            continue
+    sections = [composition.main.partition("#") for composition in COMPOSITIONS if "#" in composition.main]
+    assert sections
+    for name, _, section in sections:
         lines = (manifestos / f"{name}.md").read_text().splitlines()
         heading = re.compile(rf"#+ {re.escape(section)}[. ]")
         start = next(row for row, line in enumerate(lines) if heading.match(line))
         own = takewhile(lambda line: not line.startswith("#"), lines[start + 1 :])
-        assert any(line.strip() for line in own), composition.main
+        assert any(line.strip() for line in own), f"{name}#{section}"
 
 
 @pytest.mark.feature("mcp-disclosure-prompts")
