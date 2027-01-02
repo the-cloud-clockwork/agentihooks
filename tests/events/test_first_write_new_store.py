@@ -117,79 +117,124 @@ def test_a_new_store_takes_its_first_write_though_the_connected_server_hears_lat
 
 
 @pytest.mark.timeout(240)
-@pytest.mark.parametrize("moved", [False, True])
-def test_probe_leaderless(tmp_path: Path, moved: bool) -> None:
+@pytest.mark.parametrize("held", ["none", "leader", "meta"])
+def test_probe_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: str) -> None:
+    import re
+    import socket
+
     from scripts.events.lab_names import LAB_DURABLES, LAB_STREAM
 
-    ends: list[str] = []
-    with nats_server.cluster(tmp_path / "cluster", 3) as servers:
-        with _opened_bus(servers[0], replicas=3):
+    names: dict[int, bytes] = {}
+    link: list[tuple[bytes, bytes]] = []
+    fired: list[str] = []
+
+    def carried(source: socket.socket, sink: socket.socket, late: str) -> None:
+        try:
+            while part := source.recv(1 << 16):
+                if id(source) not in names and (found := re.search(rb'"server_name":"([^"]+)"', part)):
+                    names[id(source)] = found[1]
+                if b"RS+ " in part and (names.get(id(source)), names.get(id(sink))) in link:
+                    fired.append(" ".join(one.decode()[:46] for one in re.findall(rb"RS\+ [^\r]+", part)[:3]))
+                    time.sleep(2.5)
+                sink.sendall(part)
+        except OSError:
             pass
-        for turn in range(12):
-            with _opened_bus(servers[turn % 3], replicas=3) as bus:
-                config = nats._consumer_config(*LAB_DURABLES[0], bus._config.queue)
-                subject = f"$JS.API.CONSUMER.LEADER.STEPDOWN.{LAB_STREAM}.{LAB_DURABLES[0][0]}"
-                if moved:
-                    bus._loop.run(bus._nc.request(subject, b"", timeout=5))
-                began = time.monotonic()
-                try:
-                    bus._loop.run(bus._js.add_consumer(LAB_STREAM, config=config, timeout=3))
-                    ends.append(f"ok {time.monotonic() - began:.2f}")
-                except Exception as error:
-                    began = time.monotonic()
-                    try:
-                        bus._loop.run(bus._js.add_consumer(LAB_STREAM, config=config, timeout=3))
-                        ends.append(f"{type(error).__name__}, asked again ok {time.monotonic() - began:.2f}")
-                    except Exception as again:
-                        ends.append(f"{type(error).__name__}, asked again {type(again).__name__}")
-    raise AssertionError(f"PROBE leaderless moved={moved} {ends}")
+
+    monkeypatch.setattr(nats_server, "_carried", carried)
+    ends: list[str] = []
+    stop = time.monotonic() + 50
+    turn = 0
+    while time.monotonic() < stop:
+        turn += 1
+        link.clear()
+        fired.clear()
+        root = tmp_path / f"c{turn}"
+        with nats_server.cluster(root, 3, late="unused") as servers:
+            with _opened_bus(servers[0], replicas=3) as bus:
+                time.sleep(0.5)
+                infos = bus._loop.run(bus._js.consumers_info(LAB_STREAM))
+                leads = {info.name: info.cluster.leader for info in infos}
+            logs = [(root / f"server-{index}.log").read_text() for index in range(3)]
+            meta = next(f"replicas-{i}" for i, log in enumerate(logs) if "Self is new JetStream cluster meta" in log)
+            other = next((leads[name] for name, _ in LAB_DURABLES if leads[name] != meta), None)
+            if other is None:
+                continue
+            here = next(i for i in range(3) if f"replicas-{i}" not in (meta, other))
+            if held != "none":
+                link.append((f"replicas-{here}".encode(), (other if held == "leader" else meta).encode()))
+            began = time.monotonic()
+            try:
+                with _opened_bus(servers[here], replicas=3):
+                    ends.append(f"ok {time.monotonic() - began:.1f} {fired[:2]}")
+            except Exception as error:
+                trace, lines = error.__traceback__, []
+                while trace:
+                    lines.append(f"{trace.tb_frame.f_code.co_name}:{trace.tb_lineno}")
+                    trace = trace.tb_next
+                ends.append(f"{type(error).__name__} {error} at {lines[2:4]} {fired[:3]}")
+    raise AssertionError(f"PROBE link held={held} {ends}")
 
 
 @pytest.mark.timeout(240)
-@pytest.mark.parametrize("part", range(10))
-def test_probe_natural(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, part: int) -> None:
-    import collections
+@pytest.mark.parametrize("dropped", [False, True])
+def test_probe_route(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dropped: bool) -> None:
+    import contextlib
     import re
-    import shutil
-    import subprocess
+    import socket
 
-    popen = subprocess.Popen
-    monkeypatch.setattr(nats_server.subprocess, "Popen", lambda command, **kw: popen([*command, "-D"], **kw))
-    told = re.compile(
-        r"(metadata|consumer) leader|Peer selection|Route connection|router connection|Registering|Duplicate|CI-LAB|Falling|Lost"
-    )
-    stop = time.monotonic() + 60
+    names: dict[int, bytes] = {}
+    system: set[int] = set()
+    pairs: list[tuple[socket.socket, socket.socket]] = []
 
-    def lane(number: int) -> list[str]:
-        ends: list[str] = []
-        turn = 0
-        while time.monotonic() < stop:
-            turn += 1
-            root = tmp_path / f"c{number}-{turn}"
-            step = 0
-            try:
-                with nats_server.cluster(root, 3, late="$KV.") as servers:
-                    for step in range(3):
-                        _written(servers[step], 3, "bucket", f"new{step}")
-                ends.append("ok")
-            except Exception as error:
-                ends.append(f"{type(error).__name__} {error}"[:160])
-                kept = [
-                    f"{line.split(' ', 2)[2][:15]} s{index} {line[36:250]}"
-                    for index in range(3)
-                    for line in (root / f"server-{index}.log").read_text(errors="replace").splitlines()
-                    if told.search(line)
+    def carried(source: socket.socket, sink: socket.socket, late: str) -> None:
+        pairs.append((source, sink))
+        with contextlib.suppress(OSError):
+            while part := source.recv(1 << 16):
+                if id(source) not in names and (found := re.search(rb'"server_name":"([^"]+)"', part)):
+                    names[id(source)] = found[1]
+                if b'"route_account"' in part:
+                    system.update((id(source), id(sink)))
+                sink.sendall(part)
+        for end in (source, sink):
+            with contextlib.suppress(OSError):
+                end.shutdown(socket.SHUT_RDWR)
+
+    monkeypatch.setattr(nats_server, "_carried", carried)
+    ends: list[str] = []
+    stop = time.monotonic() + 45
+    turn = 0
+    while time.monotonic() < stop:
+        turn += 1
+        root = tmp_path / f"c{turn}"
+        with nats_server.cluster(root, 3, late="unused") as servers:
+            logs = [(root / f"server-{index}.log").read_text() for index in range(3)]
+            meta = next(i for i, log in enumerate(logs) if "Self is new JetStream cluster meta" in log)
+            peer = (meta + 1) % 3
+            with _opened_bus(servers[meta], replicas=3) as bus:
+                wanted = {f"replicas-{meta}".encode(), f"replicas-{peer}".encode()}
+                cut = [
+                    pair
+                    for pair in pairs
+                    if {names.get(id(end)) for end in pair} == wanted and not system & {id(end) for end in pair}
                 ]
-                print(f"\n== failed {datetime.now(UTC):%H:%M:%S.%f} step {step} {error}")
-                print("\n".join(sorted(kept)[-200:]))
-            shutil.rmtree(root, ignore_errors=True)
-        return ends
-
-    lanes = 1 + part % 2 * 3
-    with ThreadPoolExecutor(lanes) as pool:
-        counts = collections.Counter(end for ends in pool.map(lane, range(lanes)) for end in ends)
-    print(f"\nPROBE natural lanes={lanes} {dict(counts)}")
-    assert set(counts) == {"ok"}, f"PROBE natural lanes={lanes} {dict(counts)}"
+                if dropped:
+                    for end in {end for pair in cut for end in pair}:
+                        with contextlib.suppress(OSError):
+                            end.shutdown(socket.SHUT_RDWR)
+                began = time.monotonic()
+                bad: list[str] = []
+                good = 0
+                while time.monotonic() < began + 12:
+                    name = f"S{good + len(bad)}"
+                    config = StreamConfig(name=name, subjects=[name.lower()])
+                    try:
+                        bus._loop.run(bus._js.add_stream(config, num_replicas=3))
+                        good += 1
+                    except Exception as error:
+                        bad.append(f"{time.monotonic() - began:.2f} {error}")
+                    time.sleep(0.1)
+                ends.append(f"cut {len(cut)} good {good} bad {len(bad)} {bad[:1]} {bad[-1:]}")
+    raise AssertionError(f"PROBE route dropped={dropped} {ends}")
 
 
 @pytest.mark.timeout(180)
