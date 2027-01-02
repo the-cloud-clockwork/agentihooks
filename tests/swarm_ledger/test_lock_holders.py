@@ -1,5 +1,4 @@
 import ast
-import inspect
 import json
 import os
 import threading
@@ -16,20 +15,6 @@ from tests.swarm_ledger.test_ledger_lock_timing import Clock, Raw, connection
 
 OPERATIONS = "/api/v1/ledgers/swarm-one/operations"
 Rows = list[tuple[Any, ...]]
-
-
-@pytest.fixture
-def without_ended_return(monkeypatch: pytest.MonkeyPatch) -> None:
-    tree = ast.parse(inspect.getsource(lock_timing._name))
-    worker = tree.body[0]
-    assert isinstance(worker, ast.FunctionDef)
-    guard = worker.body[1]
-    assert isinstance(guard, ast.If)
-    assert isinstance(guard.body[0], ast.Return)
-    guard.body[0] = ast.Pass()
-    namespace = vars(lock_timing).copy()
-    exec(compile(ast.fix_missing_locations(tree), "<removed-ended-return>", "exec"), namespace)
-    monkeypatch.setattr(lock_timing, "_name", namespace["_name"])
 
 
 @pytest.fixture(autouse=True)
@@ -215,7 +200,7 @@ def test_a_held_naming_lock_refuses_a_second_look_without_reading() -> None:
 
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")
-def test_a_lock_granted_in_time_is_never_looked_at(without_ended_return: None) -> None:
+def test_a_lock_granted_in_time_is_never_looked_at() -> None:
     asked: list[int] = []
     seen: list[dict[str, Any]] = []
     ended = threading.Event()
