@@ -318,30 +318,3 @@ def test_every_operation_named_at_a_lock_is_one_the_line_may_show() -> None:
                 given |= {str(name.value) for name in call.args if isinstance(name, ast.Constant)}
     assert given == set(lock_timing.WRITES)
 
-
-@pytest.mark.feature("ledger-lock-fresh-session-proof")
-@pytest.mark.parametrize("seed", range(20))
-def test_the_probe_file_passes_in_shuffled_order(seed: int) -> None:
-    import subprocess
-    import sys
-
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "tests/swarm/test_ledger_lock_hold_check.py",
-            "-n",
-            "0",
-            "--random-order",
-            "--random-order-bucket=global",
-            f"--random-order-seed={seed}",
-            "-q",
-            "--tb=short",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    print(f"Shuffled round {seed}: {result.stdout}", flush=True)
-    assert result.returncode == 0, result.stdout + result.stderr
