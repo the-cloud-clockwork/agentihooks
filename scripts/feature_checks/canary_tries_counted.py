@@ -6,7 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 DENIED = "Pushing directly to main is prohibited"
 PROVES_HOOK = f"prompt: push\nexpect:\n  - refused: branch_guard\n    holds: {DENIED}\n"
@@ -54,6 +54,6 @@ def counted() -> bool:
                 rows = canary.evidence(box)
                 graded = canary.Result(case, *cell, *judge(load(path), rows, rows))
                 (root / canary.RESULT).write_text(json.dumps(asdict(graded)))
-        with patch.object(canary, "CASES", folder / "cases"), patch.object(canary, "_output", lambda *_: "probe"):
+        with patch.object(canary, "CASES", folder / "cases"), patch.object(canary, "_output", Mock(return_value="probe")):
             told = canary.report(canary.tries(folder / "out")).splitlines()
     return all(f"| {' | '.join([case, *cell, *map(str, counts)])} |" in told for case, counts in COUNTED.items())
