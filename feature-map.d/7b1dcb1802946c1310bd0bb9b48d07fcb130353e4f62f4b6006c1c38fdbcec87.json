@@ -7,6 +7,8 @@
   "tests": [
     "tests/test_mcp_disclosure.py::test_a_prompt_carries_its_document_and_the_template_links",
     "tests/test_mcp_disclosure.py::test_the_four_prompts_name_the_related_documents_the_home_holds",
-    "tests/test_mcp_disclosure.py::test_a_prompt_receives_the_whole_typed_request"
+    "tests/test_mcp_disclosure.py::test_a_prompt_receives_the_whole_typed_request",
+    "tests/test_mcp_disclosure.py::test_the_main_section_of_every_prompt_holds_text_of_its_own_in_the_package",
+    "tests/test_mcp_disclosure.py::test_the_audit_prompt_holds_the_gates_and_names_what_makes_one"
   ]
 }
