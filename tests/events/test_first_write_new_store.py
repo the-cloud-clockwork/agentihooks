@@ -16,11 +16,12 @@ from unittest.mock import AsyncMock
 import pytest
 from nats.errors import TimeoutError as NoAnswer
 from nats.js import JetStreamContext
-from nats.js.api import StreamConfig
+from nats.js.api import ConsumerConfig, StreamConfig
 from nats.js.errors import APIError, NoStreamResponseError, NotFoundError
 
 from scripts.events import envelope, nats, nats_replicas
 from scripts.events.config import BusConfig, QueuePolicy
+from scripts.events.lab_names import LAB_DURABLES
 from scripts.events.nats_state import ScopedStateStore
 from scripts.events.subjects import stream_name
 from scripts.inbox.records import Records
@@ -114,127 +115,6 @@ def test_a_new_store_takes_its_first_write_though_the_connected_server_hears_lat
             led_by_another += leader != f"{nats_server.CLUSTER}-{here}"
             assert stored == 1
     assert led_by_another
-
-
-@pytest.mark.timeout(240)
-@pytest.mark.parametrize("held", ["none", "leader", "meta"])
-def test_probe_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: str) -> None:
-    import re
-    import socket
-
-    from scripts.events.lab_names import LAB_DURABLES, LAB_STREAM
-
-    names: dict[int, bytes] = {}
-    link: list[tuple[bytes, bytes]] = []
-    fired: list[str] = []
-
-    def carried(source: socket.socket, sink: socket.socket, late: str) -> None:
-        try:
-            while part := source.recv(1 << 16):
-                if id(source) not in names and (found := re.search(rb'"server_name":"([^"]+)"', part)):
-                    names[id(source)] = found[1]
-                if b"RS+ " in part and (names.get(id(source)), names.get(id(sink))) in link:
-                    fired.append(" ".join(one.decode()[:46] for one in re.findall(rb"RS\+ [^\r]+", part)[:3]))
-                    time.sleep(2.5)
-                sink.sendall(part)
-        except OSError:
-            pass
-
-    monkeypatch.setattr(nats_server, "_carried", carried)
-    ends: list[str] = []
-    stop = time.monotonic() + 50
-    turn = 0
-    while time.monotonic() < stop:
-        turn += 1
-        link.clear()
-        fired.clear()
-        root = tmp_path / f"c{turn}"
-        with nats_server.cluster(root, 3, late="unused") as servers:
-            with _opened_bus(servers[0], replicas=3) as bus:
-                time.sleep(0.5)
-                infos = bus._loop.run(bus._js.consumers_info(LAB_STREAM))
-                leads = {info.name: info.cluster.leader for info in infos}
-            logs = [(root / f"server-{index}.log").read_text() for index in range(3)]
-            meta = next(f"replicas-{i}" for i, log in enumerate(logs) if "Self is new JetStream cluster meta" in log)
-            other = next((leads[name] for name, _ in LAB_DURABLES if leads[name] != meta), None)
-            if other is None:
-                continue
-            here = next(i for i in range(3) if f"replicas-{i}" not in (meta, other))
-            if held != "none":
-                link.append((f"replicas-{here}".encode(), (other if held == "leader" else meta).encode()))
-            began = time.monotonic()
-            try:
-                with _opened_bus(servers[here], replicas=3):
-                    ends.append(f"ok {time.monotonic() - began:.1f} {fired[:2]}")
-            except Exception as error:
-                trace, lines = error.__traceback__, []
-                while trace:
-                    lines.append(f"{trace.tb_frame.f_code.co_name}:{trace.tb_lineno}")
-                    trace = trace.tb_next
-                ends.append(f"{type(error).__name__} {error} at {lines[2:4]} {fired[:3]}")
-    raise AssertionError(f"PROBE link held={held} {ends}")
-
-
-@pytest.mark.timeout(240)
-@pytest.mark.parametrize("dropped", [False, True])
-def test_probe_route(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dropped: bool) -> None:
-    import contextlib
-    import re
-    import socket
-
-    names: dict[int, bytes] = {}
-    system: set[int] = set()
-    pairs: list[tuple[socket.socket, socket.socket]] = []
-
-    def carried(source: socket.socket, sink: socket.socket, late: str) -> None:
-        pairs.append((source, sink))
-        with contextlib.suppress(OSError):
-            while part := source.recv(1 << 16):
-                if id(source) not in names and (found := re.search(rb'"server_name":"([^"]+)"', part)):
-                    names[id(source)] = found[1]
-                if b'"route_account"' in part:
-                    system.update((id(source), id(sink)))
-                sink.sendall(part)
-        for end in (source, sink):
-            with contextlib.suppress(OSError):
-                end.shutdown(socket.SHUT_RDWR)
-
-    monkeypatch.setattr(nats_server, "_carried", carried)
-    ends: list[str] = []
-    stop = time.monotonic() + 45
-    turn = 0
-    while time.monotonic() < stop:
-        turn += 1
-        root = tmp_path / f"c{turn}"
-        with nats_server.cluster(root, 3, late="unused") as servers:
-            logs = [(root / f"server-{index}.log").read_text() for index in range(3)]
-            meta = next(i for i, log in enumerate(logs) if "Self is new JetStream cluster meta" in log)
-            peer = (meta + 1) % 3
-            with _opened_bus(servers[meta], replicas=3) as bus:
-                wanted = {f"replicas-{meta}".encode(), f"replicas-{peer}".encode()}
-                cut = [
-                    pair
-                    for pair in pairs
-                    if {names.get(id(end)) for end in pair} == wanted and not system & {id(end) for end in pair}
-                ]
-                if dropped:
-                    for end in {end for pair in cut for end in pair}:
-                        with contextlib.suppress(OSError):
-                            end.shutdown(socket.SHUT_RDWR)
-                began = time.monotonic()
-                bad: list[str] = []
-                good = 0
-                while time.monotonic() < began + 12:
-                    name = f"S{good + len(bad)}"
-                    config = StreamConfig(name=name, subjects=[name.lower()])
-                    try:
-                        bus._loop.run(bus._js.add_stream(config, num_replicas=3))
-                        good += 1
-                    except Exception as error:
-                        bad.append(f"{time.monotonic() - began:.2f} {error}")
-                    time.sleep(0.1)
-                ends.append(f"cut {len(cut)} good {good} bad {len(bad)} {bad[:1]} {bad[-1:]}")
-    raise AssertionError(f"PROBE route dropped={dropped} {ends}")
 
 
 @pytest.mark.timeout(180)
@@ -501,6 +381,49 @@ def test_opening_retries_metadata_until_the_new_store_has_a_leader(
     monkeypatch.setattr(nats_replicas, "ASKED_S", 0.02)
     assert asyncio.run(nats._bound(js, "proof")) is kv
     assert js.key_value.await_count == 2
+
+
+@pytest.mark.parametrize(
+    ("why", "asked"),
+    [("no suitable peers for placement, peer offline", 2), ("no suitable peers for placement", 1)],
+    ids=["peer-offline", "too-few-servers"],
+)
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_a_create_is_asked_again_only_while_a_peer_is_offline(why: str, asked: int) -> None:
+    js, made = _created(True, False, REFUSED)
+    refusal = APIError(code=400, err_code=10005, description=why)
+    js.add_stream = AsyncMock(side_effect=[refusal, made])
+    created = nats_replicas.create(js, 3, "S", StreamConfig(subjects=["s.>"]))
+    if asked == 1:
+        with pytest.raises(APIError, match=why):
+            asyncio.run(created)
+    else:
+        assert asyncio.run(created) is made
+    assert js.add_stream.await_count == asked
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_a_bus_opens_though_its_lab_consumer_is_between_leaders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_consumer = JetStreamContext.add_consumer
+    asked: list[str | None] = []
+
+    async def leaderless(self: JetStreamContext, stream: str, config: ConsumerConfig, **kwargs: Any) -> Any:
+        if not asked:
+            subject = f"$JS.API.CONSUMER.LEADER.STEPDOWN.{stream}.{config.durable_name}"
+            await self._nc.request(subject, b"", timeout=5)
+        asked.append(config.durable_name)
+        return await add_consumer(self, stream, config=config, **kwargs)
+
+    with nats_server.cluster(tmp_path / "cluster") as servers:
+        with _opened_bus(servers[0], replicas=3):
+            pass
+        monkeypatch.setattr(JetStreamContext, "add_consumer", leaderless)
+        with _opened_bus(servers[0], replicas=3):
+            pass
+    assert list(dict.fromkeys(asked)) == [durable for durable, _ in LAB_DURABLES]
 
 
 @pytest.mark.parametrize(
