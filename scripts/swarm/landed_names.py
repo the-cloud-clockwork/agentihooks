@@ -20,23 +20,7 @@ def reads(reader: str, source: str, changed: str, before: str, after: str, lande
 def _taken(reader: str, source: str, module: str) -> set[str]:
     """The names of the module a file reads, with a star when it can read any."""
     nodes = list(ast.walk(ast.parse(source)))
-    taken: set[str] = set()
-    whole: set[str] = set()
-    for node in nodes:
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name == module and (alias.asname or "." not in module):
-                    whole.add(alias.asname or module)
-                elif f"{alias.name}.".startswith(f"{module}."):
-                    taken.add("*")
-        elif isinstance(node, ast.ImportFrom):
-            for alias in node.names:
-                one = ast.ImportFrom(module=node.module, names=[alias], level=node.level)
-                named = type_gate.imported(reader, ast.unparse(one).encode())
-                if f"{module}.{alias.name}" in named:
-                    taken.add(alias.name)
-                elif module in named and not any(name.startswith(f"{module}.") for name in named):
-                    whole.add(alias.asname or alias.name)
+    taken, whole = _drawn(reader, nodes, module)
     told: set[ast.AST] = set()
     for node in nodes:
         match node:
@@ -54,6 +38,28 @@ def _taken(reader: str, source: str, module: str) -> set[str]:
     if any(isinstance(node, ast.Name) and node.id in whole and node not in told for node in nodes):
         taken.add("*")
     return taken
+
+
+def _drawn(reader: str, nodes: list[ast.AST], module: str) -> tuple[set[str], set[str]]:
+    """The names the imports of a file take of the module, and the names they give the module itself."""
+    taken: set[str] = set()
+    whole: set[str] = set()
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == module and (alias.asname or "." not in module):
+                    whole.add(alias.asname or module)
+                elif f"{alias.name}.".startswith(f"{module}."):
+                    taken.add("*")
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                one = ast.ImportFrom(module=node.module, names=[alias], level=node.level)
+                named = type_gate.imported(reader, ast.unparse(one).encode())
+                if f"{module}.{alias.name}" in named:
+                    taken.add(alias.name)
+                elif module in named and not any(name.startswith(f"{module}.") for name in named):
+                    whole.add(alias.asname or alias.name)
+    return taken, whole
 
 
 def _moved(path: str, before: str, after: str, landed: Collection[str]) -> set[str]:

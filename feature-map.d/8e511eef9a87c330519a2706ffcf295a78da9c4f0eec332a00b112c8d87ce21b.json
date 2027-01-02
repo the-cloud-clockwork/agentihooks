@@ -8,6 +8,7 @@
     "tests/swarm/test_landing_used_code.py::test_a_test_dev_gained_that_reads_nothing_the_landing_changed_asks_for_no_proof",
     "tests/swarm/test_landing_used_code.py::test_a_test_dev_gained_that_can_read_what_the_landing_changed_asks_for_a_proof",
     "tests/swarm/test_landing_used_code.py::test_a_name_counts_as_changed_when_its_type_can_have_changed",
+    "tests/swarm/test_landing_used_code.py::test_the_reads_of_a_module_in_a_package_are_told_by_how_it_is_imported",
     "tests/swarm/test_landing_used_code.py::test_a_name_a_landed_module_passes_on_from_another_landed_module_counts_as_changed",
     "tests/swarm/test_landing_used_code.py::test_what_decides_every_type_proof_asks_again_once_it_changed_on_dev",
     "tests/swarm/test_landing_used_code.py::test_settings_that_grade_nothing_of_the_landing_ask_for_no_proof",

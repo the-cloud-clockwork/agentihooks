@@ -4,7 +4,7 @@ settings did."""
 import pytest
 
 from scripts.feature_checks import landing_new_proof
-from scripts.swarm import fresh_proof, landing
+from scripts.swarm import fresh_proof, landed_names, landing
 from tests.swarm.test_landing import Bench, bench, commit
 from tests.swarm.test_landing_new_proof import CALLER, HELPER, REMOVED, _refusal, _written
 
@@ -84,6 +84,30 @@ def test_a_name_counts_as_changed_when_its_type_can_have_changed(
         assert "reader.py touches rows.py" in _refusal(bench)
     else:
         assert bench.land()["head"] == bench.dev()
+
+
+@pytest.mark.feature("landing-asks-type-proof-for-used-code")
+@pytest.mark.parametrize(
+    ("reader", "asks"),
+    [
+        ("from pkg import rows\n\nrows.kept()\n", False),
+        ("from . import rows\n\nrows.kept()\n", False),
+        ("from .rows import gone\n", True),
+        ("import pkg.rows as other\n\nother.kept()\n", False),
+        ("import pkg.rows\n\npkg.rows.kept()\n", True),
+        ("from pkg.rows import turn\n", True),
+        ("from pkg.rows import count\n", True),
+    ],
+    ids=["of-a-package", "relative", "relative-name", "renamed", "dotted", "asynchronous", "set-by-a-function"],
+)
+def test_the_reads_of_a_module_in_a_package_are_told_by_how_it_is_imported(reader: str, asks: bool) -> None:
+    before = (
+        "def gone() -> None: ...\n\n\ndef kept() -> None: ...\n\n\nasync def turn() -> object:\n    return 1\n\n\n"
+        "def fill() -> None:\n    global count\n    count = 1\n"
+    )
+    after = before.replace("gone()", "gone(now: int)").replace("return 1", "yield 1").replace("count = 1", "count = ''")
+
+    assert landed_names.reads("pkg/reader.py", reader, "pkg/rows.py", before, after, {"pkg.rows"}) is asks
 
 
 @pytest.mark.feature("landing-asks-type-proof-for-used-code")
