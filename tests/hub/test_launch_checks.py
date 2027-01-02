@@ -497,6 +497,64 @@ def test_a_launch_report_writes_the_overlays_and_profile_decision_the_hive_place
     assert launch_check.expected(agent) == ["engineer", "frontend"]
 
 
+@pytest.mark.feature("hub-launch-report-timing")
+@pytest.mark.parametrize("outcome", ["saved", "refused", "error"])
+def test_a_launch_report_times_its_reads_and_single_ordered_save(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], outcome: str
+) -> None:
+    from scripts.events.bus import SERVE_WAITED_MS
+    from scripts.inbox import record_waits
+
+    admitted = rig.admitter.admit(SLUG, ask())
+    capsys.readouterr()
+    clock = [7_000]
+    calls: list[str] = []
+    occupant = SimpleNamespace(name=admitted["name"], execution_id="execution", launch_timings={})
+
+    def step(name: str, duration: int, result: Any) -> Any:
+        calls.append(name)
+        clock[0] += duration
+        if name == "save":
+            assert record_waits.CLAIM.get() is not None
+            record_waits.TOTALS.get()["lock"] = (0.003, 1)
+            if outcome == "error":
+                raise RuntimeError("save failed")
+        return result
+
+    held = json.dumps({"hive": "hive-a", "name": occupant.name, "task": {"seat": "eng-1@sw"}})
+    monkeypatch.setattr(rig.admitter, "clock", lambda: clock[0])
+    monkeypatch.setattr(rig.store.redis, "get", lambda key: step("admission", 2, held))
+    monkeypatch.setattr(rig.store, "execution_occupants", lambda slug: step("occupant", 3, {"eng-1@sw": occupant}))
+    monkeypatch.setattr(rig.store.execution_registry, "set_launch", lambda *args: step("save", 5, outcome == "saved"))
+    monkeypatch.setattr(rig.store.redis, "set", lambda *args: step("folder", 7, None))
+    monkeypatch.setattr(rig.store.redis, "hdel", lambda *args: step("assignment", 11, 0))
+    token = SERVE_WAITED_MS.set(17)
+    try:
+        if outcome == "error":
+            with pytest.raises(RuntimeError, match="save failed"):
+                rig.admitter.launched(SLUG, ask(launch=LAUNCH))
+        else:
+            assert rig.admitter.launched(SLUG, ask(launch=LAUNCH)) is (outcome == "saved")
+    finally:
+        SERVE_WAITED_MS.reset(token)
+    assert calls == ["admission", "occupant", "save"] + (["folder", "assignment"] if outcome == "saved" else [])
+    captured = capsys.readouterr()
+    lines = (captured.out + captured.err).splitlines()
+    assert len(lines) == 1
+    line = lines[0]
+    assert f"hub: launch report swarm={SLUG} task=t1 hive=hive-a outcome={outcome}" in line
+    assert f"queue_ms=17 elapsed_ms={45 if outcome == 'saved' else 27}" in line
+    assert "admission=2 occupant=3" in line
+    assert "process_id=" in line and "native_thread_id=" in line
+    assert '"lock":[3,1]' in line
+    if outcome == "saved":
+        assert "save=5 folder=7 assignment=11" in line
+    elif outcome == "error":
+        assert "rest=5" in line
+    else:
+        assert "save=5" in line
+
+
 @pytest.mark.feature("events-launch-check-hung-spawn")
 def test_the_hub_registry_polls_launch_checks_on_the_real_stop(rig: SimpleNamespace, bus: Any) -> None:
     from scripts.hub import registry
