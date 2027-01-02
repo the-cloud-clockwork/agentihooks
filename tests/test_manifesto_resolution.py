@@ -550,8 +550,11 @@ def test_homes_rendered_with_no_bundle_carry_the_three_package_manifestos(
     world["install"]._save_state({})
 
     homes = {role: render.render_claude(role) for role in ("master", "engineer", "cicd")}
-    held = {role: {row["group"] for row in doctrine.record(out)["docs"]} for role, out in homes.items() if out}
-    carried = {role: [name for name in PACKAGE if Path(name).stem in groups] for role, groups in held.items()}
+    held = {role: doctrine.record(out)["docs"] for role, out in homes.items() if out}
+    for docs in held.values():
+        assert len({row["id"] for row in docs}) == len(docs)
+    groups = {role: {row["group"] for row in docs} for role, docs in held.items()}
+    carried = {role: [name for name in PACKAGE if Path(name).stem in found] for role, found in groups.items()}
 
     assert carried == {
         "master": PACKAGE,

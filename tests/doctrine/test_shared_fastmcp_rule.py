@@ -69,17 +69,15 @@ def test_the_start_rules_left_the_rule_file_whole(harness: str) -> None:
 @pytest.mark.feature("shared-fastmcp-rule-once-per-home")
 @pytest.mark.parametrize("bundled", [False, True])
 def test_a_rendered_home_holds_the_rule_once(world: dict[str, Any], bundled: bool) -> None:
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     rules = world["bundle"] / ".claude" / "rules"
     if bundled:
         (rules / NAME).write_text(f"{HEADING}\n\nTHE LATER COPY\n")
-        entry = {"path": f".claude/rules/{NAME}", "heading": HEADING.removeprefix("# ")}
-        (world["bundle"] / "doctrine.yaml").write_text(json.dumps({"version": 1, "kernel": {RULE: entry}}))
     else:
         world["install"]._save_state({})
     home = render.render_claude("engineer")
     assert home is not None
     persona = (home / "CLAUDE.md").read_text()
     assert persona.splitlines().count(HEADING) == 1
-    assert ("THE LATER COPY" in persona) is bundled
+    assert ("THE LATER COPY" in doctrine.read(home, RULE)) is bundled
