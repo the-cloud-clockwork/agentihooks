@@ -130,7 +130,7 @@ def rule_files(root: Path, folder: Path | None = None) -> dict[str, Path]:
 
 
 def served_rules(root: Path, asked: str) -> dict[str, Path]:
-    """The rule files of the root and of the nearest folder above the asked one that has rules, which wins on a name."""
+    """The rule files at the root and in the rules folder nearest to the asked folder, which wins on a name."""
     top, folder = root.resolve(), Path(asked).resolve()
     if not folder.is_relative_to(top):
         return rule_files(root)
