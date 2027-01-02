@@ -11,7 +11,7 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-loss, mutation, queue-evidence, semgrep, type-gate, landing, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate, lab-memory-replay, disclosure-baseline]
+        options: [tests, tests-docker, coverage-loss, mutation, queue-evidence, semgrep, type-gate, landing, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate, lab-memory-replay, disclosure-baseline, merge-pass-profile]
       archive:
         description: Existing packed manifest artifact id for the manual lab memory replay
         type: string
@@ -67,6 +67,47 @@ permissions:
   actions: read
 
 jobs:
+  merge-pass-profile:
+    if: inputs.proof == 'merge-pass-profile'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Keep the diagnostic harness and select the measured source
+        env:
+          PROFILE_SOURCE: ${{ inputs.head || github.sha }}
+        run: |
+          cp evidence/merge-pass-growth/profile.py "$RUNNER_TEMP/merge-profile.py"
+          cp evidence/merge-pass-growth/samples.json "$RUNNER_TEMP/merge-samples.json"
+          git fetch --no-tags --depth=1 origin "$PROFILE_SOURCE"
+          git checkout --detach FETCH_HEAD
+      - name: Install isolated diagnostic dependencies
+        run: python -m pip install -e '.[dev,all]'
+      - name: Profile the supplied landed fix samples with GitHub reads only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENTIHOOKS_HOME: ${{ runner.temp }}/isolated-merge-home
+          XDG_CONFIG_HOME: ${{ runner.temp }}/isolated-merge-config
+        run: |
+          export GH_CONFIG_DIR="$HOME/.config/gh"
+          python "$RUNNER_TEMP/merge-profile.py" "$RUNNER_TEMP/merge-samples.json" merge-pass-profile.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: merge-pass-profile
+          path: merge-pass-profile.json
+          if-no-files-found: warn
+          retention-days: 7
+
   disclosure-baseline:
     if: inputs.proof == 'disclosure-baseline' && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor)
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
