@@ -212,9 +212,12 @@ async def test_a_rule_file_is_read_at_its_address_and_no_tool_reads_it(
 
     repo = _repository(tmp_path / "repo", flow="ours\n")
     other = _repository(tmp_path / "other repo", flow="theirs\n", more="more\n")
-    sent = {_session.header("PWD"): str(repo), _session.header(_session.TARGET): target}
+    root = home({"project-rules": {}}, target=target)
+    variable = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "copilot": "COPILOT_HOME"}[target]
+    named = {"PWD": str(repo), _session.TARGET: target, variable: str(root)}
+    sent = {_session.header(name): value for name, value in named.items()}
     server = build_server(["connectors", "doctrine", "disclosure"])
-    async with caller(server, home({"project-rules": {}}, target=target), sent=sent) as client:
+    async with caller(server, None, sent=sent) as client:
         assert not [tool.name for tool in await client.list_tools() if tool.name.startswith("project_rules")]
         templates = {found.uri_template: found.mime_type for found in await client.list_resource_templates()}
         assert templates["project://rules/{name}{?folder}"] == "text/markdown"
