@@ -157,6 +157,89 @@ def bundle(proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, 
     return proof
 
 
+@pytest.fixture
+def durations(bundle: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    bundle["files"].append({"filename": "tests/TEST_SECONDS.json"})
+    bundle["select_conclusion"] = "success"
+    bundle["select_name"] = "select"
+    bundle["select_log"] = (
+        "2027-01-02T16:35:01Z ##[group]Run set -euo pipefail\n"
+        "2027-01-02T16:35:01Z python -c 'import sys; from scripts import ci_select; "
+        "ci_select.LEG_SECONDS = 200; sys.exit(ci_select.main(sys.argv[1:]))' \\\n"
+        '2027-01-02T16:35:01Z   --event pull_request --legs 4 --durations "$GITHUB_WORKSPACE/tests/TEST_SECONDS.json" \\\n'
+        '2027-01-02T16:35:01Z   --base "$BASE" --head HEAD --root "$GITHUB_WORKSPACE"\n'
+        "2027-01-02T16:35:01Z ##[endgroup]\n"
+        "2027-01-02T16:35:02Z scope=selected\n"
+        "2027-01-02T16:35:02Z legs=[1]\n"
+        "2027-01-02T16:35:02Z count=1\n"
+        "2027-01-02T16:35:02Z files_1=tests/swarm/test_example.py\n"
+    )
+    original = fresh_proof._read
+
+    def read(path: str) -> Any:
+        if "/jobs?" in path:
+            return {
+                "jobs": [
+                    {"id": 8, "name": bundle["job_name"], "conclusion": bundle["job_conclusion"]},
+                    {"id": 9, "name": bundle["select_name"], "conclusion": bundle["select_conclusion"]},
+                ],
+                "total_count": 2,
+            }
+        return original(path)
+
+    monkeypatch.setattr(fresh_proof, "_read", read)
+    monkeypatch.setattr(
+        github_reads, "job_log", lambda endpoint, fetch: bundle["select_log"] if "/jobs/9/logs" in endpoint else fetch()
+    )
+    return bundle
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+def test_bundle_duration_metadata_closes_on_its_successful_selection(durations: dict[str, Any]) -> None:
+    assert close() == ""
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "skipped", None])
+def test_bundle_duration_metadata_needs_a_successful_select_job(
+    durations: dict[str, Any], conclusion: str | None
+) -> None:
+    durations["select_conclusion"] = conclusion
+    assert "needs a green dev run" in close()
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("python -c", "echo python -c"),
+        ("--event pull_request", "--event push"),
+        ("--durations", "--unused"),
+        ("tests/TEST_SECONDS.json", "tests/OTHER_SECONDS.json"),
+        ('--root "$GITHUB_WORKSPACE"', '--root "/other"'),
+        ("scope=selected", "scope=none"),
+        ("files_1=tests/swarm/test_example.py", "files_1="),
+        ("##[endgroup]", "##[endgroup]\n##[group]Run echo selection\n##[endgroup]"),
+    ],
+)
+def test_bundle_duration_metadata_needs_its_actual_consumer(durations: dict[str, Any], before: str, after: str) -> None:
+    durations["select_log"] = durations["select_log"].replace(before, after)
+    assert "needs a green dev run" in close()
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+@pytest.mark.parametrize("support", ["tests/conftest.py", "tests/fixture.json", "tests/OTHER_SECONDS.json"])
+def test_bundle_selection_does_not_prove_other_support_files(durations: dict[str, Any], support: str) -> None:
+    durations["files"].append({"filename": support})
+    assert "needs a green dev run" in close()
+
+
+@pytest.mark.feature("bundle-tests-close-on-push")
+def test_bundle_selection_cannot_replace_changed_test_execution(durations: dict[str, Any]) -> None:
+    durations["log"] = durations["log"].replace("test_pass PASSED", "test_pass SKIPPED")
+    assert "needs a green dev run" in close()
+
+
 @pytest.mark.feature("bundle-tests-close-on-push")
 def test_bundle_without_proofs_closes_on_executed_green_push(bundle: dict[str, Any]) -> None:
     assert close() == ""
