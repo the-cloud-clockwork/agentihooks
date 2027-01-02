@@ -26,7 +26,11 @@ START = 'run: python -m scripts.ci_gate_dispatch start-release --head "$HEAD" --
         ("test.yml", "\njobs:\n", "\njobs:\n  two:\n    uses: ./.github/workflows/promote.yml\n"),
         ("test.yml", "    name: release start\n", "    name: release start\n    concurrency: release-version\n"),
         ("test.yml", START, f"{START}      - run: gh run watch\n"),
-        ("test.yml", START, f"{START}      - uses: actions/github-script@v7\n        with:\n          script: wait()\n"),
+        (
+            "test.yml",
+            START,
+            f"{START}      - uses: actions/github-script@v7\n        with:\n          script: wait()\n",
+        ),
         ("test.yml", START, "run: python -m scripts.ci_release\n"),
     ],
 )
