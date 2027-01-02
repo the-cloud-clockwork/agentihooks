@@ -280,3 +280,18 @@ def test_a_restored_note_stays_live_through_expire_and_prune_ten_years_later(sto
     after = store.memory.learned(CAPPED_SEAT)
     assert "retired" not in after[2]
     assert "retired" not in after[3]
+
+
+@pytest.mark.feature("note-write-bounded-index")
+def test_restoring_time_retired_notes_starts_the_independent_fill(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.instruction_register import note_index_job
+
+    started: list[str] = []
+    monkeypatch.setattr(note_index_job, "start", lambda slug, environ: started.append(slug))
+    _run(capsys, SLUG)
+    assert started == []
+    _run(capsys, SLUG, "--apply")
+    assert started == [SLUG]
+    assert "retired" not in store.memory.learned(SEAT)[0]
