@@ -10,8 +10,27 @@ from typing import Any
 import pytest
 
 from hooks.context import profile_chain
+from scripts.feature_checks import (
+    bundle_dependencies,
+    hive_pod_default,
+    lab_worker_memory,
+    live_proof_handoff,
+    long_wait_setting,
+    merge_budget_comparisons,
+    protected_grader_quick_authority,
+)
 from scripts.swarm import fresh_proof
 
+REGISTERED: dict[str, Callable[[], bool]] = {
+    "hive-pods-told-apart-by-default": hive_pod_default.told_apart,
+    "bundle-dependency-calls-bounded": bundle_dependencies.bounded,
+    "bundle-image-gws-kept": bundle_dependencies.gws_kept,
+    "protected-grader-quick-authority": protected_grader_quick_authority.refused,
+    "lab-unit-names-worker-memory": lab_worker_memory.named,
+    "long-wait-gate-settable": long_wait_setting.settable,
+    "merge-budget-without-float-equality": merge_budget_comparisons.close,
+    "live-proof-kept-through-handoff": live_proof_handoff.kept,
+}
 IMAGE = "if pathlib.Path('/usr/local/libexec/gws').is_file():\n  raise SystemExit('the image carries gws; raise it')\n"
 DOWNLOAD = "urllib.request.urlopen('https://github.com/probe/gws')\n"
 OVERWRITE = "(pathlib.Path.home() / 'gws').write_text('plain')\n"
@@ -20,7 +39,8 @@ CLIENT = "import subprocess, sys\nsys.exit(subprocess.run(['gws', '--version'], 
 
 
 def holds(name: str) -> bool:
-    return fresh_proof.CHECKS[name]()
+    assert fresh_proof.CHECKS[name] is REGISTERED[name]
+    return REGISTERED[name]()
 
 
 def with_gws(root: Path, install: str = GWS, check: str = CLIENT) -> dict[str, Any]:
