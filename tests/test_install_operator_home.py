@@ -1,0 +1,95 @@
+"""The operator's own home, compiled: a chain with no package role keeps every manifesto and stays inside 16,000."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.profiles.doctrine_world import doctrine_world as doctrine_world
+from tests.profiles.test_native_install import _install, _persona
+from tests.profiles.test_native_install import machine as machine
+from tests.test_profile_render import _commit, _write
+from tests.test_profile_render import world as world
+
+SIDECAR = (
+    "version: 1\n"
+    "documents:\n"
+    "  core: {path: manifestos/ANTON-CORE-CI-MANIFESTO.md, title: Core CI}\n"
+    "sections:\n"
+    "  core.5:\n"
+    "    document: core\n"
+    "    title: Non-Negotiables\n"
+    "    level: role\n"
+    "    digest: FIVE DIGEST MARKER\n"
+    "  core.2:\n"
+    "    document: core\n"
+    "    title: Code Only\n"
+    "    level: request\n"
+    "    digest: TWO DIGEST MARKER\n"
+)
+
+
+@pytest.fixture
+def plain(doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    from hooks import config
+
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", True)
+    bundle = doctrine_world["bundle"]
+    (bundle / "doctrine.yaml").write_text(SIDECAR)
+    manifest = "name: plain\nextends: [dc-base]\ndisclosure:\n  skills: [bundle-skill]\n"
+    _write(doctrine_world["profiles"] / "plain" / "profile.yml", manifest)
+    _write(doctrine_world["profiles"] / "plain" / "CLAUDE.md", "PLAIN PROFILE MARKER\n")
+    _commit(bundle, "plain profile")
+    return doctrine_world
+
+
+def _start(machine: Any, target: str = "claude", profile: str = "plain") -> str:
+    _install(machine, target, profile)
+    return _persona(target).read_text()
+
+
+@pytest.mark.feature("operator-home-compiled")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+def test_a_chain_without_a_package_role_keeps_every_manifesto(
+    machine: Any, plain: dict[str, Path], target: str
+) -> None:
+    text = _start(machine, target)
+    assert "PLAIN PROFILE MARKER" in text
+    assert "FIVE DIGEST MARKER" in text
+    row = next(line for line in text.splitlines() if line.startswith("core — "))
+    assert {"2", "5"} <= set(row.partition(" → ")[0].replace(";", " ").split())
+
+
+@pytest.mark.feature("operator-home-compiled")
+def test_a_role_chain_still_gets_only_the_manifestos_of_its_role(machine: Any, plain: dict[str, Path]) -> None:
+    manifesto = plain["bundle"] / "manifestos" / "ANTON-CORE-CI-MANIFESTO.md"
+    manifesto.write_text(manifesto.read_text().replace("roles: [engineer]", "roles: [planner]"))
+    _commit(plain["bundle"], "another role")
+    text = _start(machine, profile="engineer")
+    assert "PACKAGE ROLE MARKER" in text
+    assert "FIVE DIGEST MARKER" not in text
+
+
+@pytest.mark.feature("operator-home-compiled")
+def test_a_start_text_over_the_limit_is_refused_and_the_last_home_stays(
+    machine: Any, plain: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.profiles import render
+
+    before = _start(machine)
+    monkeypatch.setattr(render, "START_CEILING", len(before) - 1)
+    (plain["profiles"] / "plain" / "CLAUDE.md").write_text("PLAIN PROFILE MARKER, LONGER\n")
+    with pytest.raises((ValueError, SystemExit)):
+        _install(machine, "claude", "plain")
+    assert _persona("claude").read_text() == before
+
+
+@pytest.mark.feature("operator-home-compiled")
+def test_the_compiled_home_lists_only_its_front_door(machine: Any, plain: dict[str, Path]) -> None:
+    from scripts.profiles import doctrine
+
+    _start(machine)
+    home = Path.home() / ".claude"
+    assert {path.parent.name for path in (home / "skills").glob("*/SKILL.md")} == {"bundle-skill"}
+    assert "name: pkg-skill" in doctrine.read(home, "skill/pkg-skill")
+    assert all("paths:" in path.read_text() for path in (home / "rules").glob("*.md"))

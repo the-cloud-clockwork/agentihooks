@@ -1,0 +1,13 @@
+{
+  "id": "operator-home-compiled",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t11-2",
+  "behaviour": "A compiled home of a chain with no package role, such as the operator's own, receives every manifesto section its profile does not exclude, in its start text and its index, while a role chain keeps only the sections of its role. It lists the front door skills only, reads every other skill by name and holds path rules only. An install whose compiled Claude start text is over 16,000 characters is refused and the last home stays.",
+  "seam": "scripts.profiles.compiled.build, scripts.doctrine.compile.compile, scripts.profiles.native.Disclosed.install_persona",
+  "tests": [
+    "tests/test_install_operator_home.py::test_a_chain_without_a_package_role_keeps_every_manifesto",
+    "tests/test_install_operator_home.py::test_a_role_chain_still_gets_only_the_manifestos_of_its_role",
+    "tests/test_install_operator_home.py::test_a_start_text_over_the_limit_is_refused_and_the_last_home_stays",
+    "tests/test_install_operator_home.py::test_the_compiled_home_lists_only_its_front_door"
+  ]
+}
