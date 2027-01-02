@@ -2,7 +2,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator
 from typing import Any
 
 import pytest
@@ -39,7 +39,7 @@ def written(wait: Callable[[], None]) -> dict[str, Any]:
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_a_write_behind_its_own_process_names_the_held_operation() -> None:
-    lock = ledger_locks.LedgerLock()
+    lock: Any = ledger_locks.LedgerLock()
     taken, done = threading.Event(), threading.Event()
 
     def hold() -> None:
@@ -77,7 +77,7 @@ def test_two_short_holds_in_a_row_in_one_process_are_both_named() -> None:
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_the_whole_store_lock_and_a_ledger_lock_name_each_other() -> None:
     for held, wanted in (("whole", "one"), ("one", "whole")):
-        lock = ledger_locks.LedgerLock()
+        lock: Any = ledger_locks.LedgerLock()
         locks: dict[str, Any] = {"whole": lock, "one": lock.ledger("one")}
         taken, done = threading.Event(), threading.Event()
 
@@ -102,7 +102,7 @@ def test_the_whole_store_lock_and_a_ledger_lock_name_each_other() -> None:
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_a_short_wait_and_a_free_lock_name_nobody(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lock_timing, "NAME_AFTER_S", 30)
-    lock = ledger_locks.LedgerLock()
+    lock: Any = ledger_locks.LedgerLock()
 
     def free() -> None:
         with request_metrics.locked(lock.ledger("one"), "apply_ops"):
@@ -115,7 +115,7 @@ def row(backend: int, started: str, program: str, process: int, *names: str) -> 
     return backend, started, program, process, [lock_timing.code(name) for name in names]
 
 
-def watched(look: Callable[[int], Iterator[Rows]], until_s: float) -> list[dict[str, Any]]:
+def watched(look: Callable[[int], Generator[Rows]], until_s: float) -> list[dict[str, Any]]:
     seen: list[dict[str, Any]] = []
     with lock_timing.naming(look, 42, seen):
         time.sleep(until_s)
