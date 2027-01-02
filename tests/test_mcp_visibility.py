@@ -199,6 +199,19 @@ async def test_the_profile_header_names_the_role_where_the_home_names_none(profi
     assert seen == dict.fromkeys(seen, shown)
 
 
+@pytest.mark.feature("documentation-doctrine-reading-only")
+async def test_documentation_caller_can_read_but_cannot_call_other_tools(tmp_path: Path) -> None:
+    home = write_home(tmp_path / "documentation", {}, role="documentation")
+    server = _tagged(set())
+    seen = await _seen(server, home)
+    assert not seen["tools"]
+    assert not seen["call"]
+    assert all(value for name, value in seen.items() if name not in {"tools", "call"})
+    async with caller(server, home) as client:
+        names = {tool.name for tool in await client.list_tools()}
+    assert names == {"list_resources", "read_resource", "list_prompts", "get_prompt"}
+
+
 @pytest.mark.feature("mcp-profile-header-role")
 async def test_the_role_of_the_home_wins_over_the_profile_header(tmp_path: Path) -> None:
     home = write_home(tmp_path / "engineer", {"rule/one": "e"}, role="engineer")
