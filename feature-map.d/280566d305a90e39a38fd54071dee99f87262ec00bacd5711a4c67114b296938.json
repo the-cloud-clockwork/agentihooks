@@ -2,8 +2,8 @@
   "id": "ci-script-fix-closes-on-its-job",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ci-script-fix-closes",
-  "behaviour": "A landing whose visible files are scripts that only GitHub workflows start closes on its commit on dev and a green job, in a dev run that holds the commit, whose green step started each script; the run may be red for another job. Each script is judged alone by who names it in the landed tree: a workflow step, an action or a script placed the same way. A script that a hook, a service, an image, a chart, a profile, the packaging or a session check also names keeps the registered fresh session check, and so does one nobody starts; the refusal names that script and no other. It holds for a marked fix and for a task nobody marked. The verdict on a landed tree is read once and kept in the swarm store.",
-  "seam": "scripts.swarm.fresh_proof.unmarked and require over scripts.swarm.ci_only_sources.place and scripts.swarm.tests_only_proof",
+  "behaviour": "A landing whose visible files are scripts that only GitHub workflows start closes on its commit on dev and a green job, in a dev run that holds the commit, whose green step started each script; the run may be red for another job. Each script is judged alone by who names it in the landed tree: a workflow step, an action or a script placed the same way. A script that a hook, a service, an image, a chart, a profile, the packaging or a session check also names keeps the registered fresh session check, and so does one nobody starts; the refusal names that script and no other. It holds for a marked fix and for a task nobody marked. The trace reads each action, command and folder of the tree once, and the verdict on a landed tree is read once and kept in the swarm store.",
+  "seam": "scripts.swarm.fresh_proof.unmarked and require over scripts.swarm.ci_only_sources.place and scripts.swarm.tests_only_proof, and the fresh session check script-close-reads-once",
   "tests": [
     "tests/swarm/test_ci_script_close.py::test_an_unrelated_folder_word_does_not_parse_the_source",
     "tests/swarm/test_ci_script_close.py::test_a_chain_of_scripts_reads_each_action_and_each_command_once",
@@ -33,6 +33,9 @@
     "tests/feature_checks/test_ci_script_fix_closes.py::test_the_registered_check_passes_and_asks_neither_github_nor_a_store",
     "tests/feature_checks/test_ci_script_fix_closes.py::test_the_check_fails_when_a_skipped_step_counts_as_a_run",
     "tests/feature_checks/test_ci_script_fix_closes.py::test_the_check_fails_when_a_script_something_else_names_is_let_through",
-    "tests/feature_checks/test_ci_script_fix_closes.py::test_the_check_fails_when_every_landing_gets_one_answer"
+    "tests/feature_checks/test_ci_script_fix_closes.py::test_the_check_fails_when_every_landing_gets_one_answer",
+    "tests/feature_checks/test_script_close_reads_once.py::test_the_registered_check_passes_and_asks_neither_github_nor_a_store",
+    "tests/feature_checks/test_script_close_reads_once.py::test_the_check_fails_when_one_fact_is_read_again_for_each_script",
+    "tests/feature_checks/test_script_close_reads_once.py::test_the_check_fails_when_the_close_is_refused"
   ]
 }
