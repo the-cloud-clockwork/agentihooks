@@ -2062,7 +2062,8 @@ class Scheduler:
         base = self.settings.reports
         page = f"{base}/grades/{state.head}" if base else f"{state.repo}/commit/{state.head}"
         report = unit_reports.report(self.objects, state, check, slots, base) if status == "completed" else None
-        return Output(title, summary, units, state.run, state.grader, page, logs, report)
+        snapshot = flakes.snapshot(self.objects) if check == REQUIRED and status == "completed" else None
+        return Output(title, summary, units, state.run, state.grader, page, logs, report, snapshot)
 
 
 def _frame_required(tier: int, scope: str) -> tuple[str, ...]:

@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from scripts.feature_checks import hive_receipt_by_tree
+
 
 @pytest.mark.feature("hive-profile-compatibility")
 @pytest.mark.parametrize(
@@ -65,7 +67,21 @@ def test_the_receipt_is_read_from_a_job_log_that_holds_escape_sequences(
     answers = {
         ("git", "rev-parse"): "candidate-tree",
         ("git", "branch"): "candidate",
-        ("gh", "run"): json.dumps([{"databaseId": 7}]),
+        (
+            "gh",
+            "repos/the-cloud-clockwork/agentihooks-bundle/actions/workflows/tests.yml/runs?per_page=100",
+        ): json.dumps(
+            {
+                "workflow_runs": [
+                    {
+                        "id": 7,
+                        "conclusion": "success",
+                        "head_commit": {"tree_id": "candidate-tree"},
+                        "head_repository": {"full_name": "the-cloud-clockwork/agentihooks-bundle"},
+                    }
+                ]
+            }
+        ),
         ("gh", "repos/the-cloud-clockwork/antoncore/commits/main"): "current-core",
         ("gh", "repos/the-cloud-clockwork/agentihooks-bundle/actions/runs/7/jobs"): json.dumps(
             {"jobs": [{"id": 9, "name": "hive-profiles", "conclusion": "success"}]}
@@ -84,6 +100,44 @@ def test_the_receipt_is_read_from_a_job_log_that_holds_escape_sequences(
     monkeypatch.setattr(hive_profiles, "command", gh)
     monkeypatch.setattr(hive_profiles.hive_pins, "current", lambda *_args: {"hive-three": {"version": "current"}})
     assert hive_profiles.main(["--root", str(tmp_path)]) == 0
+
+
+@pytest.mark.feature("hive-profile-compatibility")
+@pytest.mark.parametrize("run", [{}, {"conclusion": None, "status": "in_progress"}])
+def test_a_green_receipt_of_the_tree_counts_from_another_branch(run: dict[str, object]) -> None:
+    assert hive_receipt_by_tree.accepts(run)
+
+
+@pytest.mark.feature("hive-profile-compatibility")
+@pytest.mark.parametrize(
+    ("run", "receipt"),
+    [
+        (hive_receipt_by_tree.OTHER_TREE, {"tree": "other-tree"}),
+        (hive_receipt_by_tree.OTHER_TREE, {}),
+        ({}, {"tree": "other-tree"}),
+        ({}, {"inputs": {"hive-three": {"version": "old"}}}),
+        (hive_receipt_by_tree.RED, {}),
+        ({"conclusion": "cancelled"}, {}),
+        (hive_receipt_by_tree.FORK, {}),
+        ({"head_repository": None}, {}),
+    ],
+)
+def test_a_receipt_of_something_else_is_refused_on_any_branch(
+    run: dict[str, object], receipt: dict[str, object]
+) -> None:
+    assert not hive_receipt_by_tree.accepts(run, receipt)
+
+
+@pytest.mark.feature("hive-profile-compatibility")
+@pytest.mark.parametrize("found", [[], [7]])
+def test_the_fresh_check_fails_on_a_search_by_branch_or_without_its_filters(
+    monkeypatch: pytest.MonkeyPatch, found: list[int]
+) -> None:
+    from scripts.ci_prepush import hive_profiles
+
+    assert hive_receipt_by_tree.finds()
+    monkeypatch.setattr(hive_profiles, "runs_of", lambda *_args: found)
+    assert not hive_receipt_by_tree.finds()
 
 
 @pytest.mark.feature("hive-profile-compatibility")

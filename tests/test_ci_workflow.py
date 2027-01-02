@@ -1625,6 +1625,69 @@ def test_unit_shards_retry_coverage_upload_without_changing_the_artifact() -> No
     }
 
 
+@pytest.mark.feature("unit-manifest-single-coverage-source")
+@pytest.mark.parametrize("carried_coverage", [False, True])
+def test_manifest_step_reads_one_database_without_copying_and_keeps_carried_contexts(
+    tmp_path: Path, carried_coverage: bool
+) -> None:
+    from coverage import CoverageData
+
+    from scripts.dep_manifest import build
+
+    workspace = tmp_path / "workspace"
+    source = workspace / "scripts" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def example():\n    return 1\n\ndef carried():\n    return 2\n")
+    configuration = workspace / ".github" / "coverage" / "coverage.ini"
+    configuration.parent.mkdir(parents=True)
+    configuration.write_bytes((_ROOT / ".github/coverage/coverage.ini").read_bytes())
+    inputs = workspace / "dep-inputs"
+    inputs.mkdir()
+    current = CoverageData(basename=str(workspace / ".coverage"))
+    current.set_context("tests/test_example.py::test_current|run")
+    current.add_arcs({"scripts/example.py": [(-1, 2), (2, -1)]})
+    current.write()
+    expected = CoverageData(basename=str(tmp_path / "expected.coverage"))
+    expected.update(current)
+    if carried_coverage:
+        reused = workspace / "reused-coverage" / ".coverage"
+        reused.parent.mkdir()
+        carried = CoverageData(basename=str(reused))
+        carried.set_context("tests/test_example.py::test_carried|run")
+        carried.add_arcs({"scripts/example.py": [(-4, 5), (5, -4)]})
+        carried.write()
+        expected.update(carried)
+    expected.write()
+    originals = {path: path.read_bytes() for path in workspace.rglob(".coverage")}
+    runner = tmp_path / "runner"
+    runner.mkdir()
+    _, step = _unit_step_index(
+        lambda item: item.get("name") == "Build this shard's part of the test dependency manifest"
+    )
+    result = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", step["run"]],
+        cwd=workspace,
+        env={
+            **os.environ,
+            "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+            "PYTHONPATH": str(_ROOT),
+            "RUNNER_TEMP": str(runner),
+            "ENVIRONMENT": "test-environment",
+            "GRADED": "a" * 40,
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    manifest = json.loads((runner / "dep-part" / "manifest.json").read_text())
+    assert manifest == build(tmp_path / "expected.coverage", [], workspace, "a" * 40, "test-environment")
+    assert "tests/test_example.py::test_current" in manifest["tests"]
+    assert ("tests/test_example.py::test_carried" in manifest["tests"]) == carried_coverage
+    assert {path: path.read_bytes() for path in originals} == originals
+    assert (runner / "dep-part" / ".coverage").exists() == carried_coverage
+    assert (runner / "dep-part" / "part.json").is_file()
+
+
 @pytest.mark.parametrize("status", [0, 3])
 def test_unit_step_records_elapsed_time_and_preserves_pytest_status(tmp_path: Path, status: int) -> None:
     import json

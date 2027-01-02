@@ -1,13 +1,10 @@
-"""Time to live for everything injected into an agent: enforcements, runtime conditions, culture lines, seat notes
-and focus rows end seven days after they are written unless the operator sets a longer time.
+"""Only enforcements have a time to live. Conditions are guardrails and never expire, and operator rules, canon notes,
+culture lines, seat notes and focus rows have no end by time either; nothing here ends, skips or deletes one of them.
 
-An entry written before this rule carries no end date. It ends seven days after its own write time (`at` or
-`created_at`) when it has one, otherwise seven days after SHIPPED_AT_MS, the day this rule shipped (15 December 2026,
-midnight UTC), so git held entries can be stamped with an explicit `ends_at` before they lapse.
-
-Standing entries, the canon notes of the seats, the operator rule register and the conditions kept in git, follow
-`standing_end`: the same seven days, counted from 24 December 2026 for older entries, and longer only with the
-operator's words beside the entry.
+An enforcement ends seven days after it is set. A setting on one enforcement gives it any time up to 90 days, or sets
+it to never expire; more than seven days and never are the operator's to set. An entry written before this rule
+carries no end date: it ends seven days after its own write time (`at` or `created_at`) when it has one, otherwise
+seven days after SHIPPED_AT_MS, the day the rule shipped (15 December 2026, midnight UTC).
 """
 
 import os
@@ -19,10 +16,17 @@ from typing import Any, cast
 DAY_MS = 86_400_000
 DEFAULT_TTL_MS = 7 * DAY_MS
 SHIPPED_AT_MS = 1_797_292_800_000
-STANDING_SHIPPED_AT_MS = 1_798_070_400_000
 FORCED = "forced"
 FORCED_WORDS = 3
 REFUSAL = "a time to live longer than seven days is the operator's call; an agent writes at most seven days"
+MAX_TTL_MS = 90 * DAY_MS
+NEVER = "never_expires"
+ABOVE_MAX = (
+    "a time to live is at most 90 days; an enforcement that must stay longer is set to never expire: "
+    "--never on the command line, never in the tool, never_expires in the file"
+)
+NEVER_REFUSAL = "an enforcement that never expires is the operator's call"
+ONE_SETTING = "give either a time to live or never"
 _UNITS = {"d": DAY_MS, "h": 3_600_000, "m": 60_000, "s": 1000}
 _TTL = re.compile(r"(\d+)([dhms])")
 
@@ -84,32 +88,27 @@ def ends(entry: Mapping[str, Any]) -> int:
     return (SHIPPED_AT_MS if written is None else written) + DEFAULT_TTL_MS
 
 
+def never(entry: Mapping[str, Any]) -> bool:
+    """Whether the enforcement is set to never expire."""
+    return entry.get(NEVER) is True
+
+
+def within_max(ttl_ms: int) -> int:
+    """`ttl_ms` when an enforcement may carry it: at most 90 days, above which only never to expire is left."""
+    if ttl_ms > MAX_TTL_MS:
+        raise TtlError(ABOVE_MAX)
+    return ttl_ms
+
+
 def expired(entry: Mapping[str, Any], now_ms: int) -> bool:
-    """Whether the entry has reached its end at `now_ms`."""
-    return ends(entry) <= now_ms
+    """Whether the entry has reached its end at `now_ms`; one set to never expire has none."""
+    return not never(entry) and ends(entry) <= now_ms
 
 
 def forced(entry: Mapping[str, Any]) -> bool:
     """Whether the entry holds the operator's words for an end above seven days, at least FORCED_WORDS of them."""
     words = entry.get(FORCED)
     return isinstance(words, str) and len(words.split()) >= FORCED_WORDS
-
-
-def standing_end(entry: Mapping[str, Any]) -> int:
-    """The end of a canon note, a register rule or a shipped condition, in epoch milliseconds: seven days after its
-    `renewed_at`, else its `at`, counted from STANDING_SHIPPED_AT_MS when that is older or missing. An earlier
-    `ends_at` holds; a later one holds only beside the operator's words in `forced`."""
-    written = to_ms(entry.get("renewed_at")) or to_ms(entry.get("at")) or 0
-    limit = max(written, STANDING_SHIPPED_AT_MS) + DEFAULT_TTL_MS
-    explicit = to_ms(entry.get("ends_at"))
-    if explicit is None:
-        return limit
-    return explicit if forced(entry) else min(explicit, limit)
-
-
-def standing_ended(entry: Mapping[str, Any], now_ms: int) -> bool:
-    """Whether the standing entry has reached its end at `now_ms`."""
-    return standing_end(entry) <= now_ms
 
 
 def is_operator(environ: Mapping[str, str] | None = None) -> bool:
@@ -128,7 +127,7 @@ def is_operator(environ: Mapping[str, str] | None = None) -> bool:
 
 
 def expire_local(now_ms: int) -> dict[str, list[str]]:
-    """Delete this host's runtime enforcements and runtime conditions whose end has come, by kind."""
-    from hooks.context import conditions, enforcement
+    """Delete this host's runtime enforcements whose end has come. Conditions never end, so none is touched."""
+    from hooks.context import enforcement
 
-    return {"enforcements": enforcement.expire_runtime(now_ms), "conditions": conditions.expire_runtime(now_ms)}
+    return {"enforcements": enforcement.expire_runtime(now_ms)}

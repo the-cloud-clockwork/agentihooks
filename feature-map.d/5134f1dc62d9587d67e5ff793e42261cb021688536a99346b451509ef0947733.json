@@ -1,0 +1,28 @@
+{
+  "id": "enforcement-lifetimes",
+  "origin": "operator",
+  "operator_words": "enforcements can be also no expiration but thats a setting by default they expire 7 days",
+  "ordered_at": "2027-01-02",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine",
+  "behaviour": "Only enforcements have a time to live. An enforcement ends seven days after it is set unless a setting on that one enforcement says otherwise: any time up to 90 days, or never to expire as a setting of its own. A time above 90 days is refused with a line that names both ways. More than seven days and never are the operator's to set. The setting is given with --ttl or --never on the command line, with the enforcement_ttl tool, and as never_expires in the file kept in git. The list shows an enforcement that never expires as such, and it still stands with the clock years ahead while one without the setting ends after seven days. An entry already kept with a longer end is not cut short.",
+  "seam": "scripts.ttl never, within_max and expired, hooks.context.enforcement set_ttl, set_never, load_all_enforcements and expire_runtime, the agentihooks enforcement command in scripts.enforcement_cli, the enforcement_ttl and enforcement_list tools in hooks.mcp.enforcement, and scripts.feature_checks.enforcement_lifetimes holds, registered as enforcement-lifetimes-hold",
+  "semgrep_rule": "feature-enforcement-lifetimes",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.enforcement_lifetimes"
+  ],
+  "tests": [
+    "tests/test_enforcement_lifetimes.py::test_without_a_setting_an_enforcement_ends_after_seven_days",
+    "tests/test_enforcement_lifetimes.py::test_the_operator_sets_ninety_days_on_one",
+    "tests/test_enforcement_lifetimes.py::test_ninety_one_days_is_refused_with_both_ways_named",
+    "tests/test_enforcement_lifetimes.py::test_never_is_a_setting_of_its_own_and_stands_years_later",
+    "tests/test_enforcement_lifetimes.py::test_an_agent_sets_neither_never_nor_more_than_seven_days",
+    "tests/test_enforcement_lifetimes.py::test_never_and_a_time_to_live_together_are_refused",
+    "tests/test_enforcement_lifetimes.py::test_never_in_the_file_kept_in_git_stands_and_a_kept_longer_end_is_not_cut",
+    "tests/test_enforcement_lifetimes.py::test_the_tool_sets_a_time_up_to_ninety_days_or_never_on_one",
+    "tests/test_enforcement_lifetimes.py::test_the_tool_refuses_an_agent_never_and_more_than_seven_days",
+    "tests/test_enforcement_lifetimes.py::test_the_tool_list_shows_an_enforcement_that_never_expires",
+    "tests/test_enforcement_lifetimes.py::test_the_live_check_is_registered_and_fails_once_a_lifetime_is_lost"
+  ]
+}

@@ -1,0 +1,41 @@
+rules:
+  - id: feature-enforcement-lifetimes
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2027-01-02, an enforcement ends after seven days by default, any time up to 90 days can be set on one,
+      and never to expire is a setting of its own: set_ttl must pass the time through ttl.within_max, set_never must
+      refuse anyone but the operator, and expired must let an entry set to never expire stand.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def set_ttl(...):
+                ...
+          - pattern-not: |
+              def set_ttl(...):
+                ...
+                $END = ttl.ends_at($AT, ttl.within_max($TTL), operator=$OPERATOR)
+                ...
+      - patterns:
+          - pattern: |
+              def set_never(...):
+                ...
+          - pattern-not: |
+              def set_never(...):
+                ...
+                if not operator:
+                    raise EnforcementError(ttl.NEVER_REFUSAL)
+                ...
+      - patterns:
+          - pattern: |
+              def expired(...):
+                ...
+          - pattern-not: |
+              def expired($ENTRY, $NOW):
+                ...
+                return not never($ENTRY) and ends($ENTRY) <= $NOW
+    paths:
+      include:
+        - /hooks/context/enforcement.py
+        - /scripts/ttl.py
+        - 'enforcement-lifetimes.test.py'

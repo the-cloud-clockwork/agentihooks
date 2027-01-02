@@ -20,6 +20,7 @@ PROFILES: dict[str, dict[str, str]] = {
     "publish-charts": {"actions": "read", "checks": "read", "contents": "read", "packages": "write"},
     "publish-pages": {"contents": "read", "id-token": "write", "pages": "write"},
 }
+APP_PROFILES: dict[str, dict[str, str]] = {"lab-flake-checks": {"contents": "read", "checks": "read"}}
 CALLER = "caller"
 APPS = {"TCC_CI_CLIENT_ID": "TCC_CI_APP_PRIVATE_KEY", "AGENTICORE_APP_ID": "AGENTICORE_APP_PRIVATE_KEY"}
 SECRETS = frozenset(
@@ -218,7 +219,7 @@ def _named(value: object) -> str | None:
     return match.group(1) if match else None
 
 
-def _minted(step: Mapping[Any, Any], held: Authority | None) -> bool:
+def _minted(step: Mapping[Any, Any], held: Authority | None, permissions: Mapping[str, str] | None = None) -> bool:
     inputs = _mapping(step.get("with"))
     scope = {
         str(key).removeprefix("permission-"): value
@@ -226,7 +227,7 @@ def _minted(step: Mapping[Any, Any], held: Authority | None) -> bool:
         if str(key).startswith("permission-")
     }
     pair = (_named(inputs.get("client-id", inputs.get("app-id"))), _named(inputs.get("private-key")))
-    granted = held.permissions if held else {}
+    granted = permissions if permissions is not None else held.permissions if held else {}
     return (
         bool(scope)
         and all(
@@ -260,7 +261,12 @@ def _execution_problems(name: str, job: Mapping[Any, Any], held: Authority | Non
     problems: list[str] = []
     if (held is None or held.privileged) and not _behind_guard(job):
         problems.append(f"{name}: secret or write authority runs only behind the trusted admission guard")
-    if not all(_minted(step, held) for step in _steps(job) if str(step.get("uses", "")).startswith(MINT)):
+    profile = APP_PROFILES["lab-flake-checks"] if lab_flakes_allowed(name, job) else None
+    if not all(
+        _minted(step, held, profile if step.get("if") == LAB_FLAKE_GUARD and step.get("id") == "app-token" else None)
+        for step in _steps(job)
+        if str(step.get("uses", "")).startswith(MINT)
+    ):
         problems.append(
             f"{name}: an execution App token comes from an existing App pair and names permissions within its profile"
         )

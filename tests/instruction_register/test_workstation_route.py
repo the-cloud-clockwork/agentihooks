@@ -218,7 +218,6 @@ def test_successful_note_command_keeps_output_and_source(
             "text": "guidance because useful",
             "at": 10,
             "maturity": "insight",
-            "ends_at": 604_800_010,
         }
     ]
 

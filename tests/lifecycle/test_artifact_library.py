@@ -1,5 +1,7 @@
+import json
 from pathlib import Path
 from unittest.mock import Mock
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -17,6 +19,50 @@ def test_missing_configuration_keeps_the_local_contract(monkeypatch: pytest.Monk
     page = {"url": "http://127.0.0.1:8767/pages/local"}
     assert library.save_remote(page) is page
     publish.assert_not_called()
+
+
+@pytest.mark.feature("durable-html-pages")
+def test_search_uses_ranked_sections_and_returns_current_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    matches = {"mode": "semantic", "truncated": False, "items": [{"slug": "b"}, {"slug": "removed"}, {"slug": "a"}]}
+    items = [{"kind": "file", "slug": "a"}, {"kind": "file", "slug": "b", "url": "https://example.org/a/b"}]
+    fetch = Mock(side_effect=[json.dumps(matches).encode(), json.dumps(items).encode()])
+    monkeypatch.setattr(library, "request", fetch)
+    filters = {"start": "2026-12-01", "metadata": {"repository": "studio"}}
+    assert json.loads(library.search("knobs", filters)) == [items[1], items[0]]
+    first, second = fetch.call_args_list
+    assert first.args[:2] == ("POST", "/search")
+    assert json.loads(first.args[2]) == {"query": "knobs", "filters": filters}
+    assert second.args == ("GET", "/items")
+
+
+@pytest.mark.feature("durable-html-pages")
+def test_rerender_keeps_the_same_source_and_targets_updates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    page = tmp_path / "index.html"
+    page.write_text("<h1>Preview</h1>")
+    request = Mock(return_value=b"{}")
+    monkeypatch.setattr(library, "request", request)
+
+    def send(identifier: str, title: str, repo: str) -> dict[str, list[str]]:
+        library.publish(
+            {
+                "id": identifier,
+                "file": str(page),
+                "source": f"/.render-{identifier}/index.html",
+                "title": title,
+                "repository": repo,
+                "seat": "",
+                "date": "2027-01-01T10:00:00Z",
+                "update_slug": "original",
+            }
+        )
+        return parse_qs(urlsplit(request.call_args.args[1]).query)
+
+    first = send("one", "OBS cheat sheet", "studio")
+    second = send("two", "obs  CHEAT sheet", "studio")
+    assert first["source"] == second["source"]
+    assert second["legacy_source"] == ["page-two"]
+    assert second["slug"] == ["original"]
+    assert send("three", "OBS cheat sheet", "different")["source"] != first["source"]
 
 
 @pytest.mark.feature("durable-html-pages")

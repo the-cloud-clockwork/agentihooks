@@ -1505,7 +1505,7 @@ jobs:
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
       - name: Mint the token that reads the dev coverage
-        id: dev-token
+        id: app-token
         if: &reused-coverage needs.split.outputs.run != '' && needs.split.outputs.reused != '0' && matrix.python-version == '3.12' && github.event_name != 'merge_group'
         uses: actions/create-github-app-token@v3.2.0
         with:
@@ -1514,46 +1514,36 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-actions: read
 
-      - name: Download this shard's dev coverage
+      # The tests read none of it, so it loads beside them. The background process gets the signed address, never the token.
+      - name: Start the download of this shard's dev coverage
         if: *reused-coverage
-        id: download-this-shards-dev-coverage
+        id: start-dev-coverage
         continue-on-error: true
-        uses: actions/download-artifact@v8.0.2
-        with: &unit-download-this-shards-dev-coverage
-          name: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
-          run-id: ${{ needs.split.outputs.run }}
-          github-token: ${{ steps.dev-token.outputs.token }}
-          path: ${{ runner.temp }}/dev-coverage
-
-      - name: Download this shard's dev coverage, wait before attempt 2
-        if: steps.download-this-shards-dev-coverage.outcome == 'failure'
-        shell: bash
-        run: |
-          echo "::warning::Download this shard's dev coverage failed, as an artifact service outage does; retrying it once in 30 seconds."
-          sleep 30
-
-      - name: Download this shard's dev coverage, attempt 2
-        if: steps.download-this-shards-dev-coverage.outcome == 'failure'
-        uses: actions/download-artifact@v8.0.2
-        with: *unit-download-this-shards-dev-coverage
-
-      # Sonar and the ratchet grade the whole suite, so the reused tests carry their dev coverage and page captures.
-      # The grader that planned the reuse filters it, so a change cannot move dev coverage onto its own lines.
-      - name: Keep the reused tests' dev coverage
-        if: *reused-coverage
         env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ARTIFACT: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
-          COMMIT: ${{ needs.split.outputs.commit }}
-          GRADER: ${{ github.event_name == 'pull_request' && 'origin/dev' || github.event.inputs.head || github.sha }}
-          REPORTS: ${{ github.event_name == 'workflow_dispatch' && format('{0}/dep-inputs', github.workspace) || '' }}
+          RECORD_RUN: ${{ needs.split.outputs.run }}
         run: |
-          git worktree add --detach "$RUNNER_TEMP/grader" "$GRADER"
-          cd "$RUNNER_TEMP/grader"
-          python -m scripts.reused_coverage --repo "$GITHUB_WORKSPACE" --head HEAD \
-            --coverage "$RUNNER_TEMP/dev-coverage/.coverage" --commit "$COMMIT" \
-            --reused "$GITHUB_WORKSPACE/reused.json" --out "$GITHUB_WORKSPACE/reused-coverage/.coverage" \
-            --captures "$RUNNER_TEMP/dev-coverage/js-coverage" --captures-out "$GITHUB_WORKSPACE/js-coverage" \
-            ${REPORTS:+--inputs "$RUNNER_TEMP/dev-coverage/dep-inputs" --inputs-out "$REPORTS"}
+          folder="$RUNNER_TEMP/dev-coverage-early"
+          mkdir -p "$folder"
+          listed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RECORD_RUN/artifacts?name=$ARTIFACT&per_page=100" \
+            --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | select(. != null) | "\(.id) \(.digest)"')
+          [[ -n "$listed" ]]
+          read -r id digest <<< "$listed"
+          url=$(curl -fsS --max-time 30 -o /dev/null -w '%{redirect_url}' -H @- \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" <<< "Authorization: Bearer $GH_TOKEN")
+          [[ -n "$url" ]]
+          env -u GH_TOKEN DIGEST="${digest#sha256:}" FOLDER="$folder" bash -c '
+            status=0
+            {
+              curl -fsS --speed-limit 1000 --speed-time 30 --max-time 600 -o "$FOLDER/archive.zip" -K - &&
+                sha256sum --check --quiet - <<< "$DIGEST  $FOLDER/archive.zip" &&
+                python3 -I -m zipfile -e "$FOLDER/archive.zip" "$FOLDER/content"
+            } || status=$?
+            echo "$status" > "$FOLDER/status.next"
+            mv "$FOLDER/status.next" "$FOLDER/status"
+          ' <<< "url = \"$url\"" > "$folder/log" 2>&1 &
+          echo "pid=$!" >> "$GITHUB_OUTPUT"
 
       # Page tests drive Chromium; the coverage shards run them so the page JavaScript they reach is measured.
       - name: Install the pinned nats server for the bus backend tests
@@ -1616,6 +1606,64 @@ jobs:
             elapsed.json
           retention-days: 14
 
+      - name: Take this shard's dev coverage
+        if: &carried-coverage ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') && needs.split.outputs.run != '' && needs.split.outputs.reused != '0' && matrix.python-version == '3.12' && github.event_name != 'merge_group' }}
+        id: take-dev-coverage
+        env:
+          DOWNLOAD_PID: ${{ steps.start-dev-coverage.outputs.pid }}
+        run: |
+          folder="$RUNNER_TEMP/dev-coverage-early"
+          while (( SECONDS < 600 )) && [[ ! -s "$folder/status" ]] && grep -q '^State:[[:space:]]*[^ZX[:space:]]' "/proc/$DOWNLOAD_PID/status" 2> /dev/null; do sleep 0.2; done
+          if [[ -s "$folder/status" && "$(< "$folder/status")" == 0 ]]; then
+            mv "$folder/content" "$RUNNER_TEMP/dev-coverage"
+            echo "arrived=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::This shard's dev coverage did not arrive beside the tests; downloading it now."
+            cat "$folder/log" 2> /dev/null || true
+          fi
+
+      - name: Download this shard's dev coverage
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') && steps.take-dev-coverage.outputs.arrived != 'true' && needs.split.outputs.run != '' && needs.split.outputs.reused != '0' && matrix.python-version == '3.12' && github.event_name != 'merge_group' }}
+        id: download-this-shards-dev-coverage
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &unit-download-this-shards-dev-coverage
+          name: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
+          run-id: ${{ needs.split.outputs.run }}
+          github-token: ${{ steps.app-token.outputs.token }}
+          path: ${{ runner.temp }}/dev-coverage
+
+      - name: Download this shard's dev coverage, wait before attempt 2
+        if: steps.download-this-shards-dev-coverage.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download this shard's dev coverage failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download this shard's dev coverage, attempt 2
+        if: steps.download-this-shards-dev-coverage.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *unit-download-this-shards-dev-coverage
+
+      # Sonar and the ratchet grade the whole suite, so the reused tests carry their dev coverage and page captures.
+      # The grader that planned the reuse filters it, so a change cannot move dev coverage onto its own lines.
+      - name: Keep the reused tests' dev coverage
+        if: *carried-coverage
+        id: carry
+        env:
+          ARTIFACT: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
+          COMMIT: ${{ needs.split.outputs.commit }}
+          GRADER: ${{ github.event_name == 'pull_request' && 'origin/dev' || github.event.inputs.head || github.sha }}
+          REPORTS: ${{ github.event_name == 'workflow_dispatch' && format('{0}/dep-inputs', github.workspace) || '' }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/grader" "$GRADER"
+          cd "$RUNNER_TEMP/grader"
+          python -m scripts.reused_coverage --repo "$GITHUB_WORKSPACE" --head HEAD \
+            --coverage "$RUNNER_TEMP/dev-coverage/.coverage" --commit "$COMMIT" \
+            --reused "$GITHUB_WORKSPACE/reused.json" --out "$GITHUB_WORKSPACE/reused-coverage/.coverage" \
+            --captures "$RUNNER_TEMP/dev-coverage/js-coverage" --captures-out "$GITHUB_WORKSPACE/js-coverage" \
+            ${REPORTS:+--inputs "$RUNNER_TEMP/dev-coverage/dep-inputs" --inputs-out "$REPORTS"}
+
       - name: Check the coverage database
         if: matrix.python-version == '3.12'
         run: |
@@ -1638,22 +1686,24 @@ jobs:
           retention-days: 7
 
       - name: Build this shard's part of the test dependency manifest
-        if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch' && (success() || (failure() && steps.tests.outputs.status == '1'))
+        if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch' && (success() || (failure() && steps.tests.outputs.status == '1' && steps.carry.outcome != 'failure'))
         env:
           ENVIRONMENT: ${{ steps.day.outputs.key }}
           GRADED: ${{ github.event.inputs.head || github.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/dep-part"
-          databases=(.coverage)
-          if [[ -f reused-coverage/.coverage ]]; then databases+=(reused-coverage/.coverage); fi
-          python -m coverage combine --keep --rcfile=.github/coverage/coverage.ini \
-            --data-file="$RUNNER_TEMP/dep-part/.coverage" "${databases[@]}"
-          python -m scripts.dep_manifest build --partial --coverage "$RUNNER_TEMP/dep-part/.coverage" --inputs dep-inputs --root . \
+          database=.coverage
+          if [[ -f reused-coverage/.coverage ]]; then
+            database="$RUNNER_TEMP/dep-part/.coverage"
+            python -m coverage combine --keep --rcfile=.github/coverage/coverage.ini \
+              --data-file="$database" .coverage reused-coverage/.coverage
+          fi
+          python -m scripts.dep_manifest build --partial --coverage "$database" --inputs dep-inputs --root . \
             --commit "$GRADED" --environment "$ENVIRONMENT" --out "$RUNNER_TEMP/dep-part/manifest.json" \
             --packed "$RUNNER_TEMP/dep-part/part.json"
 
       - name: Upload this shard's part of the test dependency manifest
-        if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch' && (success() || (failure() && steps.tests.outputs.status == '1'))
+        if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch' && (success() || (failure() && steps.tests.outputs.status == '1' && steps.carry.outcome != 'failure'))
         uses: ./.github/actions/retry-upload
         with:
           name: dep-part-${{ matrix.python-version }}-${{ matrix.shard }}
@@ -1707,7 +1757,7 @@ jobs:
           retention-days: 14
 
       - name: Summarize the executed lines
-        if: matrix.python-version == '3.12' && (success() || failure() && github.event_name == 'workflow_dispatch' && steps.tests.outcome == 'failure' && hashFiles('.coverage') != '')
+        if: matrix.python-version == '3.12' && (success() || failure() && github.event_name == 'workflow_dispatch' && steps.tests.outcome == 'failure' && steps.carry.outcome != 'failure' && hashFiles('.coverage') != '')
         run: |
           databases=(.coverage)
           if [[ -f reused-coverage/.coverage ]]; then databases+=(reused-coverage/.coverage); fi
@@ -3969,6 +4019,29 @@ jobs:
         if: steps.export-lab-flakes.outcome == 'skipped'
         shell: bash
         run: echo "::warning::Lab export is restricted to a trusted default branch dispatch; grading the available Actions reports." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Mint a lab flake checks read token
+        id: app-token
+        if: *flake-budget-lab-guard
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+          permission-checks: read
+
+      - name: Read lab flakes from GitHub checks
+        if: *flake-budget-lab-guard
+        shell: bash
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          LAB_APP: ${{ vars.AGENTIHOOKS_LAB_APP }}
+        run: |
+          if ! timeout 60s uv run --frozen --no-dev agentihooks ci lab flakes --github-repository "$GITHUB_REPOSITORY" --github-app "$LAB_APP" --out "$HOME/flake-reports/lab" >/dev/null 2>&1; then
+            echo "::warning::No recent trusted lab flake snapshot could be read from GitHub; grading the available reports." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Count flaky tests over seven days
         shell: bash

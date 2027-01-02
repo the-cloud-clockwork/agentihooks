@@ -2,8 +2,8 @@
   "id": "quiet-gate-knows-steady-work",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-quiet-gate-knows-steady-work",
-  "behaviour": "An agent whose tool calls keep bringing new results, at most ten minutes apart, is never flagged quiet: the hook after each call puts the time of that work on the shared progress mark and the quiet pass counts from it. A repeated answer, a call with no result, talk to the swarm and a lone call now and then are no steady work, so silence and polling are still flagged after thirty minutes, and the health findings keep their own clock. A named wait takes a standing flag off the shared mark and off the agent's machine when it is declared. The condition is renewed, still recording only.",
-  "seam": "hooks.context.swarm_heartbeat worked, scripts.gates.quiet quiet_pass and lift, scripts.swarm.idle declare_wait, profiles/package/condition-ends.json",
+  "behaviour": "An agent whose tool calls keep bringing new results, at most ten minutes apart, is never flagged quiet: the hook after each call puts the time of that work on the shared progress mark and the quiet pass counts from it. A repeated answer, a call with no result, talk to the swarm and a lone call now and then are no steady work, so silence and polling are still flagged after thirty minutes, and the health findings keep their own clock. A named wait takes a standing flag off the shared mark and off the agent's machine when it is declared. The condition never ends, still recording only.",
+  "seam": "hooks.context.swarm_heartbeat worked, scripts.gates.quiet quiet_pass and lift, scripts.swarm.idle declare_wait, hooks.context.conditions scan_layers",
   "tests": [
     "tests/gates/test_quiet_steady.py::test_the_replayed_agent_that_never_paused_is_not_flagged_at_any_of_its_five_recorded_calls",
     "tests/gates/test_quiet_steady.py::test_an_agent_that_stops_after_steady_work_is_flagged_thirty_minutes_after_its_last_new_result",
@@ -17,6 +17,6 @@
     "tests/gates/test_quiet_steady.py::test_a_wait_that_names_nothing_leaves_the_flag",
     "tests/gates/test_quiet_steady.py::test_a_wait_declared_while_the_pass_runs_is_not_flagged",
     "tests/swarm/test_quiet_steady_check.py::test_the_steady_work_check_fails_once_work_is_not_noted_or_a_wait_leaves_the_flag",
-    "tests/hooks/test_condition_ends.py::test_the_quiet_condition_still_records_after_the_last_day_of_december"
+    "tests/hooks/test_conditions_never_end.py::test_the_quiet_condition_still_records_years_later"
   ]
 }
