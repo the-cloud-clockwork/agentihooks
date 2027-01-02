@@ -70,6 +70,7 @@ class Replay:
 
         self.setup, self.patch, self.home = setup, monkeypatch, home
         self.store, self.slug, self.now = setup.store, setup.config.slug, lease.now_ms(setup.store)
+        monkeypatch.setattr(seat_crons, "scheduler", lambda slug: seat_crons.document(setup.store, slug))
         self.live: set[str] = set()
         monkeypatch.setenv(controller.POD_NAME, "agentihooks-swarm-controller-0")
         monkeypatch.setenv("SWARM_HIVE_ID", "controller-pod")
