@@ -160,11 +160,9 @@ def test_a_unit_part_ends_with_its_coverage_handed_over_or_fails() -> None:
     assert start["if"] == "matrix.python-version == '3.12'"
     assert start["continue-on-error"] is True
     assert start["with"]["github-token"] == "none"
-    assert take["if"] == "${{ !cancelled() && steps.start-coverage.outcome != 'skipped' }}"
-    assert retried["if"] == (
-        "${{ !cancelled() && steps.start-coverage.outcome != 'skipped' "
-        "&& steps.take-coverage.outputs.arrived != 'true' }}"
-    )
+    ran = "!cancelled() && (steps.start-coverage.outcome == 'success' || steps.start-coverage.outcome == 'failure')"
+    assert take["if"] == f"${{{{ {ran} }}}}"
+    assert retried["if"] == f"${{{{ {ran} && steps.take-coverage.outputs.arrived != 'true' }}}}"
     assert "continue-on-error" not in take and "continue-on-error" not in retried
     assert (start["id"], take["id"]) == ("start-coverage", "take-coverage")
     assert start["env"]["ARTIFACT"] == take["env"]["ARTIFACT"] == retried["with"]["name"]
