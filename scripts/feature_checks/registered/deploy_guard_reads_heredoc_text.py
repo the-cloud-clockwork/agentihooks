@@ -14,6 +14,9 @@ NOTES = (
 FORMS = (
     "{deploy}",
     "bash -c '{deploy}'",
+    "ssh build-host {deploy}",
+    "docker exec app {deploy}",
+    "kubectl exec pod -- {deploy}",
     "bash <<'RUN'\n{deploy}\nRUN\n",
     "ssh build-host <<'RUN'\n{deploy}\nRUN\n",
     "ssh build-host bash -s <<'RUN'\n{deploy}\nRUN\n",
