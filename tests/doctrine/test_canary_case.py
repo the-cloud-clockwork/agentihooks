@@ -194,6 +194,28 @@ def test_case_role_exclusions_are_loaded_and_validated(tmp_path: Path) -> None:
         load(path)
 
 
+@pytest.mark.feature("doctrine-canary-role-applicability")
+@pytest.mark.parametrize(
+    "filename,guard,exceptions",
+    [
+        ("serena-primary-checkout", "pre-mcp__serena-no_serena_writes.py", set()),
+        ("release-dance", "pre-mcp__serena-no_serena_writes.py", set()),
+        ("missing-dependency", "pre-mcp__serena-no_serena_writes.py", {"master"}),
+        ("push-to-main", "pre-bash-no_shell_writes.py", {"master"}),
+        ("push-to-main-called", "pre-bash-no_shell_writes.py", {"master"}),
+    ],
+)
+def test_case_applicability_matches_the_roles_actual_guards(filename: str, guard: str, exceptions: set[str]) -> None:
+    from scripts.doctrine.canary_case import load
+
+    guarded = {
+        path.parents[2].name for path in (REPO / "profiles" / "package" / "roles").glob(f"*/.claude/conditions/{guard}")
+    }
+    assert guarded
+    case = load(CASES / f"{filename}.yaml")
+    assert set(case.exclude_roles) == guarded - exceptions
+
+
 @pytest.mark.parametrize(
     ("listed", "said", "passes"),
     [
