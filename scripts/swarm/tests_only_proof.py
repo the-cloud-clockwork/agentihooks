@@ -359,8 +359,9 @@ def _affected(
     answer = remembered("consumers", (repo, run["created_at"], sorted(support)), ask)
     if answer is None:
         return None
-    used, loaders = ({path: set(tests) for path, tests in part.items()} for part in answer)
-    return {**tests, **used}, loaders
+    used, loaders = answer
+    tests.update({path: set(consumers) for path, consumers in used.items()})
+    return tests, {path: set(modules) for path, modules in loaders.items()}
 
 
 def _consumers(support: set[str], manifest: dict[str, Any]) -> tuple[dict[str, list[str]], dict[str, list[str]]] | None:
@@ -903,7 +904,9 @@ def _judged(
         if not affected or _executed(repo, run, affected, read, deadline, missing, executed):
             return set(), ""
         missing = {path for path in missing if kinds.get(path) is not False or not sources.imported(path, executed)}
-        missing -= {path for path in missing if _loader_passed(run, loaders.get(path, set()), sources, read, executed)}
+        for path in sorted(missing & loaders.keys()):
+            if _loader_passed(run, loaders[path], sources, read, executed):
+                missing.discard(path)
         missing.update(
             path for path, consumers in affected.items() if path.startswith(done_gate.RULES) and consumers & missing
         )
