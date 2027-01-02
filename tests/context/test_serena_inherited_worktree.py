@@ -104,3 +104,17 @@ def test_primary_checkout_stays_refused(inherited: tuple[Path, Path, Path]) -> N
     primary, root, _ = inherited
     with pytest.raises(BlockAction, match="another checkout"):
         deletion(root, primary)
+
+
+@pytest.mark.feature("inherited-worktree-python-deletion")
+def test_another_worktree_stays_refused(inherited: tuple[Path, Path, Path]) -> None:
+    primary, root, _ = inherited
+    other = root.with_name("engineer-323133-18496")
+    other.mkdir()
+    admin = primary / ".git" / "worktrees" / other.name
+    admin.mkdir()
+    (admin / "HEAD").write_text("ref: refs/heads/another-task\n")
+    (other / ".git").write_text(f"gitdir: {admin}\n")
+    (other / "mod.py").write_text("x = 1\n")
+    with pytest.raises(BlockAction, match="another checkout"):
+        deletion(primary, other)
