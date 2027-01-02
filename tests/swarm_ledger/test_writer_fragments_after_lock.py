@@ -122,6 +122,12 @@ def measured(patch: pytest.MonkeyPatch, target: Any, repo: Any, delay: float = 0
     return result
 
 
+def burn() -> None:
+    ends = time.thread_time() + 0.55
+    while time.thread_time() < ends:
+        pass
+
+
 def rehearsed(repo: Any, operation: dict[str, Any]) -> None:
     """The gate reuses a pass by the functions its tracer saw, so each operation measured untraced also runs traced."""
     with TemporaryDirectory(dir=repo.path.parent) as folder:
@@ -170,9 +176,7 @@ def test_a_writer_slowed_inside_its_lock_is_refused(tmp_path: Path, monkeypatch:
     repo, apply = seeded(tmp_path / sqlite.DATABASE, SMALL), mutation.apply
 
     def slow(*args: Any, **kwargs: Any) -> Any:
-        ends = time.thread_time() + 0.55
-        while time.thread_time() < ends:
-            pass
+        burn()
         return apply(*args, **kwargs)
 
     monkeypatch.setattr(mutation, "apply", slow)
@@ -186,21 +190,19 @@ def test_what_the_test_process_adds_is_not_the_writers_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cost: str
 ) -> None:
     repo, apply = seeded(tmp_path / sqlite.DATABASE, SMALL), mutation.apply
-    tracer, thresholds, armed = sys.gettrace(), gc.get_threshold(), False
-
-    def burn() -> None:
-        ends = time.thread_time() + 0.55
-        while time.thread_time() < ends:
-            pass
+    tracer, thresholds, armed, burned = sys.gettrace(), gc.get_threshold(), False, 0
 
     def traced(frame: FrameType, event: str, _: object) -> None:
+        nonlocal burned
         if event == "call" and frame.f_code is apply.__code__:
+            burned += 1
             burn()
 
     def collected(phase: str, _: dict[str, int]) -> None:
-        nonlocal armed
+        nonlocal armed, burned
         if armed and phase == "start":
             armed = False
+            burned += 1
             burn()
 
     def applied(*args: Any, **kwargs: Any) -> Any:
@@ -226,6 +228,7 @@ def test_what_the_test_process_adds_is_not_the_writers_time(
             gc.callbacks.remove(collected)
         else:
             sys.settrace(tracer)
+    assert burned
 
 
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
