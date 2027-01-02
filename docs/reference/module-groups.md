@@ -239,7 +239,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Brain binding and task context
 
 - `scripts/swarm`: `brain_binding`, `brain_place`, `context_view`
-- `scripts/tick/steps`: `knowledge`
+- `scripts/tick/steps`: `knowledge`, `note_index`
 
 ### Task claims and readiness
 
