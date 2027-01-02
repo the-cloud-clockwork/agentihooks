@@ -17,13 +17,13 @@ def _declared(root: Path, revision: str) -> dict[str, Any]:
     return json.loads(publish.git(root, "show", f"{revision}:{REGISTRY}"))["writer-lock"]
 
 
-def _same(root: Path, head: str, declared: dict[str, Any]) -> bool:
+def _same(root: Path, head: str, declared: dict[str, Any], paths: list[str]) -> bool:
     try:
         if _declared(root, head) != declared:
             return False
         return (
             subprocess.run(
-                ["git", "diff", "--quiet", head, "HEAD", "--", *declared["paths"]], cwd=root, capture_output=True
+                ["git", "diff", "--quiet", head, "HEAD", "--", *paths], cwd=root, capture_output=True
             ).returncode
             == 0
         )
@@ -31,7 +31,9 @@ def _same(root: Path, head: str, declared: dict[str, Any]) -> bool:
         return False
 
 
-def _proof(root: Path, repository: tuple[str, str], branch: str, declared: dict[str, Any]) -> tuple[str, str]:
+def _proof(
+    root: Path, repository: tuple[str, str], branch: str, declared: dict[str, Any], paths: list[str]
+) -> tuple[str, str]:
     head = publish.git(root, "rev-parse", "HEAD")
     refs = {branch, f"{branch}-{head[:12]}"}
     query = urlencode({"event": "workflow_dispatch", "per_page": 100})
@@ -40,7 +42,7 @@ def _proof(root: Path, repository: tuple[str, str], branch: str, declared: dict[
     for run in runs:
         if run["head_branch"] not in refs or run["event"] != "workflow_dispatch":
             continue
-        if not _same(root, run["head_sha"], declared):
+        if not _same(root, run["head_sha"], declared, paths):
             continue
         green = run["status"] == "completed" and run["conclusion"] == "success"
         return ("green" if green else run["conclusion"] or run["status"], run["html_url"])
@@ -48,7 +50,10 @@ def _proof(root: Path, repository: tuple[str, str], branch: str, declared: dict[
 
 
 def require(root: Path, base: str) -> None:
-    if not (root / REGISTRY).is_file():
+    existed = (
+        subprocess.run(["git", "cat-file", "-e", f"{base}:{REGISTRY}"], cwd=root, capture_output=True).returncode == 0
+    )
+    if not existed and not (root / REGISTRY).is_file():
         return
     branch = publish.git(root, "branch", "--show-current")
     head = publish.git(root, "rev-parse", "HEAD")
@@ -61,13 +66,15 @@ def require(root: Path, base: str) -> None:
     )
     try:
         declared = _declared(root, "HEAD")
-        names = publish.git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD", "--", *declared["paths"])
+        previous = _declared(root, base) if existed else declared
+        paths = sorted(set(declared["paths"]) | set(previous["paths"]))
+        names = publish.git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD", "--", *paths)
         if not names:
             return
         repository = publish_queue.github(publish.git(root, "remote", "get-url", "origin"))
         if repository is None:
             raise SwarmError("the origin is not a GitHub repository")
-        state, link = _proof(root, repository, branch, declared)
+        state, link = _proof(root, repository, branch, declared, paths)
         if state == "green":
             return
         reason = f"{state} writer lock proof" + (f", {link}" if link else "")

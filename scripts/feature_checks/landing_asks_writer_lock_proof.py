@@ -7,6 +7,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
 from scripts.swarm import naming
 from scripts.swarm.store import SwarmError
@@ -61,7 +62,8 @@ def _scenario(folder: Path) -> bool:
     _commit(root, ".github/input-keys.json", json.dumps({"writer-lock": {"paths": ["scripts"]}}))
     _commit(root, "scripts/input.txt", "base\n")
     _git(root, "push", "-q", "origin", "HEAD:dev")
-    branch, slug = naming.worktree(os.environ), naming.small_slug(os.environ)
+    session = {**os.environ, "CLAUDE_CODE_SESSION_ID": str(uuid4())}
+    branch, slug = naming.worktree(session), naming.small_slug(session)
     _git(root, "checkout", "-qb", branch)
     with (
         patch.object(landing, "_asked", return_value=None),
