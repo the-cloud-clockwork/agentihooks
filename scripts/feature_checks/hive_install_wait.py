@@ -18,13 +18,15 @@ def holds() -> bool:
     from scripts.hub import slots
     from scripts.inbox.store import now_ms
     from scripts.swarm import fresh_proof, idle, naming, waits
-    from scripts.swarm.store import PREFIX, AgentRecord, RedisStore, SwarmConfig, SwarmError
+    from scripts.swarm.store import PREFIX, AgentRecord, SwarmError
 
-    store: Any = RedisStore(fresh_proof.memory_client())
     name = naming.build("engineer", "999999", 1)
-    store.create(SwarmConfig(SLUG, "https://github.com/example/project", 1, 0))
-    seated = AgentRecord(name, "eng", "task", seat=f"eng-1@{SLUG}", state="running", started_at=1, hive=HIVE)
-    store.start_execution(SLUG, seated)
+    agent = AgentRecord(name, "eng", "task")
+
+    def named(_slug: str, _names: list[str]) -> list[AgentRecord]:
+        return [agent]
+
+    store: Any = SimpleNamespace(redis=fresh_proof.memory_client(), agents_named=named)
     here = [HIVE]
     subjects: list[str] = []
 
@@ -49,9 +51,13 @@ def holds() -> bool:
     def host(*_: object) -> str:
         return HIVE
 
+    def resolve(_registry: object, given: str) -> str:
+        return given
+
     with (
         patch.object(scope, "member", member),
         patch.object(scope, "host", host),
+        patch.object(naming.NameRegistry, "resolve", resolve),
         patch("scripts.events.factory.open_bus", return_value=Mock(request=request)),
     ):
         with patch.object(agent_hives, "hive_of", return_value=HIVE):

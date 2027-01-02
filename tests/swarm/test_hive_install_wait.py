@@ -22,7 +22,7 @@ from tests.hive.member_login import Member
 from tests.hive.test_nats_grant import signer as signer
 from tests.store_double import StoreDouble
 from tests.swarm.client_class import client_class
-from tests.swarm.test_install_wait import COMMIT, NAME, TARGET, receipt
+from tests.swarm.test_install_wait import COMMIT, TARGET, receipt
 
 pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-install-wait-through-hub")]
 AT = 1798678799000
@@ -68,7 +68,7 @@ class Rig:
         self.sides = Sides(monkeypatch)
         self.sides.hive = ""
         self.store = RedisStore(StoreDouble())
-        seat(self.store)
+        self.name = seat(self.store)
         self.login = RedisStore(Member(self.store.redis.server))
         self.hub = Hub(self.sides, self.store)
         monkeypatch.setattr("scripts.events.factory.open_bus", lambda config: self.hub)
@@ -80,25 +80,26 @@ class Rig:
         return {token: json.loads(raw) for token, raw in self.store.redis.hgetall(WAITING).items()}
 
     def held(self) -> dict[str, Any] | None:
-        return idle.wait(self.login.redis, "sw", NAME)
+        return idle.wait(self.login.redis, "sw", self.name)
 
 
-def seat(store: RedisStore) -> None:
+def seat(store: RedisStore) -> str:
     store.create(SwarmConfig(slug="sw", repo="https://github.com/example/project", max_eng=1, max_ci=1))
-    store.start_execution(
-        "sw", AgentRecord(NAME, "eng", "t1", seat="eng-1@sw", state="running", started_at=2000, hive="m1")
-    )
-    agent_hives.place(store, "sw", NAME, "m1")
+    name = store.next_name("sw", "eng", 2000)
+    agent = AgentRecord(name, "eng", "t1", seat="eng-1@sw", state="running", started_at=2000, hive="m1")
+    store.start_execution("sw", agent)
+    agent_hives.place(store, "sw", name, "m1")
+    return name
 
 
 def declare(store: RedisStore, kind: str = "install", target: str = TARGET) -> None:
     cli.cmd_wait(store, Namespace(slug="sw", final=False, inbox=False, on=[[kind, target]], minutes=None, reason=""))
 
 
-def install(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def install(store: RedisStore, name: str, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The workstation installs the commit, then a tick ends the waits it resolved."""
     ledger = Mock()
-    ledger.task.return_value = {"id": "t1", "claimed_by": NAME, "claim_generation": 1}
+    ledger.task.return_value = {"id": "t1", "claimed_by": name, "claim_generation": 1}
     ledger.update_task.side_effect = lambda slug, task, fields, **guards: fields
     monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
     monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
@@ -136,7 +137,7 @@ def test_a_signed_hive_login_waits_for_the_next_install(signer: Any, monkeypatch
         records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
         admin = RedisStore(StoreClient(lambda: records))
         sides.hive = ""
-        seat(admin)
+        name = seat(admin)
         admitter: Any = SimpleNamespace(store=admin)
         slots.serve(hub, admitter=admitter)
         sides.hive = "m1"
@@ -148,8 +149,8 @@ def test_a_signed_hive_login_waits_for_the_next_install(signer: Any, monkeypatch
         with pytest.raises(NotPermitted, match="permissions violation"):
             hive.redis.hset(WAITING, "own", "forbidden")
         sides.hive = ""
-        assert len(install(admin, monkeypatch)) == 1
-        assert idle.wait(admin.redis, "sw", NAME) is None
+        assert len(install(admin, name, monkeypatch)) == 1
+        assert idle.wait(admin.redis, "sw", name) is None
     finally:
         member.close()
         hub.close()
@@ -160,11 +161,11 @@ def test_the_hub_registers_the_wait_the_hive_declared(rig: Rig, monkeypatch: pyt
     declare(rig.login)
     held = rig.held()
     assert held is not None and held["on"] == {"kind": "install", "target": TARGET, "task": "t1"}
-    assert list(rig.waiting().values()) == [{"name": NAME, "task": "t1", "wait": held}]
+    assert list(rig.waiting().values()) == [{"name": rig.name, "task": "t1", "wait": held}]
     assert [subject for subject, _ in rig.hub.sent] == ["slots.sw.m1"]
     rig.sides.hive = ""
-    assert len(install(rig.store, monkeypatch)) == 1
-    assert idle.wait(rig.store.redis, "sw", NAME) is None
+    assert len(install(rig.store, rig.name, monkeypatch)) == 1
+    assert idle.wait(rig.store.redis, "sw", rig.name) is None
 
 
 @pytest.mark.parametrize("why", ["unknown slot operation 'install_wait'", "the store did not answer"])
@@ -196,7 +197,7 @@ def test_the_hub_registers_only_the_standing_install_wait_of_the_senders_own_age
         request["hive"] = "m2"
     elif change == "placement":
         rig.sides.hive = ""
-        agent_hives.place(rig.store, "sw", NAME, "m2")
+        agent_hives.place(rig.store, "sw", rig.name, "m2")
         rig.sides.hive = "m1"
     elif change == "task":
         request["request"]["task"] = "t2"
@@ -204,7 +205,7 @@ def test_the_hub_registers_only_the_standing_install_wait_of_the_senders_own_age
         request["request"]["wait"]["at"] += 1
     elif change == "kind":
         other = {"kind": "task", "target": "t9", "task": "t1"}
-        idle.declare_wait(rig.login.redis, "sw", NAME, AT + 60_000, "", AT, on=other)
+        idle.declare_wait(rig.login.redis, "sw", rig.name, AT + 60_000, "", AT, on=other)
         request["request"]["wait"] = rig.held()
     elif change == "unknown":
         request["request"]["name"] = "engineer@123456-99999"
@@ -231,9 +232,9 @@ def test_the_workstation_registers_its_own_wait_and_asks_no_hub(monkeypatch: pyt
     rig = Rig(monkeypatch)
     rig.sides.hive = ""
     declare(rig.store)
-    assert [entry["name"] for entry in rig.waiting().values()] == [NAME]
+    assert [entry["name"] for entry in rig.waiting().values()] == [rig.name]
     assert rig.hub.sent == []
-    assert len(install(rig.store, monkeypatch)) == 1
+    assert len(install(rig.store, rig.name, monkeypatch)) == 1
 
 
 @pytest.mark.feature("hive-install-wait-through-hub")
