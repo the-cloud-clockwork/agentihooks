@@ -117,12 +117,12 @@ def _ask_hub(slug: str, hive: str, request: dict[str, Any]) -> None:
     except Exception as exc:
         why = str(exc) or type(exc).__name__
         raise SwarmError(
-            f"this hive cannot wait on the next install, the hub did not register it ({why}); "
-            "wait on a time instead, as --on time 2026-12-27T08:15Z"
+            f"no wait on the next install stands, the hub did not confirm it ({why}); "
+            "wait on a time instead with --on time and a date, hour and zone"
         ) from exc
 
 
-def accept(store: Any, slug: str, hive: str, request: dict[str, Any]) -> bool:
+def accept(store: Any, slug: str, hive: str, request: dict[str, Any]) -> None:
     """Register for ``hive`` the install wait that the agent placed on it declared and still holds."""
     from scripts.hive import agent_hives
     from scripts.swarm import idle
@@ -134,12 +134,11 @@ def accept(store: Any, slug: str, hive: str, request: dict[str, Any]) -> bool:
     if agent is None or agent.state in TERMINAL_STATES or agent_hives.hive_of(store, slug, name) != hive:
         raise PermissionError("the install wait needs a live agent placed on the sending hive")
     on: dict[str, Any] = held.get("on") or {}
-    if on.get("kind") != "install" or not task or not task == on.get("task") == agent.task:
+    if on.get("kind") != "install" or not task or on.get("task") != task or agent.task != task:
         raise PermissionError("the install wait needs the agent's own task")
     if idle.wait(store.redis, slug, name) != held:
         raise PermissionError("the agent does not hold this install wait")
     _save(store.redis, slug, {"name": name, "task": task, "wait": held})
-    return True
 
 
 def resolution(redis: Any, slug: str, name: str, held: dict[str, Any]) -> str:

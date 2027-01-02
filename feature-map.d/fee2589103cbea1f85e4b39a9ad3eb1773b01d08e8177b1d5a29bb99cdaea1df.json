@@ -8,7 +8,7 @@
     "tests/swarm/test_hive_install_wait.py::test_a_signed_hive_login_waits_for_the_next_install",
     "tests/swarm/test_hive_install_wait.py::test_the_hub_registers_the_wait_the_hive_declared",
     "tests/swarm/test_hive_install_wait.py::test_a_wait_the_hub_does_not_register_is_ended_and_names_the_wait_on_a_time",
-    "tests/swarm/test_hive_install_wait.py::test_a_silent_hub_leaves_no_wait",
+    "tests/swarm/test_hive_install_wait.py::test_a_hub_whose_answer_is_lost_leaves_no_wait",
     "tests/swarm/test_hive_install_wait.py::test_the_hub_registers_only_the_standing_install_wait_of_the_senders_own_agent",
     "tests/swarm/test_hive_install_wait.py::test_every_other_wait_of_a_hive_asks_no_hub",
     "tests/swarm/test_hive_install_wait.py::test_the_workstation_registers_its_own_wait_and_asks_no_hub",

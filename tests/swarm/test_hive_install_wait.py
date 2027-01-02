@@ -179,12 +179,24 @@ def test_a_wait_the_hub_does_not_register_is_ended_and_names_the_wait_on_a_time(
     assert rig.waiting() == {}
 
 
+@pytest.mark.parametrize("wrote", [False, True])
 @pytest.mark.feature("hive-install-wait-through-hub")
-def test_a_silent_hub_leaves_no_wait(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(rig.hub, "request", Mock(side_effect=TimeoutError("no answer")))
-    with pytest.raises(SwarmError, match="--on time"):
+def test_a_hub_whose_answer_is_lost_leaves_no_wait(rig: Rig, monkeypatch: pytest.MonkeyPatch, wrote: bool) -> None:
+    answer = rig.hub.request
+
+    def lost(subject: str, data: bytes, timeout_ms: int) -> bytes:
+        if wrote:
+            answer(subject, data, timeout_ms)
+        raise TimeoutError("no answer")
+
+    monkeypatch.setattr(rig.hub, "request", lost)
+    with pytest.raises(SwarmError, match="did not confirm it .*--on time"):
         declare(rig.login)
     assert rig.held() is None
+    assert len(rig.waiting()) == wrote
+    rig.sides.hive = ""
+    assert install(rig.store, rig.name, monkeypatch) == []
+    assert rig.waiting() == {}
 
 
 @pytest.mark.parametrize("change", ["hive", "placement", "task", "wait", "kind", "unknown", "finished"])
