@@ -2,11 +2,13 @@
   "id": "shared-fastmcp-rule-session-check",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-shared-rule-once-per-home",
-  "behaviour": "A registered fresh session check renders the start text of every package role and the plain home for Claude and Codex and rejects missing or repeated shared rule headings and every removed doctrine tool spelling.",
+  "behaviour": "A registered fresh session check renders the start text of every package role and the plain home for Claude and Codex and rejects missing or repeated shared rule headings and every removed doctrine tool spelling. It does the same for each profile of the linked bundle whose own file says disclosure on, and leaves the others alone.",
   "seam": "scripts/feature_checks/shared_fastmcp_rule.py through the package doctrine compiler and start text renderer",
   "tests": [
     "tests/doctrine/test_shared_rule_check.py::test_registered_check_renders_all_package_homes",
     "tests/doctrine/test_shared_rule_check.py::test_registered_check_refuses_damaged_start_text",
-    "tests/doctrine/test_shared_rule_check.py::test_registered_check_refuses_an_old_name_in_any_role"
+    "tests/doctrine/test_shared_rule_check.py::test_registered_check_refuses_an_old_name_in_any_role",
+    "tests/doctrine/test_shared_rule_check.py::test_registered_check_renders_each_bundle_profile_that_says_disclosure_on",
+    "tests/doctrine/test_shared_rule_check.py::test_registered_check_leaves_a_bundle_profile_without_the_switch_alone"
   ]
 }
