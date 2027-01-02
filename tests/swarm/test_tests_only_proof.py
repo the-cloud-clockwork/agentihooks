@@ -235,7 +235,7 @@ def test_agentihooks_keeps_its_report_requirement_when_workflow_read_is_missing(
 @pytest.mark.feature("bundle-tests-close-on-push")
 def test_bundle_runtime_file_keeps_its_session_check(bundle: dict[str, Any]) -> None:
     bundle["files"].append({"filename": "profiles/engineer/CLAUDE.md"})
-    assert "fresh_check" in close()
+    assert "registered fresh session check" in close()
 
 
 @pytest.mark.parametrize("evidence", ["passed", "failed-run", "skipped", "missing"])
