@@ -20,7 +20,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict, Unpack
 
 from scripts.aicode_tokens import atomic_write
 from scripts.swarm.lost_runner import home as _agentihooks_home
@@ -33,6 +33,21 @@ TERMINAL = "completed"
 TOKENS = ("GH_TOKEN", "GITHUB_TOKEN")
 TELEMETRY = "GH_TELEMETRY"
 os.environ[TELEMETRY] = "disabled"
+
+
+class _RunOptions(TypedDict, total=False):
+    capture_output: bool
+    check: bool
+    timeout: float
+    text: bool
+    env: dict[str, str]
+    cwd: str | Path
+    input: str | bytes
+    stdout: Any
+    stderr: Any
+    stdin: Any
+    encoding: str
+    errors: str
 
 
 def home() -> Path:
@@ -260,7 +275,7 @@ def rest(
     run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run,
     *,
     on_admitted: Callable[[], None] | None = None,
-    **options: Any,
+    **options: Unpack[_RunOptions],
 ) -> subprocess.CompletedProcess[Any]:
     from scripts import gh_audit, github_response
 
@@ -273,7 +288,7 @@ def rest(
         with pool.limit("github"):
             if on_admitted is not None:
                 on_admitted()
-            signed, settings = _signed(_github.command(args), options)
+            signed, settings = _signed(_github.command(args), dict(options))
             return run(signed, **settings)
     endpoint = next(word for word in args[1:] if word.split("?")[0].removeprefix("/") == path)
     paginate = "--paginate" in args
@@ -284,7 +299,7 @@ def rest(
         with gh_audit.uncharged(), pool.limit("github"):
             if on_admitted is not None:
                 on_admitted()
-            signed, settings = _signed(command, options)
+            signed, settings = _signed(command, dict(options))
             result = run(signed, **settings)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         github_response.remember(endpoint, exc.stdout)
