@@ -61,6 +61,7 @@
   "scripts/host_guard/sync.py:tick:subprocess.Popen:1": "bounded-child",
   "scripts/init_agent.py:_detach:os.fork:1": "agent",
   "scripts/init_agent.py:_open_terminal:subprocess.Popen:1": "agent",
+  "scripts/instruction_register/note_index_job.py:start:subprocess.Popen:1": "bounded-child",
   "scripts/ledger_knowledge/warm_job.py:spawn:subprocess.Popen:1": "bounded-child",
   "scripts/master_login_browser.py:_run:subprocess.Popen:1": "operator-session",
   "scripts/master_login_native.py:start:subprocess.Popen:1": "operator-session",
