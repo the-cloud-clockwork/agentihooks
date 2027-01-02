@@ -209,6 +209,9 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     state = with_due_check(with_doc_copy(with_email_skill(progress_email_bundle(tmp_path / "bundle"))))
     loaded_bundle(tmp_path / "bundle")
+    from tests.swarm.test_bundle_cancelled_promotion_check import bundle as promotion_bundle
+
+    promotion_bundle(tmp_path / "bundle")
     with_browser_guard(tmp_path / "bundle")
     review_keyword_guard(tmp_path / "bundle")
     bundle(tmp_path / "bundle", SKIPS)
