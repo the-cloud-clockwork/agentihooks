@@ -1,0 +1,16 @@
+{
+  "id": "codex-doctor-compiled-home",
+  "origin": "operator",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t11-3",
+  "behaviour": "On a compiled Codex home the doctor fails when AGENTS.md reaches 32768 bytes, when config.toml holds project_doc_max_bytes, and when a recorded skill copy is changed or missing or any skill entry is a link, naming the fault. It changes nothing, an inline home has none of these checks, and the skills are read in the folder Codex reads.",
+  "seam": "scripts.targets.codex_target.CodexAdapter.doctor",
+  "tests": [
+    "tests/test_codex_doctor_compiled.py::test_a_clean_compiled_home_passes_the_three_checks",
+    "tests/test_codex_doctor_compiled.py::test_each_fault_fails_its_own_check_by_name",
+    "tests/test_codex_doctor_compiled.py::test_the_doctor_leaves_an_operator_link_in_place",
+    "tests/test_codex_doctor_compiled.py::test_an_inline_home_has_none_of_the_checks",
+    "tests/test_codex_doctor_compiled.py::test_the_doctor_counts_the_skills_of_a_codex_home_of_its_own"
+  ],
+  "operator_words": "must: `~/.codex/AGENTS.md` < 32 KiB with no `project_doc_max_bytes` override; `~/.agents/skills` cache verified; t10.5 checks pass",
+  "ordered_at": "2026-10-19"
+}
