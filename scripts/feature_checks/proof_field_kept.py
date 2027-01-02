@@ -28,6 +28,7 @@ def _proof(value: str) -> dict[str, str]:
 
     def send(_: Any, kind: str, /, **fields: Any) -> None:
         op: dict[str, Any] = {"op": kind, "id": "u1", "by": HOLDER, **fields}
+        ledger_tasks.check(op)
         ledger_tasks.apply({"phases": [], "tasks": [task]}, op, ctx)
 
     args = ledger.build_parser().parse_args(["--slug", "probe", "--as", HOLDER, "task", "set", "probe", value])
