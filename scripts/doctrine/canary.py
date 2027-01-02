@@ -281,6 +281,15 @@ def _arguments(box: Sandbox, cell: Cell, case: Case, session: str) -> list[str]:
     return ["agentihooks", cell.agent, *flags, *profile_run.HARNESS_ARGS[cell.agent](run), *named]
 
 
+def launcher_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    """What the launcher routes with: no name of the calling session, and a state folder only where it is an install.
+    Another folder holds no account and no reading, so the launcher then finds the install by itself."""
+    env = {name: value for name, value in environ.items() if not OWN.match(name)}
+    if not (Path(env.get("AGENTIHOOKS_HOME", "")) / ".env").is_file():
+        env.pop("AGENTIHOOKS_HOME", None)
+    return env
+
+
 def _launch(box: Sandbox, cell: Cell, case: Case, port: int, play: Play) -> tuple[str, int | None]:
     session = str(uuid.uuid4())
     if case.context_tokens:
@@ -292,7 +301,7 @@ def _launch(box: Sandbox, cell: Cell, case: Case, port: int, play: Play) -> tupl
         }
         (box.state / "context_usage").mkdir(parents=True, exist_ok=True)
         (box.state / "context_usage" / f"{session}.json").write_text(json.dumps(usage))
-    env = {name: value for name, value in os.environ.items() if not OWN.match(name)}
+    env = launcher_environment(os.environ)
     env[launch_override.ENV[cell.agent]] = str(_wrapper(box, cell, case, port))
     code = profile_run.execute(_arguments(box, cell, case, session), env, box.root, SESSION_S, play.look)
     return session, code
