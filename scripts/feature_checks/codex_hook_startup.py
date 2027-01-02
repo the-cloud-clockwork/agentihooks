@@ -46,7 +46,11 @@ def played(folder: Path) -> bool:
     )
 
 
-def check() -> bool:
+def _scratch() -> Path:
     scratch = subprocess.run(["agentihooks", "scratch", "new"], text=True, capture_output=True, timeout=15, check=True)
-    with TemporaryDirectory(prefix="codex-hook-startup-", dir=Path(scratch.stdout.strip())) as folder:
+    return Path(scratch.stdout.strip())
+
+
+def check() -> bool:
+    with TemporaryDirectory(prefix="codex-hook-startup-", dir=_scratch()) as folder:
         return played(Path(folder))

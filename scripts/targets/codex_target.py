@@ -311,7 +311,7 @@ WINDOWS_RUNNER = "cmd.exe /d /c "
 
 
 def hook_command(wrapper: Path, event: str = "") -> str:
-    command = f'{WINDOWS_RUNNER}"{wrapper}"' if WINDOWS else shlex.quote(str(wrapper))
+    command = f'{WINDOWS_RUNNER}"{wrapper}"' if WINDOWS else str(wrapper)
     return f"{command} PreToolUse" if event == "PreToolUse" else command
 
 

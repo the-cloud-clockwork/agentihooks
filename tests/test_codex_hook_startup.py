@@ -160,10 +160,12 @@ def test_install_replaces_the_whole_executable_wrapper_atomically(
 
 
 @pytest.mark.feature("codex-pretool-hook-startup-refuses")
-def test_fresh_check_observes_refusal_then_repair(tmp_path: Path) -> None:
+def test_fresh_check_observes_refusal_then_repair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import codex_hook_startup
+    from scripts.feature_checks.registered.codex_hook_startup import check
 
-    assert codex_hook_startup.played(tmp_path)
+    monkeypatch.setattr(codex_hook_startup, "_scratch", lambda: tmp_path)
+    assert check()
 
 
 @pytest.mark.feature("codex-pretool-hook-startup-refuses")
