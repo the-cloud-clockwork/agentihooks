@@ -59,9 +59,10 @@ class Profile:
         self.previous: dict[int, float] = {}
         self.names: dict[int, str] = {}
         self.events = 0
+        self.active = True
 
     def event(self, frame: FrameType, event: str, arg: Any) -> None:
-        if event != "call":
+        if not self.active or event != "call":
             return
         now = time.thread_time()
         tid = threading.get_native_id()
@@ -136,10 +137,11 @@ def _server(folder: Path, instrumented: bool) -> None:
 
     serving._ready = ready
     profile = Profile()
+    profile.active = False
     phases: list[dict[str, Any]] = []
 
     def boundary(signum: int, frame: FrameType | None) -> None:
-        threading.setprofile_all_threads(None)
+        profile.active = False
         row = _boundary()
         row["attribution"] = profile.ledger.report() if instrumented else []
         row["profile_events"] = profile.events
@@ -149,11 +151,18 @@ def _server(folder: Path, instrumented: bool) -> None:
         profile.previous.clear()
         profile.names = {row["thread"]: row["name"] for row in row["threads"]}
         profile.events = 0
-        if instrumented and len(phases) < 3:
-            threading.setprofile_all_threads(profile.event)
+        profile.active = instrumented and len(phases) < 3
 
     signal.signal(signal.SIGUSR1, boundary)
-    serving.serve()
+    if instrumented:
+        threading.setprofile(profile.event)
+        sys.setprofile(profile.event)
+    try:
+        serving.serve()
+    finally:
+        profile.active = False
+        threading.setprofile(None)
+        sys.setprofile(None)
 
 
 def _environment(folder: Path) -> dict[str, str]:

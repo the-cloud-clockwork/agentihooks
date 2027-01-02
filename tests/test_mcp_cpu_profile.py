@@ -46,15 +46,17 @@ def test_profile_allows_a_worker_thread_to_finish(tmp_path: Path) -> None:
 
     script = "\n".join(
         [
-            "import faulthandler, threading",
+            "import faulthandler, sys, threading",
             "from tests.mcp_cpu_profile import Profile",
             "faulthandler.dump_traceback_later(2)",
             "profile = Profile()",
-            "threading.setprofile_all_threads(profile.event)",
+            "threading.setprofile(profile.event)",
+            "sys.setprofile(profile.event)",
             "worker = threading.Thread(target=lambda: None)",
             "worker.start()",
             "worker.join(timeout=10)",
-            "threading.setprofile_all_threads(None)",
+            "threading.setprofile(None)",
+            "sys.setprofile(None)",
             "assert not worker.is_alive()",
         ]
     )
