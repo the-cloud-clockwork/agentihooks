@@ -3,6 +3,7 @@ import ast
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Sequence
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, cast
@@ -32,6 +33,10 @@ DISABLING = {"skip", "skipif", "xfail", "importorskip", "exit", "_exit", "skipTe
 EXITS = {"exit", "_exit"}
 EXIT_MODULES = {"os", "pytest", "sys"}
 SKIPS = DISABLING - EXITS
+EXITING = "exit()"
+ALWAYS = SKIPS | {EXITING}
+BLOCKS = ("body", "orelse", "finalbody", "handlers", "cases")
+LEAVING = (ast.Return, ast.Break, ast.Continue)
 CHECKING_CALLS = {"raises", "warns", "deprecated_call", "fail"}
 CONFIGS = (
     "conftest.py",
@@ -60,8 +65,27 @@ def _named(node: ast.AST) -> str | None:
     return None
 
 
-def _nodes(statements: list[ast.AST]) -> list[ast.AST]:
-    return [node for statement in statements for node in ast.walk(statement)]
+def _nodes(statements: Sequence[ast.AST]) -> list[ast.AST]:
+    found: list[ast.AST] = []
+    for statement in statements:
+        nodes = [statement]
+        for node in nodes:
+            for field in node._fields:
+                value = getattr(node, field, None)
+                if isinstance(value, ast.AST):
+                    nodes.append(value)
+                elif isinstance(value, list):
+                    nodes.extend([item for item in value if isinstance(item, ast.AST)])
+        found += nodes
+    return found
+
+
+def _imports(statements: list[ast.stmt]) -> list[ast.ImportFrom]:
+    nodes: list[ast.AST] = list(statements)
+    for node in nodes:
+        for field in BLOCKS:
+            nodes.extend(getattr(node, field, ()))
+    return [node for node in nodes if isinstance(node, ast.ImportFrom)]
 
 
 def _exits(node: ast.AST) -> bool:
@@ -77,12 +101,22 @@ def _exits(node: ast.AST) -> bool:
     )
 
 
-def _disables(nodes: list[ast.AST], skippers: set[str]) -> bool:
-    names = SKIPS | skippers
-    return any(
-        _named(node) in names or (isinstance(node, ast.Constant) and node.value in SKIPS) or _exits(node)
-        for node in nodes
-    )
+def _mentions(nodes: list[ast.AST]) -> set[str]:
+    mentions: set[str] = set()
+    for node in nodes:
+        if isinstance(node, ast.Constant):
+            if node.value in SKIPS:
+                mentions.add(str(node.value))
+        elif isinstance(node, (ast.Name, ast.Attribute, ast.Call)):
+            if name := _named(node):
+                mentions.add(name)
+            if _exits(node):
+                mentions.add(EXITING)
+    return mentions
+
+
+def _disables(mentions: set[str], skippers: set[str]) -> bool:
+    return not mentions.isdisjoint(ALWAYS | skippers)
 
 
 def _checks(nodes: list[ast.AST], helpers: frozenset[str]) -> list[ast.AST]:
@@ -217,22 +251,20 @@ def measure(tree: Path, modules: tuple[str, ...] = LOCKED, wanted: frozenset[str
         functions = list(_functions(module.body, f"{name}::", []))
         bodies = {key: _nodes(function.body) for key, function, _ in functions}
         helpers = frozenset(function.name for key, function, _ in functions if _assertions(bodies[key], frozenset()))
+        mentions = {key: _mentions(nodes) for key, nodes in bodies.items()}
+        shared = {node for _, _, context in functions for node in context}
+        outside = {node: _mentions(_nodes([node])) for node in shared}
         skippers = {
             alias.asname or alias.name
-            for node in ast.walk(module)
-            if isinstance(node, ast.ImportFrom)
+            for node in _imports(module.body)
             for alias in node.names
             if alias.name in DISABLING
         }
-        names = {node.name for node in ast.walk(module) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
-        for _ in names:
-            grown: set[str] = {
-                function.name
-                for key, function, _ in functions
-                if function.name not in skippers and _disables(bodies[key], skippers)
-            }
-            if not grown:
-                break
+        while grown := {
+            function.name
+            for key, function, _ in functions
+            if function.name not in skippers and _disables(mentions[key], skippers)
+        }:
             skippers |= grown
         for key, function, context in functions:
             if wanted is not None and key not in wanted:
@@ -242,19 +274,22 @@ def measure(tree: Path, modules: tuple[str, ...] = LOCKED, wanted: frozenset[str
             if not (test or checks):
                 continue
             cases = _cases(context, constants)
+            leaves = any(isinstance(node, LEAVING) for node in bodies[key])
+            texts = [_text(node) for node in checks]
             measured[key] = {
                 "assertions": len(checks),
                 "calls": _calls(bodies[key]),
                 "cases": cases,
-                TEXTS: sorted(_text(node) for node in checks),
-                WITHIN: {_text(node): _own_calls(node, checks) for node in checks},
+                TEXTS: sorted(texts),
+                WITHIN: {text: _own_calls(node, checks) for text, node in zip(texts, checks)},
                 "disabled": (
                     not cases
-                    or _disables([*bodies[key], *_nodes(context)], skippers)
-                    or _returns_early(function.body, helpers=helpers)
+                    or _disables(mentions[key].union(*(outside[node] for node in context)), skippers)
+                    or (leaves and _returns_early(function.body, helpers=helpers))
                 )
                 if test
-                else _returns_early(function.body, max((node.lineno, node.col_offset) for node in checks), helpers),
+                else leaves
+                and _returns_early(function.body, max((node.lineno, node.col_offset) for node in checks), helpers),
             }
     return measured
 
