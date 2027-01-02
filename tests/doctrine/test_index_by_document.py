@@ -304,9 +304,16 @@ async def test_every_id_the_server_lists_and_both_rule_spellings_stay_readable(s
 @pytest.mark.feature("doctrine-index-by-document")
 @pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("uri", ["doctrine://dev/4.2", "doctrine://development/4.2"])
+@pytest.mark.parametrize(
+    ("uri", "listed"),
+    [
+        ("doctrine://dev/4.2", True),
+        ("doctrine://development/4.2", True),
+        ("doctrine://DEVELOPMENT-MANIFESTO/4.2", False),
+    ],
+)
 async def test_a_document_declared_under_another_name_than_its_file_is_read_by_that_name(
-    served: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, uri: str
+    served: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, uri: str, listed: bool
 ) -> None:
     from scripts.mcp_serving import lifespan
     from tests.mcp_homes import caller, reply
@@ -321,6 +328,7 @@ async def test_a_document_declared_under_another_name_than_its_file_is_read_by_t
     async with caller(_server(), served) as client:
         for name in ("dev.4.2", "doctrine://dev/4.2", "development.4.2"):
             assert "CHANGES" in (await reply(client, "doctrine_read", id=name))["text"], name
+        assert (uri in {str(resource.uri) for resource in await client.list_resources()}) is listed
         assert "CHANGES" in getattr((await client.read_resource(uri))[0], "text", "")
 
 
