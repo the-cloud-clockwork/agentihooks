@@ -1183,6 +1183,7 @@ class SQLiteLedgerRepository:
                 transaction = Transaction(self, connection)
                 yield transaction
         for slug, entry in transaction.written.items():
+            entry.prepare()
             self._remember(slug, entry)
 
     @contextmanager
