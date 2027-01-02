@@ -153,9 +153,24 @@ def test_first_byte_includes_the_signing_delay(
         return command, options
 
     def run(
-        self: ci_record_download.Transfer, command: list[str], **options: object
+        self: ci_record_download.Transfer,
+        command: list[str],
+        *,
+        capture_output: bool,
+        check: bool,
+        timeout: float,
+        text: bool,
+        env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[bytes]:
-        return original(self, [sys.executable, "-c", "print('archive')"], **options)
+        return original(
+            self,
+            [sys.executable, "-c", "print('archive')"],
+            capture_output=capture_output,
+            check=check,
+            timeout=timeout,
+            text=text,
+            env=env,
+        )
 
     monkeypatch.setattr(ci_record_download.Transfer, "run", run)
     monkeypatch.setattr(github_reads, "_signed", signed)
