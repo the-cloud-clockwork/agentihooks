@@ -2297,6 +2297,12 @@ A unit shard of a gate that reuses tests needs the dev coverage of those tests, 
 
 The download now starts before the tests and runs beside them, so a shard waits only for what is left when its tests end. Read that wait as the duration of the step `Take this shard's dev coverage`. The bytes, the artifacts and the base every line is graded against are the same. See [Reused coverage on each shard](reference/ci-result-cache.md#reused-coverage-on-each-shard).
 
+## Coverage upload of the unit parts
+
+Each unit part of a full gate uploads its coverage as one archive, `coverage-3.12-<shard>`, of 53 to 112 MB. Over 78 uploads in four gates of 2 January 2027 the store answered in 0.8 seconds every time. In the two quiet gates the median upload took 8.7 and 8.9 seconds, most of it packing. In the two loaded gates it took 21.9 and 23.7 seconds and at most 73, while the processor bound steps beside it took no longer, so the extra time is the transfer. Sending sixteen blocks at once instead of five did not shorten it: nine paired replays of one archive took a median of 20 seconds against 16.
+
+The upload now runs beside the steps after it, which take about 34 seconds, and the part waits for it at its end. `Start the coverage upload` launches the same pinned uploader in the background, `Wait for the coverage upload` is what is left of the wait, and `Upload coverage` runs only when the background upload did not arrive: it is the retried upload, and the part fails when it fails. Read the gain as the time from the start of the upload to the end of the job. The files, the packing level, the artifact name and its retention are the same.
+
 ## Unit checkout
 
 Each `unit` shard checks out the graded commit as a partial clone: `ref` set to the run's commit SHA (`github.sha`), `fetch-depth: 0` (full history) and `filter: blob:none` (no file contents from old commits). The initial `git fetch` downloads commits and trees only. `git checkout` then fetches every file blob of the graded tree from the promisor remote in one batch, about 4400 blobs and 45 MB.
