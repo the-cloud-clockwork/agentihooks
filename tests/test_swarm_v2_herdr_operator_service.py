@@ -292,6 +292,7 @@ def test_a_resumed_service_carries_the_pass_state_of_the_one_before(tmp_path):
         "synced": 1000.0,
         "hive_outages": {},
         "hive_machines": {},
+        "hive_entries": {"silent": {}, "switched": [], "stood": []},
         "jump": {"host": "swarm.example", "port": 2223, "host_public": JUMP_KEY, "user": USER},
     }
 
@@ -329,6 +330,7 @@ def test_a_resumed_state_without_a_jump_keeps_the_client_jump(tmp_path):
         "jump": None,
         "hive_outages": {},
         "hive_machines": {},
+        "hive_entries": {"silent": {}, "switched": [], "stood": []},
     }
 
 

@@ -2,7 +2,7 @@
   "id": "herdr-hive-pod-terminals",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-09-deployment-repo",
-  "behaviour": "Legacy numbered pod entries remain usable until the separate operator switch, with own-address recovery, explicit removal, identity and outage protections. Missing numbered entries are never restored or discovered. The canonical hive code represents its independent session containing agents from both pods.",
+  "behaviour": "Legacy numbered pod entries remain usable until the separate operator switch, with own-address recovery, explicit removal, identity and outage protections. A numbered entry someone else took out is never restored or discovered; one the sync or drop-entry dropped comes back under its name. The canonical hive code represents its independent session containing agents from both pods.",
   "seam": "scripts.hive.machine pod_hive and label_member, and hive_lifecycle.reconcile through the operator Service run_pass",
   "tests": [
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_neither_pod_terminal_of_a_live_hive_is_disabled",

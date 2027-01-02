@@ -425,6 +425,7 @@ def test_parser_names_the_command_and_its_subcommands() -> None:
         ("sync", "Run one sync of every hive's published workers into the operator's herdr"),
         ("watch", "Inspect owned swarm panes and recover missing viewers"),
         ("pane-history", "Print the last day of retained pane incident evidence"),
+        ("drop-entry", "Take one hive entry out of this machine's herdr list; the hive itself stays as it is"),
     ]
     assert (antoncore.option_strings, antoncore.help) == (
         ["--antoncore"],
@@ -862,6 +863,7 @@ def test_a_successful_setup_resets_the_sync_state_keeping_its_hive_machines_and_
         "hive_machines": {
             "swarm-hive-003": {"target": "ssh://worker@hive:2225", "host_keys": ["[hive]:2225 key"], "failed_at": None}
         },
+        "hive_entries": {"silent": {}, "switched": ["swarm-hive-003"], "stood": []},
     }
     written = {"due": False, "seen": {"execution": 3}, "synced": 12.5, "jump": None, **hives}
     state.write_text(json.dumps(written))

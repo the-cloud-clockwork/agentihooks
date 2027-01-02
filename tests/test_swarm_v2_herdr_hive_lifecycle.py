@@ -37,13 +37,16 @@ class Client(cases.Herdr):
     def __call__(self, command: list[str]) -> subprocess.CompletedProcess[str]:
         if command[0] == "ssh":
             self.commands.append(list(command))
-            answered = command[5] in self.ready
+            named = {entry["label"] for entry in self.machines if entry["target"] == command[5]}
+            answered = self.reachable or command[5] in self.ready or bool(named & self.answers)
             return subprocess.CompletedProcess(command, 0 if answered else 1, "", "")
         if command[0] == "ssh-keygen":
             self.commands.append(list(command))
             return subprocess.CompletedProcess(command, 0, "", "")
         if command[:2] == ["herdr", "--machine"]:
             self.commands.append(list(command))
+            if command[2] in disabled(self):
+                return subprocess.CompletedProcess(command, 2, "", f"error: machine '{command[2]}' is disabled")
             answered = self.reachable or command[2] in self.answers
             return subprocess.CompletedProcess(command, 0 if answered else 1, "", "")
         return super().__call__(command)
@@ -899,7 +902,9 @@ def test_only_the_disabled_pod_whose_own_address_answers_is_enabled(tmp_path: Pa
     service, client, _ = two_pods(tmp_path, NOW)
     for entry in client.machines[:2]:
         entry["enabled"] = False
+    client.ready.clear()
     client.answers.add(f"{LABEL}-1")
+    service = recreated(service, {key: value for key, value in service.saved().items() if key != "hive_entries"})
 
     service.run_pass()
 
