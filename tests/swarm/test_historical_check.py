@@ -1,3 +1,5 @@
+import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
@@ -54,6 +56,7 @@ def test_the_current_module_is_restored_after_a_refusal_or_exception(check: Call
     original = first_read.page_lines
     with pytest.raises((AssertionError, RuntimeError)):
         rejects_predecessor(check, first_read, REPAIR)
+    assert sys.modules[first_read.__name__] is first_read
     assert gates.first_read is first_read
     assert first_read.page_lines is original
 
@@ -71,4 +74,5 @@ def test_the_exact_parent_source_is_executed() -> None:
         text=True,
         check=False,
         timeout=10,
+        env=os.environ | {"GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"},
     )

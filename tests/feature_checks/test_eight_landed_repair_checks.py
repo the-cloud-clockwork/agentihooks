@@ -20,7 +20,6 @@ from scripts.feature_checks import (
     gate_wait_outlives_pause,
     hive_chart_by_hand,
     install_one_dependency_check,
-    lab_closed_grade_reports,
     lab_env_brain_package,
     landing_proof_on_dev,
     order_waiting_verdict,
@@ -32,6 +31,7 @@ from scripts.feature_checks import (
 from scripts.gates import first_read
 from scripts.swarm import fresh_proof, lab_start_check, swarm_priority
 from scripts.swarm.health import order_check, order_waiting
+from tests.swarm.historical_check import rejects_predecessor
 
 pytestmark = pytest.mark.unit
 
@@ -70,19 +70,6 @@ def _last_chart_out_of_sight_counts(patch: pytest.MonkeyPatch) -> None:
 
 def _asked_chart_waits_three_hours(patch: pytest.MonkeyPatch) -> None:
     _rewritten(patch, swarm_dev_images, "publish_asked_hive", "window=timedelta()", "window=HIVE_WINDOW")
-
-
-def _closed_grade_names_nothing(patch: pytest.MonkeyPatch) -> None:
-    now = "    prefix = f"
-    _rewritten(patch, grade_coverage, "reports", now, f"    if state.superseded:\n        return []\n{now}")
-
-
-def _page_of_the_longest_line(patch: pytest.MonkeyPatch) -> None:
-    def longest(content: str) -> int:
-        longest_line = max(len(line.encode()) + 1 for line in content.splitlines())
-        return max(1, seat_brief_page_bytes.TOKENS * first_read.CODEX_BYTES_PER_TOKEN * 3 // 4 // longest_line)
-
-    patch.setattr(first_read, "page_lines", longest)
 
 
 def _page_of_characters(patch: pytest.MonkeyPatch) -> None:
@@ -138,8 +125,6 @@ def _finding_without_the_verdict(patch: pytest.MonkeyPatch) -> None:
         ("landing-proof-on-dev", landing_proof_on_dev.closes, _dev_run_proves_a_branch),
         ("hive-chart-by-hand", hive_chart_by_hand.made, _last_chart_out_of_sight_counts),
         ("hive-chart-by-hand", hive_chart_by_hand.made, _asked_chart_waits_three_hours),
-        ("lab-closed-grade-reports", lab_closed_grade_reports.linked, _closed_grade_names_nothing),
-        ("seat-brief-page-bytes", seat_brief_page_bytes.sized, _page_of_the_longest_line),
         ("seat-brief-page-bytes", seat_brief_page_bytes.sized, _page_of_characters),
         ("install-one-dependency-check", install_one_dependency_check.once, _each_harness_checks),
         ("gate-wait-outlives-pause", gate_wait_outlives_pause.outlives, _unreadable_answer_ends_the_wait),
@@ -163,6 +148,21 @@ def test_the_check_fails_once_its_repair_is_taken_back(
     assert capsys.readouterr() == ("", "")
     taken_back(monkeypatch)
     assert check() is False
+
+
+@pytest.mark.feature("eight-landed-repair-checks")
+@pytest.mark.parametrize(
+    ("name", "module", "repair"),
+    [
+        ("lab-closed-grade-reports", grade_coverage, "c2d3f3ba9b18a1c0d5e61d545e9ec9a396c321c6"),
+        ("seat-brief-page-bytes", first_read, "2979141cbcefa1e3825e409a34858979ee00ed98"),
+    ],
+)
+def test_single_file_checks_reject_their_actual_predecessors(
+    name: str, module: ModuleType, repair: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rejects_predecessor(fresh_proof.CHECKS[name], module, repair)
+    assert capsys.readouterr() == ("", "")
 
 
 @pytest.mark.feature("eight-landed-repair-checks")
