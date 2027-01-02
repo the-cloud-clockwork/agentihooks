@@ -19,7 +19,7 @@ from hooks.context import blocker_window, landing_stop, swarm_heartbeat
 from hooks.hook_manager import BlockAction, _check_shell_guards  # pyright: ignore[reportPrivateUsage]
 from scripts import ci_prepush, type_gate
 from scripts.ci_lab import lint_landing
-from scripts.ci_prepush import type_proof
+from scripts.ci_prepush import type_proof, writer_lock_proof
 from scripts.gates import entry as gate_entry
 from scripts.swarm import expert_commands, expert_launch, expert_lineage, git_https, publish, publish_queue, stack
 from scripts.swarm.ledger_client import LedgerClient
@@ -117,6 +117,7 @@ def onto_dev(
         _unheld(root, asked)
         if asked:
             _ungraded(root)
+        writer_lock_proof.require(root, ci_prepush.BASE)
         (guard or judge)(root, slug)
         _lint(root, slug)
         with _timed(took, "push"):

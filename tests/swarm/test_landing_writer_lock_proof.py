@@ -151,3 +151,26 @@ def test_unreadable_github_refuses_the_writer_landing(writer: Any, monkeypatch: 
     monkeypatch.setattr(merge_queue, "rest", unavailable)
     with pytest.raises(SwarmError, match="gh workflow run writer-lock.yml"):
         bench.land()
+
+
+@pytest.mark.feature("landing-asks-writer-lock-proof")
+def test_the_registered_check_sees_missing_green_and_unrelated_landings() -> None:
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["landing-asks-writer-lock-proof"]()
+
+
+@pytest.mark.feature("landing-asks-writer-lock-proof")
+@pytest.mark.parametrize("refuse", [False, True])
+def test_the_registered_check_rejects_always_pass_and_always_refuse(
+    monkeypatch: pytest.MonkeyPatch, refuse: bool
+) -> None:
+    from scripts.ci_prepush import writer_lock_proof
+    from scripts.swarm import fresh_proof
+
+    def broken(root: Path, base: str) -> None:
+        if refuse:
+            raise SwarmError("always refuses")
+
+    monkeypatch.setattr(writer_lock_proof, "require", broken)
+    assert not fresh_proof.CHECKS["landing-asks-writer-lock-proof"]()

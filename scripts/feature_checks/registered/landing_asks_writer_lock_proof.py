@@ -1,0 +1,3 @@
+from scripts.feature_checks import landing_asks_writer_lock_proof
+
+check = landing_asks_writer_lock_proof.asks
