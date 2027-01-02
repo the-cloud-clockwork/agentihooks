@@ -1,6 +1,8 @@
 import asyncio
+import io
 import json
 import logging
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -134,3 +136,84 @@ def test_listing_diagnostics_use_service_or_hook_log_without_command_output(
     assert "private" not in json.dumps(report)
     assert timeouts and set(timeouts) == {5.0}
     assert list(connection.messages) == []
+
+
+@pytest.mark.feature("record-listing-refusal-silence")
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+@pytest.mark.parametrize("warning", [False, True])
+@pytest.mark.parametrize("outcome", ["slow", "status", "timeout"])
+def test_listing_diagnostic_stays_in_hook_log_during_guard_refusal(
+    clock: Clock,
+    hook_log: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stream: str,
+    warning: bool,
+    outcome: str,
+) -> None:
+    from hooks import hook_manager
+    from hooks.context import claim_fence, swarm_pin
+    from hooks.observability import token_monitor
+    from scripts.swarm import hook_process
+
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    monkeypatch.setattr(hook_process, "active", False)
+    monkeypatch.setattr(hook_manager.presence, "mark", lambda payload: None)
+    monkeypatch.setattr(hook_manager, "_recover_reinstall", lambda: None)
+    monkeypatch.setattr(token_monitor, "record_lifecycle_context", lambda payload: None)
+    monkeypatch.setattr(swarm_pin, "unpin", lambda: None)
+    monkeypatch.setattr(hook_manager.otel, "flush", lambda: None)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [logging.StreamHandler(getattr(sys, stream))])
+    logger = logging.getLogger(records.__name__)
+    monkeypatch.setattr(logger, "handlers", [])
+    monkeypatch.setattr(logger, "propagate", True)
+    connection = Connection(clock, [(0.0, NEWEST)])
+    next_msg = connection.next_msg
+
+    async def reply(timeout: float) -> SimpleNamespace:
+        if outcome == "timeout":
+            raise BusTimeout
+        if outcome == "status":
+            return SimpleNamespace(data=b"", headers={"Status": "503"})
+        clock.now += 2 / 3
+        return await next_msg(timeout)
+
+    monkeypatch.setattr(connection, "next_msg", reply)
+    reason = "BLOCKED: this guard refused the tool call."
+
+    def guard(payload: dict[str, object]) -> None:
+        if outcome == "timeout":
+            with pytest.raises(BusTimeout):
+                read(connection, ["private-a", "private-b"])
+        else:
+            read(connection, ["private-a", "private-b"])
+        if warning:
+            logger.warning("unrelated warning")
+        raise hook_manager.BlockAction(reason)
+
+    def leave(code: int) -> None:
+        raise SystemExit(code)
+
+    monkeypatch.setattr(claim_fence, "enforce", guard)
+    monkeypatch.setattr(hook_manager, "leave", leave)
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        io.StringIO(
+            json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "listing-refusal"})
+        ),
+    )
+    with pytest.raises(SystemExit) as stopped:
+        hook_manager.main()
+    assert stopped.value.code == 2
+    captured = capsys.readouterr()
+    extra = "unrelated warning\n" if warning else ""
+    assert captured.out == (extra if stream == "stdout" else "")
+    assert captured.err == (extra if stream == "stderr" else "") + reason + "\n"
+    entries = [json.loads(row) for row in hook_log.read_text().splitlines()]
+    [report] = [entry["payload"] for entry in entries if entry["message"] == "record-listing-answer"]
+    assert report["stream"] == "KV_proof"
+    assert report["outcome"] == {"slow": "returned", "status": "status", "timeout": "TimeoutError"}[outcome]
+    assert report["phase"] == {"slow": "complete", "status": "status", "timeout": "reply"}[outcome]
+    assert report["wall_ms"] == pytest.approx(2000 if outcome == "slow" else 0)
+    assert "private" not in json.dumps(report)

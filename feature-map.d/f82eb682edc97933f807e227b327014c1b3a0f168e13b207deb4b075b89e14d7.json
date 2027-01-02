@@ -1,0 +1,10 @@
+{
+  "id": "record-listing-refusal-silence",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-listing-diagnostic-stays-out-of-refusals",
+  "behaviour": "During a refused hook call, slow or failed record listings keep diagnostics in the existing hook file log even with inherited output handlers. The refusal text stays exact and unrelated warnings and service logging remain intact.",
+  "seam": "Hook main claim guard, controlled record listing, inherited output logging handler and hook file log",
+  "tests": [
+    "tests/inbox/test_listing_diagnostic_routing.py::test_listing_diagnostic_stays_in_hook_log_during_guard_refusal"
+  ]
+}
