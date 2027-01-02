@@ -288,7 +288,7 @@ def test_transcript_probe_refuses_a_folder_that_takes_no_file(
 
     monkeypatch.setattr(join_checks, "TemporaryFile", refuse)
     assert join_checks.checked(lambda: join_checks.transcript_ready(str(home / below))) is False
-    assert tmp_path not in tried
+    assert tried == [home]
 
 
 @pytest.mark.feature("new-home-transcript")
