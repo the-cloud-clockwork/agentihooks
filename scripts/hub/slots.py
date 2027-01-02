@@ -63,6 +63,7 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
     from scripts.hive.fresh_receipts import OPERATION as FRESH_RECEIPT
     from scripts.hive.starts import OPERATION as CLAIM_START
     from scripts.hub import admission, fresh_receipts, starts
+    from scripts.swarm import install_wait
 
     parts = subject.split(".")
     if len(parts) != 3 or parts[0] != SLOTS:
@@ -71,9 +72,9 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
     operation = OPERATIONS.get(request.get("op"))
     admit = request.get("op") in admission.OPERATIONS
     claimed = admitter if request.get("op") == CLAIM_START else None
-    receipt = request.get("op") == FRESH_RECEIPT
+    judged = request.get("op") in (FRESH_RECEIPT, install_wait.OPERATION)
     machines = admitter if request.get("op") == owned_machines.OPERATION else None
-    if operation is None and not admit and claimed is None and not receipt and machines is None:
+    if operation is None and not admit and claimed is None and not judged and machines is None:
         raise ValueError(f"unknown slot operation {request.get('op')!r}")
     if request["hive"] != parts[2]:
         refusal = (
@@ -81,9 +82,11 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
         )
         print(f"hub: refused a {request['op']} in swarm {parts[1]}: {refusal}", file=sys.stderr)
         raise PermissionError(refusal)
-    if receipt:
+    if judged:
         if admitter is None:
-            raise PermissionError("the hub receipt store is unavailable")
+            raise PermissionError("the hub store is unavailable")
+        if request["op"] == install_wait.OPERATION:
+            return install_wait.accept(admitter.store, parts[1], parts[2], request)
         return fresh_receipts.accept(admitter.store, parts[1], parts[2], request, clock())
     if machines is not None:
         return sorted(machine.owned(machines.store.redis))

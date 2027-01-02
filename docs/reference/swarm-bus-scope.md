@@ -394,6 +394,7 @@ The body is JSON with an `op` and the `hive` it acts for. The hub accepts these 
 | `heartbeat` | `report`, `executions` | Renews the hive's live holds, drops those whose execution exited or died, and records the hive's cap per account; the answer's result is the hub's `AGENTIHOOKS_HIVE_SESSION_CEILING`, which the hive takes over |
 | `release` | `execution`, `harness`, `account` | Returns the execution's slot |
 | `owned_machines` | none | Answers the name of every machine with a member record or a hive record, which a member's login may not read itself. The login clock compares them with the hives that beat |
+| `install_wait` | `request` with the agent's `name`, its `task` and the `wait` it declared | Registers the wait of a hive agent on the next workstation install, which a member's login may not write itself. The hub refuses it unless the agent is placed on the sending hive, works that task and still holds that wait |
 | `admit`, `reopen`, `failed` | See [Hives](../pillars/hives.md) | Launch admission on the same subject |
 
 A member from hive `one` in swarm `rig` taking a slot sends, on `slots.rig.one`:

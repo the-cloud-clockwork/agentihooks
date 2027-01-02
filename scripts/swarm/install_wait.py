@@ -14,6 +14,7 @@ from typing import Any
 COMMIT_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/commit/([0-9a-f]{40})")
 AUTHOR = "agentihooks-reinstall"
 RESULT_TTL = 172800
+OPERATION = "install_wait"
 
 
 class Measurement:
@@ -87,8 +88,58 @@ def _key(slug: str, kind: str) -> str:
 
 
 def register(redis: Any, slug: str, name: str, task: str, held: dict[str, Any]) -> None:
+    """Record that ``name`` waits for an install. No hive login may write that record, so a hive asks the hub."""
+    from scripts.hive import scope
+
     request = {"name": name, "task": task, "wait": held}
-    redis.hset(_key(slug, "waiting"), _token(slug, name, held), json.dumps(request))
+    if hive := scope.member():
+        _ask_hub(slug, hive, request)
+    else:
+        _save(redis, slug, request)
+
+
+def _save(redis: Any, slug: str, request: dict[str, Any]) -> None:
+    redis.hset(_key(slug, "waiting"), _token(slug, request["name"], request["wait"]), json.dumps(request))
+
+
+def _ask_hub(slug: str, hive: str, request: dict[str, Any]) -> None:
+    from scripts.events.config import BusConfig
+    from scripts.events.factory import open_bus
+    from scripts.hive import account_slots
+    from scripts.swarm.store import SwarmError
+
+    try:
+        bus = open_bus(BusConfig.from_environ())
+        try:
+            account_slots.asker(bus, slug, hive)({"op": OPERATION, "hive": hive, "request": request})
+        finally:
+            bus.close()
+    except Exception as exc:
+        why = str(exc) or type(exc).__name__
+        raise SwarmError(
+            f"this hive cannot wait on the next install, the hub did not register it ({why}); "
+            "wait on a time instead, as --on time 2026-12-27T08:15Z"
+        ) from exc
+
+
+def accept(store: Any, slug: str, hive: str, request: dict[str, Any]) -> bool:
+    """Register for ``hive`` the install wait that the agent placed on it declared and still holds."""
+    from scripts.hive import agent_hives
+    from scripts.swarm import idle
+    from scripts.swarm.execution import TERMINAL_STATES
+
+    asked = request["request"]
+    name, task, held = asked["name"], asked["task"], asked["wait"]
+    agent = next(iter(store.agents_named(slug, [name])), None)
+    if agent is None or agent.state in TERMINAL_STATES or agent_hives.hive_of(store, slug, name) != hive:
+        raise PermissionError("the install wait needs a live agent placed on the sending hive")
+    on = held.get("on") or {}
+    if on.get("kind") != "install" or not task or not task == on.get("task") == agent.task:
+        raise PermissionError("the install wait needs the agent's own task")
+    if idle.wait(store.redis, slug, name) != held:
+        raise PermissionError("the agent does not hold this install wait")
+    _save(store.redis, slug, {"name": name, "task": task, "wait": held})
+    return True
 
 
 def resolution(redis: Any, slug: str, name: str, held: dict[str, Any]) -> str:
