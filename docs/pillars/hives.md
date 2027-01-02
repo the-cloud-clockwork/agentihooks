@@ -2557,8 +2557,10 @@ the mark before it:
 | `request`, `beat` | What is left of the admitted request, then the hive's heartbeat check |
 | `room` | Measuring the hive's room again |
 | `intent`, `prepare` | Recording the launch on the claim and preparing the execution's events |
-| `profile` | The quota rows and the choice of the profile |
+| `quota` | The quota rows: the kept readings of this machine and, from the record store in one round, the other hives and the live masters |
+| `profile` | The choice of the profile, a classifier question for an engineer task, and the revision of the bundle |
 | `harness`, `prompt`, `model`, `account` | Choosing the harness, writing the prompt, choosing the model and the account |
+| `bus`, `reading`, `slot` | Only for a start with a saved account: what was left of the account choice with opening the bus, counting this hive's sessions, and the hub's answer on the slot |
 | `login` | The epoch and login checks right before the launch command |
 | `init-agent`, `bind` | The launch command itself, then binding the session it started |
 

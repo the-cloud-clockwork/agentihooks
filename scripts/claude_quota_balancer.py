@@ -179,7 +179,7 @@ def cached_observations(
     cache_file: Path | None = None,
 ) -> list[tuple[float, ProbeResult]]:
     path = cache_file or _cache_path(os.environ if environ is None else environ)
-    with _cache_lock(path):
+    with contextlib.nullcontext() if path.exists() else _probe_lock(path), _cache_lock(path):
         cache = _read_cache(path)
     modes = cast("dict[str, Any]", cache.get("modes") if isinstance(cache.get("modes"), dict) else {})
     mode_data = modes.get("fable" if include_fable else "normal")
@@ -306,6 +306,17 @@ def _cache_lock(path: Path) -> Generator[bool]:
             yield True
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _probe_lock(path: Path) -> contextlib.AbstractContextManager[bool]:
+    """Held by one refresher at a time while it asks the providers; taken before the lock of the cache, never after."""
+    return _cache_lock(path.with_suffix(f"{path.suffix}.probe"))
+
+
+def _mode_entries(cache: Mapping[str, Any], mode: str) -> dict[str, Any]:
+    data = cast("dict[str, Any]", cache.get("modes") or {}).get(mode)
+    accounts = cast("dict[str, Any]", data).get("accounts") if isinstance(data, dict) else None
+    return cast("dict[str, Any]", accounts) if isinstance(accounts, dict) else {}
 
 
 def _probe_command(model: str, claude_bin: str = "claude", include_partial: bool = False) -> list[str]:
@@ -642,51 +653,46 @@ def collect_results(
     mode = "fable" if include_fable else "normal"
     probe_model = "fable" if include_fable else "haiku"
 
-    with _cache_lock(path) as locked:
-        cache = _read_cache(path)
-        modes = cache.setdefault("modes", {})
-        mode_data = cast("dict[str, Any]", modes.get(mode)) if isinstance(modes.get(mode), dict) else {}
-        entries = (
-            cast("dict[str, Any]", mode_data.get("accounts")) if isinstance(mode_data.get("accounts"), dict) else {}
-        )
-        cached: dict[str, ProbeResult] = {}
-        missing: list[Credential] = []
-
+    def kept() -> tuple[dict[str, Any], dict[str, ProbeResult], list[Credential]]:
+        with _cache_lock(path):
+            entries = _mode_entries(_read_cache(path), mode)
+        found: dict[str, ProbeResult] = {}
         for credential in credentials:
             entry = entries.get(credential.env_name)
             result = _result_from_data(cast("dict[str, Any]", entry).get("result")) if isinstance(entry, dict) else None
             if not refresh and result is not None and _entry_is_fresh(cast("object", entry), timestamp, include_fable):
-                cached[credential.env_name] = result
-            else:
-                missing.append(credential)
+                found[credential.env_name] = result
+        return entries, found, [credential for credential in credentials if credential.env_name not in found]
 
-        live = (
-            probe_credentials(
-                missing,
-                probe_model,
-                timeout,
-                active_env,
-                include_fable,
-                claude_bin,
-            )
-            if missing
-            else []
-        )
-        live_by_name = {credential.env_name: result for credential, result in zip(missing, live, strict=True)}
-        probed = {credential.env_name for credential in credentials}
-        new_entries = {name: entry for name, entry in entries.items() if name not in probed}
-        for credential in credentials:
-            result = live_by_name.get(credential.env_name) or cached.get(credential.env_name)
-            if result is not None and result.state not in {"ERROR", "UNKNOWN"}:
-                observed_at = (
-                    timestamp if credential.env_name in live_by_name else entries[credential.env_name]["observed_at"]
-                )
-                new_entries[credential.env_name] = {"observed_at": observed_at, "result": _result_data(result)}
-        modes[mode] = {"accounts": new_entries}
-        _drop_tokenless(modes, probed, _current_tokens(active_env))
-        if locked:
-            with contextlib.suppress(OSError):
-                _write_cache(path, cache)
+    def store(seen: dict[str, Any], live: dict[str, ProbeResult]) -> None:
+        with _cache_lock(path) as locked:
+            cache = _read_cache(path)
+            entries = _mode_entries(cache, mode)
+            for name, result in live.items():
+                if entries.get(name) != seen.get(name):
+                    continue
+                if result.state in {"ERROR", "UNKNOWN"}:
+                    entries.pop(name, None)
+                else:
+                    entries[name] = {"observed_at": timestamp, "result": _result_data(result)}
+            modes = cache.setdefault("modes", {})
+            modes[mode] = {"accounts": entries}
+            _drop_tokenless(modes, {credential.env_name for credential in credentials}, _current_tokens(active_env))
+            if locked:
+                with contextlib.suppress(OSError):
+                    _write_cache(path, cache)
+
+    seen, cached, missing = kept()
+    live_by_name: dict[str, ProbeResult] = {}
+    if missing:
+        with _probe_lock(path):
+            seen, cached, missing = kept()
+            if missing:
+                live = probe_credentials(missing, probe_model, timeout, active_env, include_fable, claude_bin)
+                live_by_name = {each.env_name: result for each, result in zip(missing, live, strict=True)}
+            store(seen, live_by_name)
+    else:
+        store(seen, {})
 
     ordered = [live_by_name.get(credential.env_name) or cached.get(credential.env_name) for credential in credentials]
     return [result for result in ordered if result is not None], "live" if missing else "cached"

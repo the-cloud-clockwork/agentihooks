@@ -395,6 +395,7 @@ def test_a_refresh_holds_only_the_lock_of_the_refreshers_while_it_probes(
 @pytest.mark.feature("quota-probe-blocks-no-reader")
 def test_a_reading_written_during_a_probe_outlives_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     environ = {"AGENTIHOOKS_HOME": str(tmp_path)}
+    (tmp_path / "claude-router-cache.json").write_text("{}")
     credentials = [balancer.Credential("AH_CC_TOKEN_alpha", "a"), balancer.Credential("AH_CC_TOKEN_beta", "b")]
 
     def probe(asked: list[balancer.Credential], *args: object, **kwargs: object) -> list[balancer.ProbeResult]:
