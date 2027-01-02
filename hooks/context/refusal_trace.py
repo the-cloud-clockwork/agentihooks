@@ -106,6 +106,11 @@ def block(event: str, error: BaseException) -> None:
     _event["left"] = True
 
 
+def allowed(payload: dict[str, Any], reason: str) -> None:
+    with _never_stops():
+        _write(payload, "master shell", "PreToolUse", "allowed", reason)
+
+
 def unparsed(reason: str, payload: dict[str, Any], event: str) -> None:
     """A payload that could not be parsed but named a tool-permission event, denied before any event began."""
     with _never_stops():

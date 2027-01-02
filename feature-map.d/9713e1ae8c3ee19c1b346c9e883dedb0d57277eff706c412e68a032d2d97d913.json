@@ -2,7 +2,7 @@
   "id": "master-and-slave-refuse-shell-writes",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-shell-guard-refuses-edits",
-  "behaviour": "Master and slave profiles refuse tracked repository shell writes, keep other shell actions open, and allow the operator emergency coding window.",
+  "behaviour": "Master and slave profiles refuse known shell writes to tracked repository paths outside the edit tools open folders; reads, other writes, delegated worktrees and the operator emergency coding window stay open. Python program writes, writes performed by git, runtime computed destinations and new untracked files are not seen. Parse and git failures pass and are logged.",
   "seam": "The master packaged shell condition and shared no_code_edits guard inherited by slave seats",
   "live_check": ["python", "-m", "scripts.feature_checks.master_shell_writes"],
   "tests": [

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from hooks.context import master_coding
+from hooks.context import master_coding, refusal_trace
 from profiles.package.roles._guards import no_code_edits
 
 ROLES = Path(__file__).resolve().parents[2] / "profiles/package/roles"
@@ -163,9 +163,13 @@ def test_git_errors_leave_reads_and_writes_open(home: Path, monkeypatch: pytest.
     def failed(path: Path) -> bool:
         raise error
 
+    logged: list[str] = []
+    monkeypatch.setattr(refusal_trace, "allowed", lambda payload, reason: logged.append(reason))
     monkeypatch.setattr(no_code_edits, "_tracked", failed)
     assert no_code_edits.deny_reason(payload(home, "cat tracked.txt"), "master", home) == ""
+    assert logged == []
     assert no_code_edits.deny_reason(payload(home, "printf changed > tracked.txt"), "master", home) == ""
+    assert logged == [f"master shell decision failed open: {type(error).__name__}"]
 
 
 @pytest.mark.feature("master-and-slave-refuse-shell-writes")
