@@ -72,8 +72,10 @@ def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[list[str], dic
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
+    from scripts.instruction_register import note_index_job
     from tests.store_double import StoreDouble
 
+    monkeypatch.setattr(note_index_job, "start", lambda slug, environ: False)
     connected = RedisStore(StoreDouble())
     monkeypatch.setattr(time_retired_restore.store, "connect", lambda: connected)
     monkeypatch.setattr(time_retired_restore, "Who", SimpleNamespace(from_env=lambda: Who()))

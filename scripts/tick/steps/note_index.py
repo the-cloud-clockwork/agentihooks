@@ -9,7 +9,7 @@ from scripts.tick.steps import CallStep
 
 
 def _note_index_fill(tick: Any, get: Callable[[str], Any]) -> list[str]:
-    """Return the actions of the note index fill step, given the tick module and a reader of the pass state."""
+    get("tools").host.run({"job": "note index"}, deadline=get("deadline"))
     return []
 
 
