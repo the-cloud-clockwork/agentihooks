@@ -540,7 +540,7 @@ class Connection:
     def _ask(self, cursor: Any, statements: tuple, address: str | None) -> None:
         """Ask for the lock, marked with who asks; a wait on a pooled connection names who holds it."""
         look = partial(holders_look, address) if address else None
-        with request_metrics.naming(look, self.raw.get_backend_pid) if look else nullcontext():
+        with request_metrics.naming(look, lambda: self.raw.get_backend_pid()) if look else nullcontext():
             for at, (sql, parameters) in enumerate(statements):
                 asked = translate(sql)
                 cursor.execute(asked if at else lock_timing.marked(asked), parameters)

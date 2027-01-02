@@ -7,7 +7,7 @@ import struct
 from pathlib import Path
 
 from scripts.swarm_ledger import ledger_core as core
-from scripts.swarm_ledger import request_metrics
+from scripts.swarm_ledger import lock_timing, request_metrics
 from scripts.swarm_ledger.repository import media_files
 
 MAX_BYTES = 8 << 20
@@ -74,7 +74,8 @@ def write_file(path: Path, data: bytes) -> None:
     from scripts.swarm_ledger.storage_migration.hosted import media_mutation
 
     with (
-        request_metrics.locked(core.LOCK, "media"),
+        lock_timing.named("media"),
+        request_metrics.locked(core.LOCK),
         media_mutation(path.parent.parent, path.parent.name.removesuffix(".media")) as writable,
     ):
         if not writable:

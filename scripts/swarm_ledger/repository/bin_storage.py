@@ -8,7 +8,7 @@ from typing import Any
 
 from scripts.swarm_ledger import ledger_bin as domain
 from scripts.swarm_ledger import ledger_life as life
-from scripts.swarm_ledger import ledger_media, ports, request_metrics
+from scripts.swarm_ledger import ledger_media, lock_timing, ports, request_metrics
 
 from .sqlite import BEGIN, BEGIN_IMMEDIATE
 
@@ -35,7 +35,7 @@ def _repository():
 @contextmanager
 def _transaction() -> Iterator[tuple[Any, Any]]:
     repository = _repository()
-    with request_metrics.locked(domain.LOCK, "bin"), repository.connect() as connection, connection:
+    with lock_timing.named("bin"), request_metrics.locked(domain.LOCK), repository.connect() as connection, connection:
         request_metrics.begin(connection, BEGIN_IMMEDIATE)
         yield repository, connection
 

@@ -505,15 +505,13 @@ def timed(method: str, path: str, wall: float, cpu: float, timing: Timing) -> di
 
 
 @contextmanager
-def locked(lock: LockType, *names: object) -> Iterator[None]:
-    """Hold ``lock`` inside, and give ``names`` as the operation to every writer that waits for it meanwhile."""
-    with lock_timing.named(names):
-        with waiting():
-            lock.acquire()
-        try:
-            yield
-        finally:
-            lock.release()
+def locked(lock: LockType) -> Iterator[None]:
+    with waiting():
+        lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 def behind(holders: list[dict[str, Any]]) -> None:

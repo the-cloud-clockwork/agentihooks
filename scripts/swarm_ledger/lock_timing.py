@@ -246,7 +246,7 @@ def finish(hold: Hold | None, outcome: str) -> None:
 
 
 @contextmanager
-def named(names: Iterable[object]) -> Generator[None]:
+def named(*names: object) -> Generator[None]:
     """Name the write that takes ledger locks inside, by the operation names the ledger knows and no other text."""
     known = {*WRITES, *kinds_known()}
     found = dict.fromkeys(name for name in names if isinstance(name, str) and name in known)

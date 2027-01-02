@@ -78,7 +78,7 @@ def behind(*holds: tuple[str, str, float]) -> list[dict[str, Any]]:
 
     def hold(at: int) -> None:
         kind, operation, seconds = holds[at]
-        with lock_timing.named((operation,)), closing(postgres.Connection(URL)) as holder, holder:
+        with lock_timing.named(operation), closing(postgres.Connection(URL)) as holder, holder:
             holder.execute(sqlite.BEGIN_IMMEDIATE) if kind == "whole" else holder.lock_ledger("one")
             taken[at].set()
             time.sleep(seconds)
@@ -90,7 +90,7 @@ def behind(*holds: tuple[str, str, float]) -> list[dict[str, Any]]:
         thread.start()
         time.sleep(0.2)
     with write_parts.collecting() as parts, request_metrics.command("POST", "/api/v1/ledgers/one/operations"):
-        with lock_timing.named(("apply_task_update",)), closing(postgres.Connection(URL)) as writer, writer:
+        with lock_timing.named("apply_task_update"), closing(postgres.Connection(URL)) as writer, writer:
             with request_metrics.waiting():
                 writer.lock_ledger("one")
     for thread in threads:

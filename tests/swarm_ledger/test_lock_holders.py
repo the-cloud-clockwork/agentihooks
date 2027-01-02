@@ -45,7 +45,7 @@ def test_a_write_behind_its_own_process_names_the_held_operation() -> None:
     taken, done = threading.Event(), threading.Event()
 
     def hold() -> None:
-        with request_metrics.locked(lock.ledger("one"), "apply_ops", "leave", "PRIVATE PAYLOAD"):
+        with lock_timing.named("apply_ops", "leave", "PRIVATE PAYLOAD"), request_metrics.locked(lock.ledger("one")):
             taken.set()
             done.wait(10)
 
@@ -55,7 +55,7 @@ def test_a_write_behind_its_own_process_names_the_held_operation() -> None:
     threading.Timer(0.2, done.set).start()
 
     def wait() -> None:
-        with request_metrics.locked(lock.ledger("one"), "apply_task_update"):
+        with lock_timing.named("apply_task_update"), request_metrics.locked(lock.ledger("one")):
             pass
 
     [named] = written(wait).get("holders", [])
@@ -84,7 +84,7 @@ def test_the_whole_store_lock_and_a_ledger_lock_name_each_other() -> None:
         taken, done = threading.Event(), threading.Event()
 
         def hold(mine: Any = locks[held], taken: threading.Event = taken, done: threading.Event = done) -> None:
-            with request_metrics.locked(mine, "transaction"):
+            with lock_timing.named("transaction"), request_metrics.locked(mine):
                 taken.set()
                 done.wait(10)
 
@@ -94,7 +94,7 @@ def test_the_whole_store_lock_and_a_ledger_lock_name_each_other() -> None:
         threading.Timer(0.15, done.set).start()
 
         def wait(other: Any = locks[wanted]) -> None:
-            with request_metrics.locked(other, "apply_ops"):
+            with lock_timing.named("apply_ops"), request_metrics.locked(other):
                 pass
 
         assert [row["operation"] for row in written(wait).get("holders", [])] == ["transaction"]
@@ -107,7 +107,7 @@ def test_a_short_wait_and_a_free_lock_name_nobody(monkeypatch: pytest.MonkeyPatc
     lock: Any = ledger_locks.LedgerLock()
 
     def free() -> None:
-        with request_metrics.locked(lock.ledger("one"), "apply_ops"):
+        with lock_timing.named("apply_ops"), request_metrics.locked(lock.ledger("one")):
             request_metrics.behind([{"operation": "expire_alerts"}])
 
     assert "holders" not in written(free)
@@ -191,7 +191,7 @@ def test_a_lock_granted_in_time_is_never_looked_at(monkeypatch: pytest.MonkeyPat
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_itself() -> None:
     named, plain = Raw(Clock()), Raw(Clock())
-    with lock_timing.named(("apply_ops", "leave")):
+    with lock_timing.named("apply_ops", "leave"):
         marked = lock_timing.marked(postgres.LEDGER_WRITE)
         connection(named).lock_ledger("one")
     connection(plain).lock_ledger("one")
@@ -216,6 +216,6 @@ def test_every_operation_named_at_a_lock_is_one_the_line_may_show() -> None:
     given: set[str] = set()
     for source in Path(ledger_locks.__file__).parent.rglob("*.py"):
         for call in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
-            if isinstance(call, ast.Call) and ast.unparse(call.func) == "request_metrics.locked":
-                given |= {str(name.value) for name in call.args[1:] if isinstance(name, ast.Constant)}
+            if isinstance(call, ast.Call) and ast.unparse(call.func) == "lock_timing.named":
+                given |= {str(name.value) for name in call.args if isinstance(name, ast.Constant)}
     assert given == set(lock_timing.WRITES)
