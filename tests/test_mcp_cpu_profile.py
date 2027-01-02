@@ -16,6 +16,28 @@ def test_exclusive_cpu_accounting_preserves_thread_work_and_session_totals() -> 
     assert {row["work"] for row in report} == {"source_poll", "request:tools/list"}
 
 
+def test_profile_excludes_callback_cpu_and_keeps_contexts_separate(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    from tests.mcp_cpu_profile import REQUEST, Profile
+
+    ticks = iter([1.0, 1.1, 2.1, 2.2, 2.5, 2.6])
+    monkeypatch.setattr("tests.mcp_cpu_profile.time.thread_time", lambda: next(ticks))
+    profile = Profile()
+    frame = sys._getframe()
+    token = REQUEST.set(("one", "tools/call"))
+    try:
+        profile.event(frame, "call", None)
+        REQUEST.set(("two", "tools/list"))
+        profile.event(frame, "return", None)
+        REQUEST.set(("background", ""))
+        profile.event(frame, "call", None)
+    finally:
+        REQUEST.reset(token)
+    by_session = {row["session"]: row["cpu_s"] for row in profile.ledger.report()}
+    assert by_session == pytest.approx({"one": 1.0, "two": 0.3})
+
+
 @pytest.mark.timeout(420)
 def test_measured_server_cpu_idle_then_ten_sessions(tmp_path: Path) -> None:
     import os
