@@ -188,7 +188,7 @@ def test_the_tool_refuses_an_agent_never_and_more_than_seven_days(
 @pytest.mark.feature("enforcement-lifetimes")
 def test_the_tool_list_shows_an_enforcement_that_never_expires(store: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _operator(monkeypatch, True)
-    eid = enforcement.add_enforcement("standing rule", 5)
+    eid = enforcement.add_enforcement("standing rule", 5) or ""
     assert enforcement.set_never(eid, operator=True)
     listed = json.loads(anyio.run(tools.enforcement_list))["enforcements"]
     assert [(entry["id"], entry[ttl.NEVER], "ends_at" in entry) for entry in listed] == [(eid, True, False)]
