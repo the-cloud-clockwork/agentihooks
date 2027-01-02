@@ -80,10 +80,14 @@ class ScopedQueue:
 
 
 class MergedConsumer:
+    """One reader over many logs. Its state is kept by id(log), which a new log reuses once the old one is freed, so the
+    logs of the last round are held until the next round has listed its own."""
+
     def __init__(
         self, logs: Callable[[], list[EventLog]], durable: str, logical: str, policy: QueuePolicy | None
     ) -> None:
         self._logs, self._durable, self._logical, self._policy = logs, durable, logical, policy
+        self._held: tuple[EventLog, ...] = ()
         self._consumers: dict[int, Consumer] = {}
         self._tried: set[int] = set()
         self._cursor = 0
@@ -122,6 +126,7 @@ class MergedConsumer:
         self._ready = {key: ready for key, ready in self._ready.items() if key in current}
         self._errors = {key: error for key, error in self._errors.items() if key in current}
         self._tried.intersection_update(current)
+        self._held = tuple(logs)
         self._bind_new(logs)
         if batch <= 0:
             return []

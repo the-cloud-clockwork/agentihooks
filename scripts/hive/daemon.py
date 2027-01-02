@@ -14,6 +14,7 @@ from time import perf_counter_ns
 from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions, broadcast, profile_chain, quota_usage
+from hooks.lifecycle import codex_take_over_kick
 from hooks.observability import agent_count
 from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
@@ -539,6 +540,7 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
                 recovery = recovery if renewing else master_login_recovery.start(os.environ, *recovery)
                 renewed = github_app_cli.renew(renewed, time.time())
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
+                codex_take_over_kick.kick()
                 HEARTBEAT_WRITTEN.set(False)
                 writes.step("typed time", lambda: typed_time.resend(redis))
                 writes.step("seat words smoke", lambda: seat_words_smoke.after_update(redis, time.time()))

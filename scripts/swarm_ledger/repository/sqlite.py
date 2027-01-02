@@ -913,23 +913,27 @@ class SQLiteLedgerRepository:
         self._adopt(slug)
         prepared = self._prepare(slug)
         lock, kinds = self.domain.LOCK.ledger(slug), [op.get("op") for op in ops or [] if isinstance(op, dict)]
-        with (
-            lock_timing.named("apply_ops", *kinds),
-            request_metrics.locked(lock),
-            self.connect() as connection,
-            ExitStack() as loan,
-        ):
-            with connection:
-                request_metrics.begin_ledger(connection, slug, BEGIN_IMMEDIATE)
-                with request_metrics.step("apply_locked"):
-                    entry = self._entry(connection, slug)
-                    state = loan.enter_context(entry.lent())
-                    lock_timing.operation("apply_ops", kinds)
-                    with request_metrics.step("mutation_apply"):
-                        rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
-                    written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [], prepared)
-            artifact_files.drop(slug, ctx.unstored)
-            media_files.drop(slug, ctx.unstored)
+        with ExitStack() as loan:
+            with (
+                lock_timing.named("apply_ops", *kinds),
+                request_metrics.locked(lock),
+                self.connect() as connection,
+            ):
+                with connection:
+                    request_metrics.begin_ledger(connection, slug, BEGIN_IMMEDIATE)
+                    with request_metrics.step("apply_locked"):
+                        entry = self._entry(connection, slug)
+                        state = loan.enter_context(entry.lent())
+                        lock_timing.operation("apply_ops", kinds)
+                        with request_metrics.step("mutation_apply"):
+                            rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
+                        written = self._write(
+                            connection, slug, entry, state, ctx.events if ctx.changed else [], prepared
+                        )
+                artifact_files.drop(slug, ctx.unstored)
+                media_files.drop(slug, ctx.unstored)
+            with request_metrics.step("writer_prepare"):
+                written.prepare()
             self._remember(slug, written)
         return (written.mutable() if copy_state else written.state), rejected
 
@@ -943,13 +947,14 @@ class SQLiteLedgerRepository:
         prepared: hierarchy.Prepared | None = None,
     ) -> Entry:
         meta, previous = state["_meta"], entry.state["_meta"]
+        bindings: list[Callable[[], None]] = []
         meta["task_revision"] = (
             meta["rev"]
             if state.get("tasks", []) != entry.state.get("tasks", [])
             else previous.get("task_revision", previous["rev"])
         )
         with request_metrics.step("fragments"):
-            fragments, writer = written(state, entry.fragments)
+            fragments, writer = written(state, entry.fragments, bindings)
         state = fragments.value
         with request_metrics.step("row_diff"):
             before, after = diff(*(without_events(value) for value in (entry.state, state)))
@@ -972,7 +977,7 @@ class SQLiteLedgerRepository:
             UPDATE,
             (state["_meta"]["rev"], generation, encode(summarize(slug, state)), self.domain.now_ms(), slug),
         )
-        return Entry(generation, None, state, fragments, writer)
+        return Entry(generation, None, state, fragments, writer, bindings)
 
     def admit(self, connection: sqlite3.Connection, state: dict[str, Any]) -> None:
         """Refuse or annotate a write before its rows are stored; a SQLite store admits every writer."""
@@ -1178,6 +1183,7 @@ class SQLiteLedgerRepository:
                 transaction = Transaction(self, connection)
                 yield transaction
         for slug, entry in transaction.written.items():
+            entry.prepare()
             self._remember(slug, entry)
 
     @contextmanager

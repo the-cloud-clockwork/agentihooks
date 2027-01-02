@@ -39,10 +39,10 @@ def begin(payload: dict[str, Any]) -> None:
     _event.update(payload=payload, carried=False, left=False)
 
 
-def _write(payload: dict[str, Any], guard: str, event: str, step: str, reason: object) -> None:
+def _write(payload: dict[str, Any], guard: str, event: str, step: str, reason: object, *, force: bool = False) -> None:
     from scripts.swarm import hook_process
 
-    if not hook_process.active:
+    if not hook_process.active and not force:
         return
     try:
         from hooks.secrets import redact
@@ -104,6 +104,11 @@ def block(event: str, error: BaseException) -> None:
         with _never_stops():
             _write(_event["payload"], _raised_in(error), event, "", error)
     _event["left"] = True
+
+
+def allowed(payload: dict[str, Any], reason: str) -> None:
+    with _never_stops():
+        _write(payload, "master shell", "PreToolUse", "allowed", reason, force=True)
 
 
 def unparsed(reason: str, payload: dict[str, Any], event: str) -> None:

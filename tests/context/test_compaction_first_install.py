@@ -47,7 +47,9 @@ def codex(root: Path, config: str = "model_auto_compact_token_limit = 600000\n[f
     wrapper = home / "agentihooks-hook.sh"
     wrapper.write_text("#!/usr/bin/env bash\nAGENTIHOOKS_TARGET=codex exec /venv/bin/python -m hooks\n")
     (home / "config.toml").write_text(config)
-    (home / "hooks.json").write_text(json.dumps({"hooks": wired(str(wrapper))}))
+    hooks = wired(str(wrapper))
+    hooks["PreToolUse"][0]["hooks"][0]["command"] += " PreToolUse"
+    (home / "hooks.json").write_text(json.dumps({"hooks": hooks}))
     return home
 
 

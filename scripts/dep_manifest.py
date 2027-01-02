@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tokenize
 from collections.abc import Callable, Iterable, Iterator
+from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
@@ -62,13 +63,14 @@ def _spans(tree: ast.AST) -> list[tuple[int, int, int, str]]:
     spans: list[tuple[int, int, int, str]] = []
 
     def visit(node: ast.AST, prefix: str) -> None:
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                name = prefix + child.name
-                spans.append((child.lineno, child.body[0].lineno, cast(int, child.end_lineno), name))
-                visit(child, name + ".")
-            else:
-                visit(child, prefix)
+        for field in ("body", "orelse", "finalbody", "handlers", "cases"):
+            for child in getattr(node, field, ()):
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    name = prefix + child.name
+                    spans.append((child.lineno, child.body[0].lineno, cast(int, child.end_lineno), name))
+                    visit(child, name + ".")
+                else:
+                    visit(child, prefix)
 
     visit(tree, "")
     return spans
@@ -169,18 +171,28 @@ def _executed(coverage_file: Path, root: Path) -> tuple[dict[str, set[str]], dic
         relative = path.relative_to(root).as_posix() if path.is_absolute() else path.as_posix()
         if not (root / relative).is_file():
             continue
+        by_context = data.contexts_by_lineno(measured)
+        if not by_context:
+            continue
         try:
             by_line = line_units((root / relative).read_text(encoding="utf-8"))
         except SyntaxError:
             by_line = {}
-        for line, contexts in data.contexts_by_lineno(measured).items():
+        records: dict[str, tuple[set[str], list[int]]] = {}
+        for line, contexts in by_context.items():
             unit = f"{relative}::{by_line.get(line, MODULE)}"
             if "" in contexts and line in by_line:
                 loading.add(unit)
             for context in filter(None, contexts):
-                test = _test_id(context)
-                executed.setdefault(test, set()).add(unit)
-                lines.setdefault(test, {}).setdefault(relative, []).append(line)
+                if context not in records:
+                    test = _test_id(context)
+                    records[context] = (
+                        executed.setdefault(test, set()),
+                        lines.setdefault(test, {}).setdefault(relative, []),
+                    )
+                test_units, test_lines = records[context]
+                test_units.add(unit)
+                test_lines.append(line)
     return (
         executed,
         {test: {path: sorted(set(found)) for path, found in paths.items()} for test, paths in lines.items()},
@@ -630,6 +642,21 @@ def relisted(manifest: dict[str, Any], repo: Path, head: str) -> set[str]:
     before, after = _entries(repo, manifest["commit"]), _entries(repo, head)
     moved = {folder for folder in listed if before.get(folder) != after.get(folder)}
     return {test for test, found in tests.items() if not moved.isdisjoint(found["files"])}
+
+
+def outdated(manifest: dict[str, Any]) -> set[str]:
+    """Return the tests that read a file outside the repository, recorded as its path and digest, which this machine
+    holds with other content or not at all."""
+
+    @cache
+    def differs(name: str) -> bool:
+        path, _, digest = name.rpartition("@")
+        try:
+            return hashlib.sha256(Path(path).read_bytes()).hexdigest() != digest
+        except OSError:
+            return True
+
+    return _openers(manifest["tests"], lambda files: any(name.startswith("/") and differs(name) for name in files))
 
 
 def _module(test: str) -> str:

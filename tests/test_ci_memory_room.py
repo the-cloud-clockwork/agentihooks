@@ -71,6 +71,7 @@ def test_both_lint_gates_refuse_copied_room_checks(tmp_path: Path) -> None:
     (tmp_path / "tests").mkdir()
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "ci_memory_room.py").touch()
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "agentihooks"\n')
     steps = ci_prepush._lint_steps(tmp_path)
     assert any(command[1:4] == ["-m", "scripts.ci_memory_room", "--root"] for _, command in steps)
     root = Path(__file__).resolve().parents[1]

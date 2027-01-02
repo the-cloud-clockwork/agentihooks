@@ -1,0 +1,12 @@
+{
+  "id": "red-whole-grade-refuses-promotion",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-promotion-gate-says-red-whole-grade",
+  "behaviour": "A whole lab grade of a promoted dev revision whose required check ended failure ends Gate — Required of the promotion as failure at the next read, and the check text names the grade, also when a newer push to dev superseded the grade after that end. A superseded grade whose required check was cancelled, still runs or ended without a verdict does not count, and a green grade of the same revision still wins over a red one. Issue 18164: the promotion of ef06fef7af stayed open until its release run reached thirty minutes.",
+  "seam": "scripts.ci_lab.github_gate.whole over the recorded grades of ef06fef7af, and the posted Gate — Required through scripts.ci_lab.scheduler.Scheduler.tick",
+  "tests": [
+    "tests/ci_lab/test_promotion_gate.py::test_a_red_whole_grade_a_newer_push_superseded_counts_and_one_cut_short_does_not",
+    "tests/ci_lab/test_promotion_gate.py::test_a_promotion_whose_whole_grade_ended_red_before_a_newer_push_is_refused",
+    "tests/swarm/test_red_whole_grade_check.py::test_the_red_whole_grade_check_fails_once_a_red_one_is_left_out_or_a_cut_short_one_counts"
+  ]
+}

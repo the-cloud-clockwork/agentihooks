@@ -1,19 +1,34 @@
 """Parses each workflow or action YAML text once per test session and hands every caller its own copy."""
 
 from copy import deepcopy
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
-@cache
+@lru_cache(maxsize=128)
 def parsed(text: str) -> Any:
     """The document in text, parsed by the C loader when it is built and shared by every caller."""
     return yaml.load(text, Loader=LOADER)
+
+
+plain_safe_load = yaml.safe_load
+
+
+def read_once(stream: Any) -> Any:
+    """What yaml.safe_load returns, its text parsed by the C loader the first time and copied from then on."""
+    return deepcopy(parsed(stream)) if isinstance(stream, str) else plain_safe_load(stream)
+
+
+@pytest.fixture
+def texts_parsed_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the code under test read a workflow it reads again and again without parsing the same text anew."""
+    monkeypatch.setattr(yaml, "safe_load", read_once)
 
 
 def load_yaml(path: Path) -> Any:

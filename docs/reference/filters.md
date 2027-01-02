@@ -142,7 +142,7 @@ Built-in finders, shipped in the package:
 
 | Name | Finds |
 |---|---|
-| `string_literals` | Python string and f-string literals through `tokenize`; string literals and text nodes in `.js`, `.ts`, `.jsx`, `.tsx`, `.vue`, `.svelte`, `.html` and `.htm`; reason `user-facing literal` |
+| `string_literals` | Python string and f-string literals through `tokenize`; string literals and text nodes in `.js`, `.ts`, `.jsx`, `.tsx`, `.vue`, `.svelte`, `.html` and `.htm`; a literal with no word outside its placeholders, such as a separator, dots or a number, is left out; reason `user-facing literal` |
 | `explanation_tail` | inside a literal, the span from `because`, `since`, `which means`, `so that` or `; ` to the end of the literal; reason `explanation tail` |
 | `judge_cues` | a package `_finders` script used by the judge blind filter |
 

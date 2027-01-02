@@ -1,8 +1,25 @@
+from collections import Counter
 from collections.abc import Iterable
+from typing import Any
 
 from scripts.ci_lab.grade_state import Slot, State
 from scripts.ci_lab.objects import Objects, grade_prefix, unit_path
 from scripts.ci_lab.outcomes import PASSED, UNGRADED, UNSTORED
+
+
+def checks(state: State) -> dict[str, dict[str, Any]]:
+    return {
+        check: {
+            "status": status,
+            "conclusion": conclusion,
+            **(
+                {"outcomes": dict(Counter(state.units[ref].outcome for ref in state.gates[check]))}
+                if check in state.gates
+                else {}
+            ),
+        }
+        for check, (status, conclusion) in state.posted.items()
+    }
 
 
 def coverage(slots: Iterable[Slot]) -> dict[str, dict[str, int]]:

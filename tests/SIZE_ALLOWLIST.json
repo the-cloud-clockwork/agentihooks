@@ -21,8 +21,8 @@
   "PLR0913": 8
  },
  "hooks/context/kubectl_mutation_guard.py::check_kubectl_mutation_command": {
-  "C901": 17,
-  "PLR0912": 16
+  "C901": 16,
+  "PLR0912": 15
  },
  "hooks/context/quota_policy.py::decide": {
   "PLR0913": 8

@@ -6,6 +6,7 @@
   "seam": "HiveLaunch.reserve_room after master_move.fail_over, through the tick master step, and launch_admission._physical_claim for a successor a master starts itself",
   "live_check": ["python", "-m", "scripts.feature_checks.registered.front_door_on_automation"],
   "tests": [
+    "tests/hive/test_front_door_on_automation.py::test_a_slow_slave_keeps_its_seat_without_proven_machine_loss",
     "tests/hive/test_front_door_on_automation.py::test_every_duty_of_the_front_door_passes_to_a_master_started_on_the_automation_machine",
     "tests/hive/test_front_door_on_automation.py::test_a_hive_with_no_worker_places_still_refuses_every_other_agent",
     "tests/hive/test_front_door_on_automation.py::test_a_hive_with_no_memory_or_processor_left_still_refuses_the_front_door",

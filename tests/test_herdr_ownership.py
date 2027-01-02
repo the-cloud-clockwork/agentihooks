@@ -90,6 +90,7 @@ def test_dedicated_herdr_reserves_its_reconciler_before_spawn_and_keeps_the_name
             "SHELL": "/bin/bash",
         }
         assert all(kwargs[key] == subprocess.DEVNULL for key in ("stdin", "stdout", "stderr"))
+        assert kwargs["start_new_session"] is True
         spawned.append(argv)
         return SimpleNamespace(pid=987654, poll=lambda: None)
 

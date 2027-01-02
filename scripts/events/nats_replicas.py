@@ -19,6 +19,7 @@ from nats.js.errors import APIError, NoStreamResponseError, NotFoundError
 from .record_names import CHECKS
 
 NAME_IN_USE = 10058
+NO_PEERS = 10005
 SEAL_S = 20
 HEARD_S = 10.0
 ASKED_S = 2.0
@@ -51,6 +52,11 @@ class Refused(NoAnswer):
     """A request without an answer because the server refused this login its subject."""
 
 
+def _peer_offline(error: APIError) -> bool:
+    """Whether a placement was refused for an offline server; too few servers for the copies has the same code."""
+    return error.err_code == NO_PEERS and "peer offline" in (error.description or "")
+
+
 def opening[**P, T](ask: Callable[P, Awaitable[T]]) -> Callable[P, Coroutine[Any, Any, T]]:
     @wraps(ask)
     async def opened(*args: P.args, **kwargs: P.kwargs) -> T:
@@ -61,7 +67,7 @@ def opening[**P, T](ask: Callable[P, Awaitable[T]]) -> Callable[P, Coroutine[Any
                 except Refused:
                     raise
                 except (TimeoutError, NoRespondersError, APIError) as error:
-                    if isinstance(error, APIError) and error.code != 503:
+                    if isinstance(error, APIError) and error.code != 503 and not _peer_offline(error):
                         raise
                     await asyncio.sleep(AGAIN_S)
 

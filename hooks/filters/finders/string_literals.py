@@ -1,3 +1,4 @@
+import html
 import io
 import re
 import tokenize
@@ -7,6 +8,15 @@ _WEB_SUFFIXES = {".js", ".ts", ".jsx", ".tsx", ".vue", ".svelte", ".html", ".htm
 _WEB = re.compile(r"""(?P<quote>["'`])(?P<literal>(?:\\.|(?!(?P=quote)).)*)(?P=quote)|>(?P<node>[^<>]+)<""", re.DOTALL)
 _DELIMITER = re.compile(r"(?i)^[rubf]*(\"\"\"|'''|\"|')")
 _SPACE = re.compile(r"\s")
+_CODE = re.compile(r"[\w.$!?:+*/%=<>&|,()-]+", re.ASCII)
+_INDEX = re.compile(r"""\['[^'"\]]*'\]|\["[^'"\]]*"\]|\[[\w.:-]*\]""", re.ASCII)
+_GAP = re.compile(r"\s+", re.ASCII)
+_WORD = re.compile(r"\w", re.ASCII)
+_HEX = "[0-9a-fA-F]"
+_ESCAPE = re.compile(
+    rf"\\(?:[nrt]|N\{{[^{{}}]+\}}|u\{{0*((?:10|{_HEX})?{_HEX}{{1,4}})\}}|U00((?:10|0{_HEX}){_HEX}{{4}})"
+    rf"|u({_HEX}{{4}})|x({_HEX}{{2}}))"
+)
 
 
 def _finding(text: str, start: int, end: int) -> dict:
@@ -18,7 +28,7 @@ def _python(text: str) -> list[dict]:
     for line in text.split("\n")[:-1]:
         offsets.append(offsets[-1] + len(line) + 1)
     findings = []
-    stack = []
+    stack: list[int] = []
     try:
         tokens = tokenize.generate_tokens(io.StringIO(text).readline)
         for token in tokens:
@@ -38,7 +48,47 @@ def _python(text: str) -> list[dict]:
                 findings.append(_finding(text, start + delimiter.end(), end - len(delimiter[1])))
     except (tokenize.TokenError, IndentationError):
         pass
-    return [item for item in findings if item["text"]]
+    return [item for item in findings if _holds_word(item["text"])]
+
+
+def _unescape(match: re.Match[str]) -> str:
+    return chr(int(match[match.lastindex], 16)) if match.lastindex else " "
+
+
+def _run_end(text: str, at: int, brace: str) -> int:
+    while text.startswith(brace, at):
+        at += 1
+    return at
+
+
+def _expression_end(text: str, at: int) -> int:
+    while True:
+        if part := _CODE.match(text, at) or _INDEX.match(text, at):
+            at = part.end()
+        elif (gap := _GAP.match(text, at)) and not (_WORD.match(text, at - 1) and _WORD.match(text, gap.end())):
+            at = gap.end()
+        else:
+            return at
+
+
+def _without_placeholders(text: str) -> str:
+    shown: list[str] = []
+    kept = 0
+    start = text.find("{")
+    while start >= 0:
+        opened = _run_end(text, start, "{")
+        end = _expression_end(text, opened)
+        closed = _run_end(text, end, "}")
+        if closed > end:
+            shown += [text[kept:start], " "]
+            kept = opened = closed
+        start = text.find("{", opened)
+    return "".join([*shown, text[kept:]])
+
+
+def _holds_word(text: str) -> bool:
+    shown = _without_placeholders(_ESCAPE.sub(_unescape, text))
+    return any(character.isalpha() for character in html.unescape(shown))
 
 
 def find(text: str, path: str, tool: str) -> list[dict]:
@@ -49,7 +99,7 @@ def find(text: str, path: str, tool: str) -> list[dict]:
         findings = []
         for match in _WEB.finditer(text):
             group = "literal" if match["quote"] else "node"
-            if match[group].strip() and (group == "node" or _SPACE.search(match[group])):
+            if _holds_word(match[group]) and (group == "node" or _SPACE.search(match[group])):
                 findings.append(_finding(text, match.start(group), match.end(group)))
         return findings
     return []

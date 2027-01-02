@@ -1,0 +1,15 @@
+{
+  "id": "fresh-check-historical-source",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-session-check-red-on-old-code",
+  "behaviour": "A fresh check must reject the actual single-file source at the parent of its repair and accept the current module; an indifferent check, a failing head or unavailable local history fails visibly, and temporary module replacement is always restored.",
+  "seam": "tests.swarm.historical_check.rejects_predecessor reads one local git object and temporarily supplies its module to the check",
+  "tests": [
+    "tests/swarm/test_historical_check.py::test_a_check_that_sees_no_repair_is_rejected",
+    "tests/swarm/test_historical_check.py::test_the_check_reads_the_parent_file_then_the_current_file",
+    "tests/swarm/test_historical_check.py::test_unavailable_history_fails_plainly_without_fetching",
+    "tests/swarm/test_historical_check.py::test_a_head_that_refuses_the_repair_is_rejected",
+    "tests/swarm/test_historical_check.py::test_the_current_module_is_restored_after_a_refusal_or_exception",
+    "tests/swarm/test_historical_check.py::test_the_exact_parent_source_is_executed"
+  ]
+}

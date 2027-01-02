@@ -2159,15 +2159,17 @@ An agent that only waits holds a place another task could use. The tick step `lo
 | On checks or a lab check | Never |
 | Any other wait, and bare waits declared again and again | Once it passed one hour, counted over waits on the same thing with at most 10 minutes between them |
 
+While the pull request of the agent's task is an open draft whose checks are green, a wait for a time more than 10 minutes away is long at once, and any other wait but one on checks or a lab check once it passed 10 minutes. Running or red checks, a merge conflict, a pull request that is no draft and a read GitHub did not answer leave the marks of the table. The rule only parks the task: it never marks the draft ready and never queues it. On 1 January 2027, 15:00 to 23:00 UTC, CI agents held their places 10.7 hours beside green drafts, 6.9 of them in declared waits, nearly all shorter than the marks of the table ([the split](https://github.com/the-cloud-clockwork/agentihooks/issues/18194)).
+
 The operator or a live master sets the `long-wait` gate with `agentihooks swarm <id> set "long-wait-gate=log only"`. Use `long-wait-gate=skip` to turn it off or `long-wait-gate=deny` to enforce it again; the next tick pass follows the stored mode. It enforces by default, and the swarm:
 
 1. adds a waiting task in the slave lane, which no worker claims, and hangs the agent's task on it;
-2. asks the agent once, by inbox, to finish any other work the task has, then to push its branch and run `park` with its handoff, or `handoff --reason exit` when the task records no branch. The agent keeps its place until that document arrives;
+2. asks the agent once, by inbox, to finish any other work the task has, then to push its branch and run `park` with its handoff, or `handoff --reason exit` when the task records no branch. The agent keeps its place until that document arrives. An agent that waits for somebody's word is told to ask for it by message and to wait with `wait --on reply <id>`, so the answer ends the wait and starts the successor;
 3. closes the waiting task when the wait ends, so a successor starts from the document. A wait on an install, `wait --on install <full-commit-url>`, ends with the first hourly install of the workstation that holds the commit, also when its agent parked and left; the install writes its measured times on the task. An agent that never handed off goes on with its task, and a wait it declares after the ask takes the place of the first.
 
 In log only mode each long wait writes one `observe` row to the gate log of the machine that ran the tick instead, and the same row stays in the swarm's store (`long-waits-logged`) for 7 days. The rows of one pass are stored in one write; when the store refuses it, the next pass logs those waits again. Nothing else changes.
 
-The rule is also a hold on trial: `scripts/swarm/hold_expiry.py` judges it 48 hours after its watch began by `long_wait_hours`, the hours workers kept a place past the mark of a long wait, against the 48 hours before, and turns it off when they did not fall. It is off then though the gate still reads deny. `python -m scripts.swarm.hold_expiry show` prints the record of the trial with `live` and `why`.
+The rule is also a hold on trial: `scripts/swarm/hold_expiry.py` judges it 48 hours after its watch began by `long_wait_hours`, the hours workers kept a place past the mark of a long wait, against the 48 hours before, and turns it off when they did not fall. That number counts by the marks of the table only, since the state a draft had then is not stored. It is off then though the gate still reads deny. `python -m scripts.swarm.hold_expiry show` prints the record of the trial with `live` and `why`.
 
 The gate was turned on after one day of that log, 28 December 11:00 to 29 December 11:00 UTC, was compared with what the agents did: 164 marked waits, none on checks. The 114 with an exact record held their places about 102 hours past the mark; 34 of those agents wrote on the ledger after it, which nothing before the mark foretold, so the ask lets the agent finish other work first ([the comparison](https://github.com/the-cloud-clockwork/agentihooks/issues/17736)).
 
@@ -4555,7 +4557,11 @@ address or token, so a run cannot renew or publish a login. The run holds its lo
 the host take a login with, from before its start until its end or the death of its process, so a master that starts
 meanwhile takes another one; a master of another hive is seen only when the run starts. The last login with room is left
 to the masters. When no login is free, or while a master is starting and its login is not known yet, it plays nothing,
-says why and tries again later. It keeps its record in the swarm and
+says why and tries again later. At its end, a red or a stopped one included, it ends its programs and removes its folders
+with the login in them; a red run keeps the end of each log and the screen in its record, and one that is red before
+its first pane exists keeps the logs. Of a killed run the next look
+of the hive, every ten minutes, removes the home with the login in it and leaves the logs in the scratchpad for reading. The fresh
+session check `seat-words-leave-no-login` holds this. It keeps its record in the swarm and
 tells the front door master when it is red. Each new image is played once, never from a checkout, by one claim all hives
 and swarms share. The claim ends after 30 days, and a run that played nothing frees it when it is its own swarm's. The
 run logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session check `master-seat-words` passes only on a

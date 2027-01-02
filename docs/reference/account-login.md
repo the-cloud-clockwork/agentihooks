@@ -989,6 +989,11 @@ The OpenBao store retains a rotated pair in a private local recovery file if its
 remote write fails, then retries persistence on the next run. A refused grant
 after a lost rotation response requires a fresh Codex login.
 
+A machine without the right to refresh takes a renewed pair over from OpenBao
+within 15 minutes of a session start or a round of its hive, while its own copy
+is still alive, so no used refresh key stays in its login folder. It never
+replaces a copy that is as new or newer.
+
 See [Load Balancing](../pillars/load-balancing.md#refreshing-tokens) for refresh
 cadence and recovery details, and [Configuration](configuration.md) for the
 complete environment variable reference.

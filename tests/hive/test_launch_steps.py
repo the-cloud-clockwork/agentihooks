@@ -204,6 +204,7 @@ def test_the_runtime_names_its_steps_and_closes_the_total_at_the_launch_command(
     monkeypatch.setattr(prompt, "build", build)
     runtime: Any = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: ("codex", "open"))
     monkeypatch.setattr(runtime, "conversations", lambda: {})
+    monkeypatch.setattr(runtime, "_quota_refresh", after(clock, 300, None))
     config = SimpleNamespace(
         slug="sw", repo=str(tmp_path), code="a1b2c3", compact_limit=0, lanes={}, autonomy="delegate"
     )
@@ -211,9 +212,17 @@ def test_the_runtime_names_its_steps_and_closes_the_total_at_the_launch_command(
     with launch_steps.on(steps):
         runtime.spawn(config, "eng", "sw-eng-1", {"id": "t1", "title": "x"})
 
-    assert steps.marks == {"profile": 0, "harness": 0, "prompt": 70, "model": 0, "account": 0, "login": 0}
+    assert steps.marks == {
+        "quota": 300,
+        "profile": 0,
+        "harness": 0,
+        "prompt": 70,
+        "model": 0,
+        "account": 0,
+        "login": 0,
+    }
     assert steps.then == {"init-agent": 4_000}
-    assert steps.total == 70
+    assert steps.total == 370
 
 
 @pytest.mark.feature("hive-launch-step-timing")

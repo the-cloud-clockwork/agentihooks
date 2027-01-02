@@ -613,6 +613,16 @@ def _redirect_to_master(store: RedisStore, slug: str, slave_seat: str, master_ba
                 inbox.redirect(item.id, SWARM, front, reason, expected_address=slave_seat)
 
 
+def retire_fenced(slug: str, store: RedisStore, slaves: list[AgentRecord], now_ms: int) -> None:
+    """Free slaves fenced with a proven lost master, comparing each captured execution before moving its duties."""
+    from scripts.swarm import seat_crons
+
+    for agent in slaves:
+        if store.drop_agent(slug, agent.name, at=now_ms, expected=agent):
+            _redirect_to_master(store, slug, agent.seat, master_of_slave(agent.seat.partition("@")[0]))
+            seat_crons.on_slave_retired(slug, agent.seat)
+
+
 def down_records(store: RedisStore, slug: str) -> dict[str, dict[str, Any]]:
     """Each down master seat address to its episode record: since_ms, item, alerted, expired, last."""
     found: dict[str, str] = store.redis.hgetall(store.key(slug, MASTER_DOWN))  # pyright: ignore[reportUnknownMemberType]

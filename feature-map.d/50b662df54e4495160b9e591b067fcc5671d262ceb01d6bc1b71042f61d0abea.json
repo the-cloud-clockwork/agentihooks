@@ -25,6 +25,7 @@
     "tests/hive/test_lanes.py::test_the_total_of_a_launch_travels_in_the_one_launch_report",
     "tests/hive/test_lanes.py::test_the_admission_of_a_lane_offer_names_its_steps_and_asks_the_hub_once",
     "tests/hive/test_launch_steps.py::test_the_reported_total_joins_the_launch_timings_already_on_the_record",
-    "tests/hive/test_launch_steps.py::test_a_copy_read_before_the_launch_report_never_empties_the_reported_total"
+    "tests/hive/test_launch_steps.py::test_a_copy_read_before_the_launch_report_never_empties_the_reported_total",
+    "tests/hive/test_account_slots.py::test_room_names_the_reading_and_the_hub_answer_in_the_times_of_a_launch"
   ]
 }
