@@ -673,6 +673,42 @@ def test_static_gates_of_other_jobs_fill_a_worker_at_one_slot_each(jobs: queue.Q
     assert [grant.slots for grant in grants] == [1, 1]
 
 
+@pytest.mark.feature("lab-baseline-processor-reservation")
+@pytest.mark.parametrize("free_slots", [1, 2, 3, 4, 5])
+def test_a_baseline_scan_reserves_available_processors_without_exceeding_the_worker(
+    jobs: queue.Queue, lab: leases.Leases, free_slots: int
+) -> None:
+    baseline = gate("semgrep/scan/fail-on-findings-new-against-the-base")
+    jobs.enqueue([baseline, *(unit(str(index)) for index in range(5))], "head", {})
+
+    grants = lab.lease("worker", free_slots, frozenset(), 0)
+
+    expected = min(3, free_slots)
+    assert grants[0].unit == baseline
+    assert grants[0].slots == expected
+    assert sum(grant.slots for grant in grants) == free_slots
+    assert len(grants) == 1 + free_slots - expected
+    stored = jobs.job(grants[0].job)
+    assert stored is not None
+    assert stored.requirement.slots == expected
+    assert all(grant.slots == 1 for grant in grants[1:])
+
+
+@pytest.mark.feature("lab-baseline-processor-reservation")
+@pytest.mark.parametrize("kind", ["test", "stats"])
+def test_only_the_static_baseline_scan_takes_extra_processor_slots(
+    jobs: queue.Queue, lab: leases.Leases, kind: str
+) -> None:
+    baseline = "semgrep/scan/fail-on-findings-new-against-the-base"
+    units = [Unit(kind=kind, key=str(index), members=(baseline,)) for index in range(3)]
+    jobs.enqueue(units, "head", {})
+
+    grants = lab.lease("worker", 3, frozenset(), 0)
+
+    assert [grant.unit for grant in grants] == units
+    assert [grant.slots for grant in grants] == [1, 1, 1]
+
+
 @pytest.mark.feature("lab-type-gate-one-per-worker")
 def test_units_of_other_kinds_fill_a_worker_whatever_their_members_name(jobs: queue.Queue, lab: leases.Leases) -> None:
     named = [Unit(kind="test", key=key, members=(TYPE_GATE,)) for key in ("a", "b")]
