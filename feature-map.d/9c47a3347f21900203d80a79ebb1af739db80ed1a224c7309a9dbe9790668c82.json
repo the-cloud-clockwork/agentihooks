@@ -2,7 +2,7 @@
   "id": "doctrine-command-addresses",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-doctrine-read-answers-address",
-  "behaviour": "The doctrine read command uses the tool resolver for printed document addresses and preserves existing names, depth and unknown-name suggestions.",
+  "behaviour": "The doctrine command and tool read every indexed manifesto by its written title, preserve short names and exact section content, refuse ambiguous titles and suggest unknown sections only within the cited manifesto, while retaining printed addresses and depth.",
   "seam": "scripts.doctrine.cli.main and scripts.mcp_serving.doctrine",
   "tests": [
     "tests/doctrine/test_cli_addresses.py::test_existing_names_keep_their_text",
@@ -13,6 +13,10 @@
     "tests/doctrine/test_cli_addresses.py::test_a_printed_child_inside_a_stored_section_reads_the_child",
     "tests/doctrine/test_cli_addresses.py::test_default_read_preserves_a_stored_section_with_children",
     "tests/doctrine/test_cli_addresses.py::test_address_check_refuses_a_command_that_rejects_addresses",
-    "tests/doctrine/test_cli_addresses.py::test_depth_finds_the_heading_of_a_section_stored_without_one"
+    "tests/doctrine/test_cli_addresses.py::test_depth_finds_the_heading_of_a_section_stored_without_one",
+    "tests/doctrine/test_index_by_document.py::test_short_section_names_keep_one_exact_answer_through_command_and_tool",
+    "tests/doctrine/test_index_by_document.py::test_every_indexed_manifesto_reads_by_its_written_citation",
+    "tests/doctrine/test_index_by_document.py::test_an_unknown_section_suggests_only_its_own_manifesto",
+    "tests/doctrine/test_index_by_document.py::test_a_shared_manifesto_title_refuses_to_choose_a_section"
   ]
 }

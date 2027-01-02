@@ -112,6 +112,130 @@ async def test_every_address_of_the_index_reads_back_through_the_client(layers: 
             assert body(marker) in getattr(resource, "text", ""), address
 
 
+@pytest.mark.feature("doctrine-command-addresses")
+@pytest.mark.xdist_group("mcp-sdk")
+@pytest.mark.asyncio
+async def test_short_section_names_keep_one_exact_answer_through_command_and_tool(
+    served: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.doctrine import cli
+    from tests.mcp_homes import caller, reply
+
+    cases = {
+        "ci.2.1": "ci/2.1",
+        "dev.4.1": "dev/4.1",
+        "fastmcp.3": "fastmcp/3",
+        "anton-core-ci.2.2": "ANTON-CORE-CI-MANIFESTO#2.2",
+    }
+    async with caller(_server(), served) as client:
+        for name, marker in cases.items():
+            assert cli.main(["read", name, "--home", str(served)]) == 0
+            text = capsys.readouterr().out
+            assert text.count(body(marker)) == 1
+            assert text.count("BODY OF ") == 1
+            assert (await reply(client, "doctrine_read", id=name))["text"] == text
+
+
+@pytest.mark.feature("doctrine-command-addresses")
+@pytest.mark.xdist_group("mcp-sdk")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interface", ["command", "tool"])
+async def test_every_indexed_manifesto_reads_by_its_written_citation(
+    layers: list[Layer], served: Path, capsys: pytest.CaptureFixture[str], interface: str
+) -> None:
+    from fastmcp.exceptions import ToolError
+
+    from scripts.doctrine import cli
+    from tests.mcp_homes import caller, reply
+
+    built = _built(layers)
+    failures = []
+    visited = set()
+    async with caller(_server(), served) as client:
+        for row in built.index.splitlines():
+            owner, _, rest = row.partition(" — ")
+            if owner not in built.manifestos:
+                continue
+            title = rest.partition(" — ")[0]
+            address = next(
+                address
+                for address in named(built.index)
+                if address.startswith(f"doctrine://{owner}/") and address.rpartition("/")[2][0].isdigit()
+            )
+            number = address.rpartition("/")[2]
+            citation = f"{title} §{number}"
+            assert cli.main(["read", address, "--home", str(served)]) == 0
+            expected = capsys.readouterr().out
+            assert expected.count("BODY OF ") == 1
+            visited.add(owner)
+            if interface == "command":
+                status = cli.main(["read", citation, "--home", str(served)])
+                captured = capsys.readouterr()
+                actual = captured.out if status == 0 else captured.err
+            else:
+                try:
+                    actual = (await reply(client, "doctrine_read", id=citation))["text"]
+                except ToolError as exc:
+                    actual = str(exc)
+            if actual != expected:
+                failures.append((citation, actual))
+    assert visited == set(built.manifestos)
+    assert len(visited) == 7
+    assert failures == []
+
+
+@pytest.mark.feature("doctrine-command-addresses")
+@pytest.mark.xdist_group("mcp-sdk")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("citation, prefix", [("CI Manifesto §2.99", "ci"), ("FastMCP Manifesto §3.99", "fastmcp")])
+async def test_an_unknown_section_suggests_only_its_own_manifesto(
+    served: Path, capsys: pytest.CaptureFixture[str], citation: str, prefix: str
+) -> None:
+    from fastmcp.exceptions import ToolError
+
+    from scripts.doctrine import cli
+    from tests.mcp_homes import caller
+
+    assert cli.main(["read", citation, "--home", str(served)]) == 1
+    error = capsys.readouterr().err
+    suggestions = error.split("nearest: ", 1)[1].split(";", 1)[0].split(", ")
+    assert suggestions != ["none"]
+    assert all(name.startswith((f"{prefix}.", f"{prefix}#")) for name in suggestions)
+    async with caller(_server(), served) as client:
+        with pytest.raises(ToolError, match="unknown id; call doctrine_lookup") as failure:
+            await client.call_tool("doctrine_read", {"id": citation})
+        assert "nearest: " + ", ".join(suggestions) in str(failure.value)
+
+
+@pytest.mark.feature("doctrine-command-addresses")
+@pytest.mark.xdist_group("mcp-sdk")
+@pytest.mark.asyncio
+async def test_a_shared_manifesto_title_refuses_to_choose_a_section(
+    served: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from fastmcp.exceptions import ToolError
+
+    from scripts.doctrine import cli
+    from scripts.mcp_serving import lifespan
+    from tests.mcp_homes import caller
+
+    root = tmp_path / "ambiguous"
+    (root / "manifestos").mkdir(parents=True)
+    for name in ("FIRST", "SECOND"):
+        (root / "manifestos" / f"{name}.md").write_text(f"# {name}\n\n## 1. Part\n\n{name} ONLY\n")
+    (root / "doctrine.yaml").write_text(
+        "version: 1\ndocuments:\n"
+        "  first: {path: manifestos/FIRST.md, title: Shared Manifesto}\n"
+        "  second: {path: manifestos/SECOND.md, title: Shared Manifesto}\n"
+    )
+    monkeypatch.setattr(lifespan, "_layers", lambda home=None: (Layer("bundle", root),))
+    assert cli.main(["read", "Shared Manifesto §1", "--home", str(served)]) == 1
+    assert "ambiguous citation" in capsys.readouterr().err
+    async with caller(_server(), served) as client:
+        with pytest.raises(ToolError, match="ambiguous citation"):
+            await client.call_tool("doctrine_read", {"id": "Shared Manifesto §1"})
+
+
 @pytest.mark.feature("doctrine-index-by-document")
 @pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.asyncio
