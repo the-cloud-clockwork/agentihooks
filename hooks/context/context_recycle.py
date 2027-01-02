@@ -66,7 +66,7 @@ _QUICK_INSTRUCTIONS = (
     "<!-- handoff complete --> as the last line. Every Done bullet carries its evidence or the word hypothesis; "
     "Read first lists addresses (an issue or pull request link, seat:<seat>), each with the question it answers; "
     "no file paths, line numbers or credential values. Write it to {handoff}, put any lesson for your seat in "
-    "{learned}, then run `agentihooks quick handoff` and stop. Your successor starts in this same pane from it."
+    "{learned}, then run `agentihooks quick handoff{reason}` and stop. Your successor starts in this same pane from it."
 )
 _QUICK_ALLOWED = (
     " Until the handoff every tool call is denied except reading files (cat, head, tail, ls, wc, grep and git status, "
@@ -259,7 +259,7 @@ def ordered(slug: str) -> str:
 
 def ordered_quick(folder: Path) -> str:
     """``ordered`` for the master of the quick swarm kept in ``folder``."""
-    return _ORDERED + _quick_text(folder, MASTER) + _COUNTS_AGAIN
+    return _ORDERED + _quick_text(folder, MASTER, reason="") + _COUNTS_AGAIN
 
 
 def limit_back(session_id: str) -> str:
@@ -304,13 +304,13 @@ def _quick(environ: Mapping[str, str]) -> Member | None:
     return find_member(environ)
 
 
-def quick_instructions(found: Member) -> str:
-    return _quick_text(found.folder, found.seat.seat)
+def quick_instructions(found: Member, reason: str = " --reason recycle") -> str:
+    return _quick_text(found.folder, found.seat.seat, reason=reason)
 
 
-def _quick_text(folder: Path, seat: str) -> str:
+def _quick_text(folder: Path, seat: str, reason: str = " --reason recycle") -> str:
     return _QUICK_INSTRUCTIONS.format(
-        handoff=quick_paths.handoff(folder, seat), learned=quick_paths.learned(folder, seat)
+        handoff=quick_paths.handoff(folder, seat), learned=quick_paths.learned(folder, seat), reason=reason
     )
 
 
@@ -499,7 +499,11 @@ def _quick_gate(
 
 
 def _quick_refusal(rest: list[str], found: Member) -> str | None:
-    document = Path(rest[0]).expanduser() if rest else quick_paths.handoff(found.folder, found.seat.seat)
+    args = list(rest)
+    if "--reason" in args:
+        at = args.index("--reason")
+        del args[at : at + 2]
+    document = Path(args[0]).expanduser() if args else quick_paths.handoff(found.folder, found.seat.seat)
     try:
         text = document.read_text(encoding="utf-8")
     except OSError:

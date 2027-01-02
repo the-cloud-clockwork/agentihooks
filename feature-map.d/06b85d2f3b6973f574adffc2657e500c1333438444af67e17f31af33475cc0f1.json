@@ -1,0 +1,14 @@
+{
+  "id": "master-grace-compaction-word-wins",
+  "origin": "inventory",
+  "behaviour": "The operator's last word wins over a compaction's withdrawal of a held handoff. Because a ledger handoff command's --reason defaults to recycle and the operator-ordered text never passes --reason, a handoff he typed (idle.HANDOFF as his last word) would otherwise keep the recycle reason and be taken back by the next compaction; scripts.swarm.operator_grace.withdrawn and note_compaction, and scripts.quick.grace.withdrawn and note_compaction, now withdraw nothing once his last word is a handoff order, whatever reason the held handoff's command carried, and a compaction that already withdrew a handoff stops counting as withdrawn the moment his next word is a handoff order, so the handoff counts again. A quick swarm master's limit-triggered text (hooks.context.context_recycle._QUICK_INSTRUCTIONS, reached through quick_instructions) now runs agentihooks quick handoff --reason recycle, so a quick master's held handoff can be withdrawn by a compaction at all; its operator-ordered text (ordered_quick) keeps the plain command with no reason, and its quota-triggered text (hooks.context.quota_policy.render, through quick_instructions(quick, reason=' --reason quota')) carries quota instead, so a quota handoff is never mistaken for one asked for the context limit. hooks.context.context_recycle._quick_refusal parses a leading --reason and its value out of the hard gate's held command before reading the handoff document it names, so a --reason recycle the operator or an agent typed never hides a bad document from the gate.",
+  "seam": "scripts.swarm.operator_grace.withdrawn, note_compaction, scripts.quick.grace.withdrawn, note_compaction, hooks.context.context_recycle._QUICK_INSTRUCTIONS, _quick_text, quick_instructions, ordered_quick, _quick_refusal, _quick_gate, hooks.context.quota_policy.render",
+  "tests": [
+    "tests/swarm/test_master_operator_grace.py::test_an_ordered_handoff_stays_ordered_after_a_compaction",
+    "tests/swarm/test_master_operator_grace.py::test_a_compaction_withdrawn_handoff_counts_again_once_he_orders_it",
+    "tests/quick/test_master_grace.py::test_a_quick_master_at_the_limit_stays_after_a_compaction",
+    "tests/quick/test_master_grace.py::test_an_ordered_quick_handoff_goes_after_a_compaction",
+    "tests/quick/test_hooks_mutants.py::test_the_limit_text_carries_the_recycle_reason_and_the_ordered_text_does_not",
+    "tests/quick/test_hooks_mutants.py::test_quick_refusal_reads_the_document_past_a_reason_flag"
+  ]
+}

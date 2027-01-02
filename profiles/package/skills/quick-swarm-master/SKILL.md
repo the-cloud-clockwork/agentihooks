@@ -182,11 +182,15 @@ their own, whether or not an agent ever ran in it
 
 Of your own seat: follow the `quick-swarm-handoff` skill — write the Handoff
 v2 into the seat's handoff file, record any lesson, tick finished stages, then
-run `agentihooks quick handoff`. It first checks that the successor can start.
-When it cannot, it names the reason, accepts nothing and this session stays
-open. Otherwise it ends this session at its next stop with its pane kept, and
-the successor opens in the same pane from the handoff. A seat whose account
-runs low is told by `QUOTA HANDOFF REQUIRED` to do the same.
+run `agentihooks quick handoff`, or `agentihooks quick handoff --reason
+recycle` on HANDOFF PREPARATION or CONTEXT RECYCLE — only that reason lets a
+real compaction of your own session, after the operator has been quiet,
+withdraw this handoff by code and keep you as master. It first checks that
+the successor can start. When it cannot, it names the reason, accepts nothing
+and this session stays open. Otherwise it ends this session at its next stop
+with its pane kept, and the successor opens in the same pane from the
+handoff. A seat whose account runs low is told by `QUOTA HANDOFF REQUIRED` to
+do the same, plain, with no `--reason`.
 
 While the operator talks to you the handoff is accepted and held: you stay for
 300 seconds after his last typed message and until your answer to it is

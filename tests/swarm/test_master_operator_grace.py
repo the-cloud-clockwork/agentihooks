@@ -303,3 +303,26 @@ def test_a_compaction_does_not_take_back_a_handoff_whose_successor_already_sits(
     store.put_agent("sw", replace(original, state="finished"))
     store.put_agent("sw", successor)
     assert operator_grace.withdrawn(store, "sw", next(a for a in store.agents("sw") if a.name == name)) is False
+
+
+@pytest.mark.feature("master-grace-compaction-word-wins")
+def test_an_ordered_handoff_stays_ordered_after_a_compaction(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
+    idle.order(store.redis, "sw", name, (299_100, idle.HANDOFF))
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda *_a, **_k: store)
+    assert operator_grace.note_compaction("sw", name, 299_500) is None
+    assert _due(store, name, True, 300_000).state == "finished"
+
+
+@pytest.mark.feature("master-grace-compaction-word-wins")
+def test_a_compaction_withdrawn_handoff_counts_again_once_he_orders_it(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda *_a, **_k: store)
+    assert operator_grace.note_compaction("sw", name, 299_500) is not None
+    assert _due(store, name, True, 300_000).state == "working"
+    idle.order(store.redis, "sw", name, (300_100, idle.HANDOFF))
+    assert _due(store, name, True, 300_200).state == "finished"

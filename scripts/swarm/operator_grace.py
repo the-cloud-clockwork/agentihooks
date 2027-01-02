@@ -179,14 +179,18 @@ def withdraws(kept_at: int, handed_at: int | None) -> bool:
 
 def withdrawn(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
     """Whether his keep going, or the confirmed compaction of the session's own conversation after a handoff asked
-    for the context limit, took back the handoff of ``agent``, until his handoff word makes it count again. One that
-    already finished its record is taken back only while no successor sits."""
+    for the context limit, took back the handoff of ``agent``, until his handoff word makes it count again. His last
+    word wins: a compaction withdraws nothing once his last word is a handoff order, whatever reason the command
+    carried. One that already finished its record is taken back only while no successor sits."""
     handed = _handed_at(store, slug, agent)
     if handed is None:
         return False
+    word = _last_word(store.redis, slug, agent.name)[1]
     by_word = withdraws(lifted_at(store.redis, slug, agent.name), handed)
-    by_compaction = _reason_at(store, slug, agent) == RECYCLE_REASON and withdraws(
-        _compacted_at(store, slug, agent), handed
+    by_compaction = (
+        word != idle.HANDOFF
+        and _reason_at(store, slug, agent) == RECYCLE_REASON
+        and withdraws(_compacted_at(store, slug, agent), handed)
     )
     if not (by_word or by_compaction):
         return False
@@ -253,7 +257,8 @@ def note_compaction(slug: str, name: str, at_ms: int) -> str | None:
     """Withdraw, by code, a held handoff of ``name`` that was asked for the context limit, now its own session was
     really compacted: its limit counts again from this session's new size. None when the store cannot be reached,
     ``name`` holds no handoff, or the one it holds was not asked for the context limit; a compaction never withdraws
-    a handoff the operator ordered himself, nor one asked for quota or the retirement of a seat."""
+    a handoff the operator ordered himself, nor one asked for quota or the retirement of a seat. His last word wins:
+    once it is a handoff order, whatever reason the command carried, nothing here withdraws it."""
     from scripts.swarm import store as store_module
 
     try:
@@ -265,6 +270,8 @@ def note_compaction(slug: str, name: str, at_ms: int) -> str | None:
         return None
     handed = _handed_at(store, slug, agent)
     if handed is None or _reason_at(store, slug, agent) != RECYCLE_REASON:
+        return None
+    if _last_word(store.redis, slug, agent.name)[1] == idle.HANDOFF:
         return None
     store.redis.set(_key(store, slug, agent.name, COMPACTED), at_ms)
     if agent.state == "finished":
