@@ -388,7 +388,7 @@ releases = [tag.name for tag in port.tags(deadline=deadline) if tag.name.startsw
 | `capabilities()` | The same GraphQL queue read as `queue_health` | `Capabilities` |
 | `issue_state(reference)` | REST `repos/<repository>/issues/<number>` | The issue's state, `open` or `closed` |
 | `close_issue(reference)` | REST `PATCH repos/<repository>/issues/<number>` with `state=closed` | The state GitHub reports after the write |
-| `rate_limit(resource="core")` | REST `rate_limit` | `RateLimit` for the named quota bucket, the core REST quota by default or `graphql` |
+| `rate_limit(resource="core")` | Headers of REST `installation/repositories?per_page=1`, or a GraphQL `rateLimit` query for `graphql` | `RateLimit` from the actual response headers for that bucket; the sample itself spends a request |
 | `issues_enabled()` | REST `repos/<repository>` | `has_issues`, `True` when the repository takes issues |
 | `latest_runs()` | REST `repos/<repository>/actions/runs?per_page=100`, one page | `tuple[RepositoryRun, ...]`, newest first |
 | `cancel_run(run_id)` | REST `POST repos/<repository>/actions/runs/<run_id>/cancel` | `None` |
@@ -398,7 +398,7 @@ releases = [tag.name for tag in port.tags(deadline=deadline) if tag.name.startsw
 | `download(path)` | REST `<path>`, the body kept as bytes | `bytes` |
 | `graph(document, variables)` | GraphQL `document` with each variable passed as a string | The whole decoded answer, `errors` included |
 | `backing_off()` | None; reads `run_wait.backing_off`, the shared swarm GitHub backoff | `True` while the backoff holds |
-| `hold(endpoint)` | `run_wait.hold`, which reads `rate_limit` for the bucket that refused (`graphql` for the `graphql` endpoint, core otherwise) within the deadline and at most 20 s, then holds the shared backoff until that bucket resets, or one minute when it still has quota or the read fails; a longer pause already saved stays, also when two threads or processes hold at once; a deadline already spent refuses the hold before it reads or writes anything | `None` |
+| `hold(endpoint)` | `run_wait.hold` uses the refusing response's quota or retry headers when retained. Otherwise it samples the bucket that refused (`graphql` for that endpoint, core otherwise) within the deadline and at most 20 s. The hold lasts until the named reset, or one minute without an exhausted quota or a readable sample. A longer saved pause stays, including concurrent holds. A spent deadline makes no sample request and retains the one minute fallback | `None` |
 
 `download` and `graph` are charged to the reader in force, `github_reads.CALLER`, instead of `tick.source_control`,
 so a caller wraps them in `github_reads.calling("<reader>")` to keep its own line in the audit. Both run `gh` through
@@ -409,8 +409,9 @@ mutations included, yet `Tools` lists it as a read, so a step restricted to read
 treat a mutation through `graph` as a write in review.
 
 For the issue operations, `ChangeRef.number` is the issue number. `rate_limit` reads the login, not a repository, so
-an adapter built with an empty `repository` answers it. GitHub does not charge the `rate_limit` read against the
-quota it reports.
+an adapter built with an empty `repository` answers it. Its sample reads an actual endpoint and is charged to
+the caller. The quota page can describe a different bucket from the endpoint that refused, so its body does not
+decide a refusal or its reset.
 
 ```python
 from pathlib import Path
@@ -488,7 +489,7 @@ Every builder except `stack.origin_source_control` uses the current folder as `r
 | Fleet red notice | `open_changes` on each repository with an open task pull request | 60 s | The listing cache keeps the failure for its ten minute window |
 | Ledger host facts | `merged_at` on the newest dev commit of the ledger checkout | 10 s | `None`; the age falls back to the reflog stamp |
 | CI speed sampler | `workflow_runs` on `test.yml` for one event, once per conclusion `success` and `failure`, in parallel | 60 s each | The error propagates to the sampler |
-| Run wait | `download` on a run or job endpoint under the caller's reader; `rate_limit` when GitHub answers with a rate limit, to time the backoff | 20 s each | `Unreachable("gh api <endpoint>: <stderr>")`, or `RateLimited` with the hold time on a rate limit |
+| Run wait | `download` on a run or job endpoint under the caller's reader; retained refusal headers time the backoff, with an actual bucket sample only when those headers are missing | 20 s each | `Unreachable("gh api <endpoint>: <stderr>")`, or `RateLimited` with the hold time on a rate limit |
 | Review pass untracked merge group pulls | `graph` under the reader `tick.review.untracked`, after `backing_off` | At most 20 s within the step deadline | An empty answer on a refusal; a rate limit calls `hold` for `graphql`, and a `hold` that fails leaves the pass running |
 | Pull request check views (`ledger_events.view` and the batched checks reader) | `graph` under the readers `swarm.checks.fresh` and `swarm.checks` | 20 s | `None` or an empty answer; a rate limit starts the run wait backoff |
 | `swarm merge queue` and `swarm merge priority` | `graph` for the pull request state and the `enqueuePullRequest`, `dequeuePullRequest` or `mergePullRequest` mutation, `download` for REST reads | 20 s each | `SwarmError` carrying GitHub's message |
