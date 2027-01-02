@@ -300,3 +300,38 @@ def test_the_backoff_lives_in_the_agentihooks_home_of_a_new_user_home(github, mo
     monkeypatch.setattr(Path, "home", lambda: user)
     run_wait.hold(RUN)
     assert json.loads((user / ".agentihooks" / "github-backoff.json").read_text()) == {"until": RESET}
+
+
+def test_real_refusal_headers_override_a_plentiful_page_and_expire(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    now = [NOW]
+    commands: list[list[str]] = []
+    monkeypatch.setattr(run_wait, "_now", lambda: now[0])
+
+    def api(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        commands.append(command)
+        if "rate_limit" in command:
+            body = {"resources": {"core": {"used": 53, "remaining": 6247, "reset": RESET + 600}}}
+            output = json.dumps(body)
+            return subprocess.CompletedProcess(command, 0, output if kwargs.get("text") else output.encode())
+        if now[0] < RESET:
+            output = (
+                f"HTTP/2.0 403 Forbidden\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: {RESET}\r\n\r\n{{}}".encode()
+            )
+            return subprocess.CompletedProcess(command, 1, output, LIMITED)
+        return subprocess.CompletedProcess(command, 0, b'{"status": "completed", "conclusion": "success"}', b"")
+
+    monkeypatch.setattr(subprocess, "run", api)
+    with pytest.raises(run_wait.RateLimited):
+        run_wait.read(RUN, "recorded.refusal")
+    assert run_wait._held_until() == RESET
+    refused_calls = len(commands)
+    now[0] = RESET - 1
+    with pytest.raises(run_wait.RateLimited):
+        run_wait.read(RUN, "recorded.refusal")
+    assert len(commands) == refused_calls
+    now[0] = RESET
+    assert run_wait.read(RUN, "recorded.refusal")["conclusion"] == "success"
+    assert all("rate_limit" not in command for command in commands)

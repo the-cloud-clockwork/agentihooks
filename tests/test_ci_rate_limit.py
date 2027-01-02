@@ -397,3 +397,27 @@ def test_paginated_retry_helper_counts_every_page_without_audit_duplicates(monke
     assert commands == [["gh", "api", "--paginate", "repos/o/r/jobs", "--include"]]
     assert result.stdout == '{"jobs": [1]}\n{"jobs": [2]}'
     assert github_reads.counts(1_000, 1_001) == {"lost_runner.jobs": 2}
+
+
+def test_a_real_refusal_waits_for_its_headers_instead_of_the_quota_page(
+    monkeypatch: pytest.MonkeyPatch, clock: list[float]
+) -> None:
+    commands: list[list[str]] = []
+    answers = iter([1, 0])
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        if "rate_limit" in command:
+            return subprocess.CompletedProcess(
+                command, 0, json.dumps({"resources": {"core": {"remaining": 6247, "reset": 1700}}})
+            )
+        if next(answers):
+            headers = "HTTP/2.0 403 Forbidden\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1120\r\n\r\n{}"
+            raise subprocess.CalledProcessError(1, command, output=headers, stderr=LIMITED)
+        return subprocess.CompletedProcess(command, 0, '{"ok": true}')
+
+    monkeypatch.setattr(subprocess, "run", run)
+    answer = rate_limit.gh_api(["repos/the-cloud-clockwork/agentihooks"], timeout=30, text=True)
+    assert clock == [121.0]
+    assert json.loads(answer.stdout) == {"ok": True}
+    assert all("rate_limit" not in command for command in commands)
