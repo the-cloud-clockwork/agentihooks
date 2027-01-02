@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-landing-reads-lab-grade-on-hives",
   "behaviour": "Landings read grades from the scheduler independently of the push remote. Missing or unreachable grades are unknown with their address or setting named; only a green GitHub proof of the current candidate tree permits landing with an unknown grade. Red lab grades and malformed evidence remain refused.",
-  "seam": "scripts.ci_lab.lint_landing.check and scripts.swarm.landing.onto_dev",
+  "seam": "scripts.ci_lab.lint_landing.check, scripts.swarm.landing.onto_dev and worker startup settings loaded by SSH commands",
   "tests": [
     "tests/ci_lab/test_lint_landing.py::test_grade_reads_use_the_scheduler_host_and_keep_the_push_remote",
     "tests/ci_lab/test_lint_landing.py::test_a_missing_scheduler_address_never_reads_grades_from_the_push_remote",
@@ -12,6 +12,7 @@
     "tests/swarm/test_landing.py::test_an_unknown_lab_grade_lands_only_with_a_green_github_proof_of_the_current_tree",
     "tests/swarm/test_landing.py::test_an_unknown_grade_cannot_reuse_a_green_proof_from_before_the_rebase",
     "tests/ci_lab/test_lint_landing.py::test_an_http_grade_refusal_is_not_an_unreachable_service",
-    "tests/ci_lab/test_lint_landing.py::test_the_registered_offline_check_observes_unknown_red_and_pending_grades"
+    "tests/ci_lab/test_lint_landing.py::test_the_registered_offline_check_observes_unknown_red_and_pending_grades",
+    "tests/deployment/test_worker_hive.py::test_ssh_commands_load_the_scheduler_address_without_changing_the_push_remote"
   ]
 }

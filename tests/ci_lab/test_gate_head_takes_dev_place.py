@@ -31,9 +31,9 @@ def _whole(run: Run, head: str) -> scheduler.State:
     return next(grade for grade in run.grades() if grade.head == head and grade.lane == "dev")
 
 
-def _named(lab: Callable[..., Run], decided: bool) -> Run:
-    """A lab that grades whole a head a gate run names, its stats and mutant unit pending, while a newer push waits;
-    decided says whether the one unit its required check folds has ended."""
+def _named(lab: Callable[..., Run], decided: bool, held: Waits = _gated) -> Run:
+    """A lab that grades whole a head a gate waits for, its stats and mutant unit pending, while a newer push waits;
+    decided says whether the one unit its required check folds has ended, held how the gate came to wait for it."""
     groups = {"lint": (LINT,), "mutation-stats": (STATS,), "mutation": (MUTANT,)}
     plans = {HEAD_A: plan(groups), HEAD_B: plan({"lint": (NEXT,)})}
     run = lab(plans)
@@ -44,7 +44,7 @@ def _named(lab: Callable[..., Run], decided: bool) -> Run:
         run.cache(LINT)
     _pushed(run, HEAD_A)
     run.tick(1000)
-    _gated(run, HEAD_A)
+    held(run, HEAD_A)
     run.tick(1100)
     _pushed(run, HEAD_B)
     run.tick(1200)
@@ -60,10 +60,11 @@ def _outcomes(run: Run, name: str) -> dict[str, str]:
 
 @pytest.mark.feature("lab-gate-head-takes-dev-place")
 @pytest.mark.parametrize("waits", [_gated, _ended], ids=["named-by-a-gate-run", "its-gate-ended-green"])
+@pytest.mark.parametrize("held", [_gated, _ended], ids=["before-it-named-by-a-gate-run", "before-it-ended-green"])
 def test_the_head_a_gate_waits_for_starts_once_the_required_check_of_the_grade_before_it_ended(
-    lab: Callable[..., Run], waits: Waits
+    lab: Callable[..., Run], waits: Waits, held: Waits
 ) -> None:
-    run = _named(lab, decided=True)
+    run = _named(lab, decided=True, held=held)
     earlier = _whole(run, HEAD_A).run
     waits(run, HEAD_B)
     run.tick(1300)

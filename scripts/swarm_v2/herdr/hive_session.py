@@ -12,13 +12,13 @@ import time
 from pathlib import Path
 from typing import Any, cast
 
-from scripts import owned_exec
+from scripts import herdr_host, owned_exec
 from scripts.hive import machine, names
 from scripts.hive.auth import HiveError
 from scripts.scheduler.process_interval import Interval
 from scripts.storage.errors import StoreError
 from scripts.swarm.store import SwarmError, connect
-from scripts.swarm_v2.herdr.hive_agents import collect
+from scripts.swarm_v2.herdr.hive_agents import collect, reason
 from scripts.swarm_v2.herdr.hive_view import Projection
 
 INTERVAL_S = 5
@@ -52,13 +52,41 @@ def ssh(target: str, identity_file: str = "", known_hosts_file: str = "", *, tty
     return [*command, *(["-tt"] if tty else ["-T"]), target]
 
 
-def response(done: subprocess.CompletedProcess[str]) -> dict[str, Any]:
-    if done.returncode:
-        raise HiveError("Herdr command did not answer")
-    reply = json.loads(machine.last_line(done.stdout))
-    if "error" in reply or not isinstance(reply.get("result"), dict):
-        raise HiveError("Herdr returned no usable result")
-    return reply["result"]
+def response(done: subprocess.CompletedProcess[str], args: list[str]) -> dict[str, Any]:
+    try:
+        result = herdr_host.read_reply(args, done.returncode, machine.last_line(done.stdout), done.stderr)
+    except herdr_host.HerdrError:
+        result = None
+    if not isinstance(result, dict):
+        raise HiveError(f"herdr {' '.join(args[:2])}: no usable answer, exit {done.returncode}")
+    return result
+
+
+def ask(command: list[str], args: list[str], environ: dict[str, str]) -> dict[str, Any]:
+    try:
+        done = subprocess.run(
+            command,
+            env=environ,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise HiveError(f"herdr {' '.join(args[:2])}: no answer within {TIMEOUT_S} seconds") from None
+    return response(done, args)
+
+
+def worker_panes(
+    target: str, identity_file: str, known_hosts_file: str, environ: dict[str, str]
+) -> list[dict[str, Any]]:
+    args = ["pane", "list"]
+    command = [*ssh(target, identity_file, known_hosts_file), shlex.join(["herdr", "--session", "default", *args])]
+    result = ask(command, args, environ)
+    if "panes" not in result:
+        raise HiveError("herdr pane list: the worker answered without a list")
+    return result["panes"]
 
 
 class Runtime:
@@ -68,27 +96,24 @@ class Runtime:
         self.server: subprocess.Popen[bytes] | None = None
 
     def cli(self, args: list[str]) -> dict[str, Any]:
-        return response(
-            subprocess.run(
-                ["herdr", "--session", self.session, *args],
+        return ask(["herdr", "--session", self.session, *args], args, self.environ)
+
+    def _status(self) -> dict[str, Any]:
+        try:
+            done = subprocess.run(
+                ["herdr", "--session", self.session, "status", "server", "--json"],
                 env=self.environ,
                 capture_output=True,
                 text=True,
                 timeout=TIMEOUT_S,
                 check=False,
             )
-        )
+            return cast(dict[str, Any], json.loads(done.stdout) if done.returncode == 0 else {})
+        except (ValueError, subprocess.TimeoutExpired):
+            raise HiveError("herdr status server: no usable answer") from None
 
     def ensure(self) -> None:
-        done = subprocess.run(
-            ["herdr", "--session", self.session, "status", "server", "--json"],
-            env=self.environ,
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT_S,
-            check=False,
-        )
-        status = cast(dict[str, Any], json.loads(done.stdout) if done.returncode == 0 else {})
+        status = self._status()
         if status.get("running"):
             if status.get("compatible") is False:
                 raise HiveError("the dedicated Herdr server is incompatible")
@@ -113,22 +138,12 @@ class Runtime:
         )
 
     def panes(self, target: str) -> list[dict[str, Any]]:
-        command = ssh(
+        return worker_panes(
             target,
             self.environ.get("HIVE_HERDR_IDENTITY_FILE", ""),
             self.environ.get("HIVE_HERDR_KNOWN_HOSTS_FILE", ""),
+            self.environ,
         )
-        result = response(
-            subprocess.run(
-                [*command, "herdr --session default pane list"],
-                env=self.environ,
-                capture_output=True,
-                text=True,
-                timeout=TIMEOUT_S,
-                check=False,
-            )
-        )
-        return result["panes"]
 
     def close(self) -> None:
         if self.server is not None and self.server.poll() is None:
@@ -162,10 +177,20 @@ def view(argv: list[str]) -> int:
     stopped = threading.Event()
     child: subprocess.Popen[bytes] | None = None
 
+    def gone() -> bool:
+        try:
+            panes = worker_panes(args.target, args.identity_file, args.known_hosts_file, dict(os.environ))
+        except (HiveError, OSError):
+            return False
+        return all(pane.get("terminal_id") != args.terminal for pane in panes)
+
     def attach() -> None:
         nonlocal child
         try:
             if child is None or child.poll() is not None:
+                if child is not None and gone():
+                    stopped.set()
+                    return
                 child = subprocess.Popen([*command, remote])
         except OSError:
             stopped.set()
@@ -219,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
             active, held = collect(connect(), args.hive, runtime.panes, targets, int(time.time() * 1000))
             projection.sync(active, held)
         except (HiveError, SwarmError, StoreError, OSError, ValueError, subprocess.SubprocessError) as failed:
-            print(f"hive Herdr pass unavailable: {type(failed).__name__}", file=sys.stderr, flush=True)
+            print(f"hive Herdr pass unavailable: {reason(failed)}", file=sys.stderr, flush=True)
         except BaseException:
             stopped.set()
             raise

@@ -180,5 +180,27 @@ def test_the_pane_list_of_a_hive_is_read_behind_its_shell_line(monkeypatch: pyte
 @pytest.mark.parametrize("answer", ["", "[agentienv] loaded 3 env file(s)\n"])
 def test_a_pane_list_without_an_answer_is_still_refused(monkeypatch: pytest.MonkeyPatch, answer: str) -> None:
     monkeypatch.setattr(subprocess, "run", Mock(return_value=subprocess.CompletedProcess([], 0, answer, "")))
-    with pytest.raises(ValueError):
+    with pytest.raises(HiveError, match="herdr pane list"):
         hive_session.Runtime("fixture-session", {}).panes(TARGETS["0"])
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (HiveError("herdr pane list: exit 255"), "herdr pane list: exit 255"),
+        (OSError("/client/key"), "OSError"),
+    ],
+    ids=["herdr", "system"],
+)
+def test_a_worker_that_can_not_be_read_keeps_its_agents_and_leaves_a_log_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: Exception, reason: str
+) -> None:
+    source = store(monkeypatch, [record("first", "worker-0")])
+    active, held = hive_agents.collect(source, HIVE, Mock(side_effect=failure), TARGETS, NOW)
+    assert not active
+    assert len(held) == 1
+    said = capsys.readouterr().err
+    assert "worker-0" in said
+    assert reason in said
+    assert "/client/key" not in said

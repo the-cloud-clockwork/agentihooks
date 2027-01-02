@@ -224,7 +224,9 @@ def test_a_saved_reader_position_moves_forward_in_place() -> None:
         readers: Any = nats_readers.Readers(asyncio.run, cast(Any, None), old, lambda swarms: {}, (DURABLE,), lasting)
         readers._save_position(key, 5)
         saved = lasting.get(key)
-        assert saved is not None and (saved.value, saved.revision > first) == (b"5", True)
+        assert saved is not None
+        assert saved.value == b"5"
+        assert saved.revision > first
         assert old.get(key) is None
         assert readers.resume(stream, DURABLE) == 6
 

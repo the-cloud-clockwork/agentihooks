@@ -151,6 +151,13 @@ def test_the_image_run_needs_a_green_proof_and_a_named_login_failure(
 
 
 @pytest.mark.feature("herdr-host-policy")
+def test_the_remote_proof_drives_the_hive_helper_on_the_real_program() -> None:
+    steps = [line for line in SCRIPT.read_text().splitlines() if line.startswith("step hive_helper 0 ")]
+    assert len(steps) == 1
+    assert (SCRIPT.parent / "hive_helper_proof.py").is_file()
+
+
+@pytest.mark.feature("herdr-host-policy")
 def test_the_worker_image_job_runs_the_remote_proof_before_the_image_is_removed() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-node-smoke.yml").read_text())
     steps = workflow["jobs"]["worker-image"]["steps"]

@@ -10,6 +10,7 @@
     "tests/feature_checks/test_hive_herdr_both_pods.py::test_fresh_check_reports_missing_live_proof_instead_of_passing",
     "tests/feature_checks/test_hive_herdr_both_pods.py::test_shipped_contract_passes_without_live_settings_or_external_tools",
     "tests/feature_checks/test_hive_herdr_both_pods.py::test_shipped_contract_rejects_lost_pod_and_worker_guarantees",
-    "tests/feature_checks/test_hive_herdr_both_pods.py::test_shipped_contract_rejects_a_failed_worker_dropping_its_viewer"
+    "tests/feature_checks/test_hive_herdr_both_pods.py::test_shipped_contract_rejects_a_failed_worker_dropping_its_viewer",
+    "tests/feature_checks/test_hive_herdr_both_pods.py::test_shipped_contract_rejects_a_helper_that_fails_on_a_silent_herdr"
   ]
 }
