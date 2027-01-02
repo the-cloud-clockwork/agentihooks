@@ -1505,7 +1505,7 @@ jobs:
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
       - name: Mint the token that reads the dev coverage
-        id: dev-token
+        id: app-token
         if: &reused-coverage needs.split.outputs.run != '' && needs.split.outputs.reused != '0' && matrix.python-version == '3.12' && github.event_name != 'merge_group'
         uses: actions/create-github-app-token@v3.2.0
         with:
@@ -1520,7 +1520,7 @@ jobs:
         id: start-dev-coverage
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ steps.dev-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ARTIFACT: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
           RECORD_RUN: ${{ needs.split.outputs.run }}
         run: |
@@ -1607,7 +1607,7 @@ jobs:
           retention-days: 14
 
       - name: Take this shard's dev coverage
-        if: &carried-coverage ${{ !cancelled() && steps.tests.outcome != 'skipped' && needs.split.outputs.run != '' && needs.split.outputs.reused != '0' && matrix.python-version == '3.12' && github.event_name != 'merge_group' }}
+        if: &carried-coverage ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') && needs.split.outputs.run != '' && needs.split.outputs.reused != '0' && matrix.python-version == '3.12' && github.event_name != 'merge_group' }}
         id: take-dev-coverage
         env:
           DOWNLOAD_PID: ${{ steps.start-dev-coverage.outputs.pid }}
@@ -1623,14 +1623,14 @@ jobs:
           fi
 
       - name: Download this shard's dev coverage
-        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' && steps.take-dev-coverage.outputs.arrived != 'true' && needs.split.outputs.run != '' && needs.split.outputs.reused != '0' && matrix.python-version == '3.12' && github.event_name != 'merge_group' }}
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') && steps.take-dev-coverage.outputs.arrived != 'true' && needs.split.outputs.run != '' && needs.split.outputs.reused != '0' && matrix.python-version == '3.12' && github.event_name != 'merge_group' }}
         id: download-this-shards-dev-coverage
         continue-on-error: true
         uses: actions/download-artifact@v8.0.2
         with: &unit-download-this-shards-dev-coverage
           name: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
           run-id: ${{ needs.split.outputs.run }}
-          github-token: ${{ steps.dev-token.outputs.token }}
+          github-token: ${{ steps.app-token.outputs.token }}
           path: ${{ runner.temp }}/dev-coverage
 
       - name: Download this shard's dev coverage, wait before attempt 2

@@ -147,10 +147,9 @@ def test_only_the_start_of_the_download_comes_before_the_tests() -> None:
 @pytest.mark.feature("dev-coverage-beside-tests")
 def test_a_red_part_still_carries_its_reused_tests_and_hands_over_nothing_when_the_carry_failed() -> None:
     steps = _steps()
+    ended = "!cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') && "
     for name in (TAKE, DOWNLOAD, KEEP):
-        assert "!cancelled() && steps.tests.outcome != 'skipped' && needs.split.outputs.run != ''" in steps[name][
-            "if"
-        ].replace(" && steps.take-dev-coverage.outputs.arrived != 'true'", "")
+        assert ended in steps[name]["if"]
     assert steps[KEEP]["id"] == "carry"
     for name in ("Build this shard's part of the test dependency manifest", "Summarize the executed lines"):
         assert "steps.carry.outcome != 'failure'" in steps[name]["if"]
