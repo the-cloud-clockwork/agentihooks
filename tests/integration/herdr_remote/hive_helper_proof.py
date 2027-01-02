@@ -49,14 +49,17 @@ def stopped_helper() -> None:
     runtime = hive_session.Runtime(session, dict(os.environ))
 
     def status() -> dict[str, Any]:
-        done = subprocess.run(
-            ["herdr", "--session", session, "status", "server", "--json"],
-            capture_output=True,
-            text=True,
-            timeout=WAIT_S,
-            check=False,
-        )
-        answer = json.loads(done.stdout) if done.returncode == 0 else {}
+        try:
+            done = subprocess.run(
+                ["herdr", "--session", session, "status", "server", "--json"],
+                capture_output=True,
+                text=True,
+                timeout=hive_session.TIMEOUT_S,
+                check=False,
+            )
+            answer = json.loads(done.stdout) if done.returncode == 0 else {}
+        except (ValueError, subprocess.TimeoutExpired):
+            return {}
         return answer if answer.get("running") else {}
 
     helper = subprocess.Popen(
