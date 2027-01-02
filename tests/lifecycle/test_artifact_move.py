@@ -27,14 +27,14 @@ def workbench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 @pytest.mark.feature("durable-html-pages")
-def test_only_the_local_move_is_exposed(workbench: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_only_the_local_move_is_exposed(tmp_path: Path, workbench: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     from fastmcp import Client
 
     from scripts.lifecycle import artifact_move
 
     assert cli_delegates.delegated_cli(["mcp", "artifact-move"]) is artifact_move.main
     assert library.configured()
-    assert library.key_path() == Path.home() / "publisher"
+    assert library.key_path() == tmp_path / "publisher"
     data = {"slug": "demo", "from_container": "inputs", "to_container": "studio"}
 
     async def verify() -> None:
@@ -96,4 +96,15 @@ def test_unprovisioned_clients_cannot_move(
         assert not library.configured()
         local = {"url": "http://127.0.0.1:8767/demo"}
         assert library.save_remote(local) is local
+    workbench.assert_not_called()
+
+
+def test_workbench_requires_an_owner_only_regular_file(tmp_path: Path, workbench: Mock) -> None:
+    key = tmp_path / "publisher"
+    key.chmod(0o644)
+    assert not library.configured()
+    key.chmod(0o600)
+    key.rename(tmp_path / "other")
+    key.symlink_to(tmp_path / "other")
+    assert not library.configured()
     workbench.assert_not_called()
