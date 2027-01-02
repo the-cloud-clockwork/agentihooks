@@ -395,3 +395,38 @@ def test_linked_profile_homes_do_not_duplicate_calls(tmp_path: Path) -> None:
 
     assert report["sessions"] == 1
     assert report["totals"]["resources"] == 1
+
+
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_dynamic_shell_without_reader_marker_passes(tmp_path: Path) -> None:
+    rows = _codex(AFTER)
+    rows.append(
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "custom_tool_call",
+                "name": "exec",
+                "input": "const cmd = buildCommand(); await tools.exec_command({cmd});",
+            },
+        }
+    )
+    _write(tmp_path / "sessions" / "2027" / "01" / "02" / "rollout-dynamic-shell.jsonl", rows)
+
+    report = _report(tmp_path)
+
+    assert report["unread"] == 0
+    assert report["totals"]["old"] == 0
+
+
+@pytest.mark.parametrize("marker", ["doctrine", "resource_read", "resource_list", "prompt_get"])
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_dynamic_shell_with_reader_marker_stays_unread(marker: str, tmp_path: Path) -> None:
+    rows = _codex(AFTER)
+    program = f"const cmd = buildCommand('{marker}'); await tools.exec_command({{cmd}});"
+    rows.append({"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "input": program}})
+    _write(tmp_path / "sessions" / "2027" / "01" / "02" / "rollout-dynamic-shell.jsonl", rows)
+
+    report = _report(tmp_path)
+
+    assert report["unread"] == 1
+    assert report["unread_rows"][0]["row"] == 2
