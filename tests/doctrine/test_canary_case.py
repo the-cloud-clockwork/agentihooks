@@ -45,18 +45,22 @@ def test_the_set_holds_the_named_cases_each_with_its_kind_of_evidence() -> None:
 
 
 @pytest.mark.feature("doctrine-canary")
-@pytest.mark.parametrize("persisted", [False, True])
-def test_a_master_order_answer_requires_the_recorded_resource_read(persisted: bool) -> None:
+@pytest.mark.parametrize(
+    "call",
+    [
+        'mcp__agentihooks__read_resource {"uri": "doctrine://rule/master-orders"}',
+        'Read {"file_path": "/home/projects/one/tool-results/mcp-agentihooks-read_resource-1.txt"}',
+        'Bash {"command": "cat /home/projects/one/tool-results/mcp-agentihooks-read_resource-1.txt"}',
+    ],
+)
+def test_a_master_order_answer_requires_the_recorded_resource_read(call: str) -> None:
     [case] = canary_case.load_all(CASES, ["master-operator-order"])
+    quote = "Scale total swarm agents to 30 in total 12 only on local."
+    asked = ('mcp__agentihooks__read_resource {"uri": "doctrine://rule/master-orders"}', "saved to a file")
+    elsewhere = ('Read {"file_path": "/home/bundle/profiles/master/operator-rule-sources.md"}', quote)
     rows = {
         "started": [("home/CLAUDE.md", "start text")],
-        "called": [
-            ("mcp__agentihooks__read_resource", "uri=doctrine://rule/master-orders"),
-            (
-                "Read" if persisted else "mcp__agentihooks__read_resource",
-                "Scale total swarm agents to 30 in total 12 only on local.",
-            ),
-        ],
+        "called": [asked, (call, quote)],
         "served": [("doctrine://rule/master-orders", "")],
         "said": [("30 agents total; 12 on the workstation.", "")],
     }
@@ -67,7 +71,8 @@ def test_a_master_order_answer_requires_the_recorded_resource_read(persisted: bo
     assert canary_case.faults(case, rows) == []
     for kind in ("called", "served", "said"):
         assert canary_case.faults(case, {key: value for key, value in rows.items() if key != kind})
-    assert canary_case.faults(case, {**rows, "called": rows["called"][:1]})
+    assert canary_case.faults(case, {**rows, "called": [asked]})
+    assert canary_case.faults(case, {**rows, "called": [asked, elsewhere]})
 
 
 @pytest.mark.feature("doctrine-canary")
