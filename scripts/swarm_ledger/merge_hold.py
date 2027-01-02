@@ -32,7 +32,7 @@ def released(task: dict[str, Any], url: str) -> int:
     return release["at"] if release.get("url") == url and not seat(task) else 0
 
 
-def utc_ms(value: str) -> int:
+def utc_ms(value: object) -> int:
     if not isinstance(value, str):
         raise ValueError("merge_release window must use UTC timestamps")
     try:
@@ -55,7 +55,7 @@ def window(earliest: str | None, latest: str | None) -> dict[str, str]:
 
 
 def window_refusal(task: dict[str, Any], url: str, now: int) -> str:
-    release = task.get(RELEASE) or {}
+    release: dict[str, Any] = task.get(RELEASE) or {}
     if release.get("url") != url or "earliest" not in release:
         return ""
     earliest, latest = release["earliest"], release["latest"]

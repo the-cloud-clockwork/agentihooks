@@ -66,7 +66,7 @@ def holds() -> bool:
         legacy = held and seat in refused and taken and queued == ["queue"] and not pull[0].draft
         earliest, latest = "2027-01-02T14:54:00Z", "2027-01-02T15:03:00Z"
         row[merge_hold.RELEASE].update(earliest=earliest, latest=latest)
-        windows = []
+        windows: list[bool] = []
         for now, allowed in ((1798901542000, False), (1798902181000, False), (1798901880000, True)):
             queued.clear()
             found.clear()
