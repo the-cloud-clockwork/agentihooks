@@ -2,6 +2,62 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1618 · 2027-01-02
+
+### 2027-01-02 · f2fd4f2e017c · direct commit · @agentihooks hive
+
+**test: the stuck look is proven by its own lock and by no clock (t-claim-ledger-write-nine-seconds, Refs #18003)**
+
+This change tightens the test that verifies a stuck write claim is genuinely stuck, relying solely on the presence of its own lock rather than any timing or clock-based assumption. By removing a redundant line, the test becomes more deterministic and less prone to flaky failures caused by timing variance, making the proof that the ledger write lock holds for its full nine-second window more trustworthy and easier to maintain going forward.
+
+### 2027-01-02 · 62a1ffd73abd · direct commit · @agentihooks hive
+
+**fix: a look that cannot read a process keeps an old folder but no longer starts its day over (t-owned-process-collector, Refs #17873)**
+
+This fix addresses a bug in the owned-process collector where, if it failed to read a process it was tracking, it would incorrectly reset and restart its tracking cycle from scratch, discarding the folder of accumulated data it had already gathered. Now, when a read fails, the collector simply keeps the existing folder intact and continues from where it left off rather than starting the day over, preventing unnecessary data loss and wasted collection cycles caused by transient read errors.
+
+### 2027-01-02 · ac9031b536d7 · direct commit · @agentihooks hive
+
+**test: a look that cannot read a process must not start the day of a folder over, red first (t-owned-process-collector, Refs #17873)**
+
+This change adds a failing-first test to the process collector to verify that when a "look" (watcher) lacks permission to read a process, it must not be allowed to restart or reset the day's folder tracking state. This matters because without this guard, a permission error on one process could incorrectly trigger a reset of shared collection state, potentially causing data loss or corrupted folder tracking for an entire day's worth of collected process data. The test is written first to confirm it fails before any fix, ensuring the eventual fix is properly validated.
+
+### 2027-01-02 · 03f1ad75af00 · direct commit · @agentihooks hive
+
+**fix: the operation of a lock hold is named beside the lock, whose call stays as it was (t-claim-ledger-write-nine-seconds, Refs #18003)**
+
+This change renames the lock-hold operation so it's clearly tied to its lock, keeping the underlying call sites unchanged—no behavior shift, just clearer naming to make the ledger-write lock (held for nine seconds) easier to trace in code. The 56-line, 9-file diff touches everywhere the lock operation is referenced, reducing confusion for anyone reading or debugging lock acquisition around ledger writes going forward, per the tracked issue #18003.
+
+### 2027-01-02 · 7eaaac5a905f · direct commit · @agentihooks hive
+
+**test: every operation named at a ledger lock is one the line may show (t-claim-ledger-write-nine-seconds, Refs #18003)**
+
+This change adds a test that checks every operation named at a ledger lock actually appears among those the line may show, guarding against drift between what's claimed to be locked and what's actually exposed. It strengthens confidence in the ledger-write timing behavior covered under t-claim-ledger-write-nine-seconds by catching mismatches early, making future edits to lock handling or display logic safer and easier to verify against Refs #18003.
+
+### 2027-01-02 · 04da483afe70 · direct commit · @agentihooks hive
+
+**fix: a holder list is bounded and a broken operation is refused where it was before (t-claim-ledger-write-nine-seconds, Refs #18003)**
+
+This change caps the maximum size of the holder list so it can no longer grow without limit, preventing memory bloat and potential slowdowns as usage scales. It also restores a validation check that rejects a malformed claim-ledger write operation, matching the original safeguard that had lapsed. Together these fixes close a resource-exhaustion risk and re-close a correctness gap, keeping claim-ledger writes reliable under the t-claim-ledger-write-nine-seconds timing path referenced in issue #18003.
+
+### 2027-01-02 · f9776ff4a833 · direct commit · @agentihooks hive
+
+**test: the holder tests give their connections back and carry their types (t-claim-ledger-write-nine-seconds, Refs #18003)**
+
+This change updates the holder tests so that every connection they check out is properly returned afterward, preventing leaks that could starve the pool during test runs, and ensures each connection carries its correct type through the test assertions rather than being treated generically. It matters because reliable, type-safe handling in tests gives us confidence that connection lifecycle management works correctly under real conditions, reducing the risk of subtle bugs or flaky failures in production-like scenarios tied to ticket #18003.
+
+### 2027-01-02 · 916380592f57 · direct commit · @agentihooks hive
+
+**fix: a claim that waits on the ledger lock names who holds it (t-claim-ledger-write-nine-seconds, Refs #18003)**
+
+This update improves how the system handles a claim that has to wait nine seconds for the ledger write lock: instead of timing out silently, it now identifies and reports exactly which process or operation is currently holding that lock. This makes stalled or slow claims much easier to diagnose, since operators can immediately see the source of contention rather than guessing. Touching 13 files, the change threads this lock-holder information through the relevant layers consistently, reducing troubleshooting time and improving visibility into ledger write bottlenecks during high-contention periods.
+
+### 2027-01-02 · 6dc8eec2731b · direct commit · @agentihooks hive
+
+**test: a claim that waits on the ledger lock names who held it (t-claim-ledger-write-nine-seconds, Refs #18003)**
+
+This change adds a test that verifies claims waiting on the ledger lock can identify exactly which process or operation currently holds it, rather than simply blocking silently. This matters because when claims queue up behind a held lock, knowing who holds it makes diagnosing contention, deadlocks, or slow operations far easier, especially under load where multiple writers compete for the same ledger resource. The test exercises this reporting behavior directly to prevent regressions in lock ownership visibility.
+
 ## v2.17.1617 · 2027-01-02
 
 ### 2027-01-02 · 136a7763c9f8 · direct commit · @agentihooks hive
