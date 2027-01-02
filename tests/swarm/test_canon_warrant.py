@@ -55,7 +55,7 @@ def test_a_note_below_canon_is_refused_a_warrant_and_stands_without_one(maturity
 
 
 @pytest.mark.feature("canon-warrant")
-def test_a_canon_note_stores_its_warrant_and_a_plain_note_keeps_its_fields_and_end(memory: SeatMemory) -> None:
+def test_a_canon_note_stores_its_warrant_and_a_plain_note_keeps_its_fields(memory: SeatMemory) -> None:
     memory.learn("master@sw", "master", LAW, 1, "canon", warrant=WORDS)
     memory.learn("master@sw", "master", "an unrelated figure because it was measured", 2)
     assert memory.learned("master@sw") == [
@@ -65,7 +65,6 @@ def test_a_canon_note_stores_its_warrant_and_a_plain_note_keeps_its_fields_and_e
             "text": "an unrelated figure because it was measured",
             "at": 2,
             "maturity": "note",
-            "ends_at": 2 + 7 * 86_400_000,
         },
     ]
 

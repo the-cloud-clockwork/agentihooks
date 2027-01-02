@@ -824,9 +824,7 @@ def summary(state: State, objects: Objects | None = None) -> dict[str, Any]:
     test merge GitHub built for it or gave up waiting for one, the graded commit or the fallback flag; every other grade
     carries neither key, as it did before either existed. A grade with a completed check run GitHub answered as invalid
     carries each such check's conclusion and refusal text. Secrets in an error or a refusal text are redacted."""
-    checks = {
-        check: {"status": status, "conclusion": conclusion} for check, (status, conclusion) in state.posted.items()
-    }
+    checks = grade_coverage.checks(state)
     refused = {
         check: {name: redact(text, mode="strict") for name, text in refusal.items()}
         for check, refusal in state.refused_checks.items()

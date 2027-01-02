@@ -1,0 +1,28 @@
+rules:
+  - id: feature-standing-entries-never-end
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2027-01-02, only enforcements have a time to live: operator rules, canon notes, culture lines, seat
+      notes, focus rows and conditions have no end by time. Only the enforcement modules, the closed mail store and
+      the landing stop, whose length is a limit, may use scripts.ttl; any other module that imports it is giving
+      something else an end date.
+    pattern-either:
+      - pattern: from scripts import ttl
+      - pattern: from scripts import ttl as $ALIAS
+      - pattern: from scripts.ttl import $NAME
+      - pattern: import scripts.ttl
+    paths:
+      include:
+        - /hooks/**/*.py
+        - /scripts/**/*.py
+        - 'standing-entries-never-end.test.py'
+      exclude:
+        - /scripts/enforcement_cli.py
+        - /hooks/context/enforcement.py
+        - /hooks/mcp/enforcement.py
+        - /scripts/feature_checks/enforcement_lifetimes.py
+        - /scripts/swarm/fresh_checks.py
+        - /scripts/tick/adapters/host.py
+        - /scripts/swarm/landing_stop.py
+        - /scripts/inbox/store.py

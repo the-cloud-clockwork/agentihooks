@@ -3,8 +3,8 @@
 ``render`` writes ``docs/reference/operator-rules.md`` from the register of the bundle named by ``--bundle``, or the
 linked bundle, and ``check`` (the default) fails when the committed page differs from it. ``missing`` names each rule
 the register recorded from seat canon or swarm culture that a culture text and the canon notes no longer hold;
-``agentihooks swarm <slug> culture check`` prints that report for a live swarm. ``lapsed`` names the rules past their
-end (scripts.ttl); a rendered home drops their words.
+``agentihooks swarm <slug> culture check`` prints that report for a live swarm. ``lapsed`` names the retired rules:
+each row names in ``ended`` why it was retired; a rendered home drops their words.
 """
 
 import argparse
@@ -12,12 +12,10 @@ import json
 import os
 import re
 import sys
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from scripts import ttl
 from scripts.docs_sanity import LAB_NAME
 
 LAB = "<lab>"
@@ -65,7 +63,7 @@ class Rule:
     date: str | None
     source: str
     places: tuple[str, ...]
-    end: int = field(default=0, compare=False)
+    ended: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)
@@ -118,7 +116,7 @@ def load(bundle: Path) -> tuple[Rule, ...]:
                 rule.get("date"),
                 rule["source"]["path"],
                 tuple(place["path"] for place in rule.get("places", ())),
-                ttl.standing_end(rule),
+                rule.get("ended") if isinstance(rule.get("ended"), str) else "",
             )
             for rule in data["rules"]
         )
@@ -163,28 +161,21 @@ def _spaced(words: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\w){r'\s+'.join(map(re.escape, words.split())) or '(?!)'}(?!\w)")
 
 
-def _now_ms() -> int:
-    """The wall clock in epoch milliseconds."""
-    return int(time.time() * 1000)
-
-
 def lapsed(bundle: Path | None) -> Lapsed:
-    """The ended rules of the bundle's register, none when there is no readable register. The words of a rule taken
-    from a package manifesto are package doctrine, so an ended one drops nothing."""
+    """The retired rules of the bundle's register, none when there is no readable register. The words of a rule taken
+    from a package manifesto are package doctrine, so a retired one drops nothing."""
     try:
         rules = load(bundle) if bundle is not None else ()
     except (RegisterError, OSError):
         return Lapsed()
-    now = _now_ms()
-    ended = [rule for rule in rules if rule.end <= now]
+    ended = [rule for rule in rules if rule.ended]
     words = tuple(rule.words for rule in ended if not rule.source.startswith(PACKAGE))
-    return Lapsed(tuple(rule.id for rule in ended), words, tuple(rule.words for rule in rules if rule.end > now))
+    return Lapsed(tuple(rule.id for rule in ended), words, tuple(rule.words for rule in rules if not rule.ended))
 
 
 def recorded(bundle: Path) -> tuple[tuple[Rule, str], ...]:
     """The live register rules recorded from seat canon or swarm culture, each with its kind."""
-    now = _now_ms()
-    rules = [rule for rule in load(bundle) if rule.end > now]
+    rules = [rule for rule in load(bundle) if not rule.ended]
     kinds = {_flat(match.group(2)): KINDS[match.group(1)] for match in SECTION.finditer(_read(bundle / RECORDS))}
     return tuple(
         (rule, kinds[_flat(rule.words)])

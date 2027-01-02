@@ -148,7 +148,7 @@ def test_apply_restores_the_unrelated_note_with_its_vector_and_only_it(
     step = {"by": "operator", "reason": STEP_REASON, "at": 9000, "retired": SUPERSEDED}
     assert rows == [f"{SEAT}\t1\t3\t0.6000\trestore"]
     assert summary == _summary(1)
-    restored = _note(UNRELATED, 10) | {"restorations": [step], "ends_at": 9000 + 7 * 86_400_000}
+    restored = _note(UNRELATED, 10) | {"restorations": [step]}
     assert swarm.memory.learned(SEAT) == [restored, *before[1:]]
     assert "retired" in swarm.memory.learned(OTHER)[0]
     store = RedisVectorStore(swarm.memory.redis)

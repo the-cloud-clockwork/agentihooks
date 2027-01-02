@@ -709,6 +709,8 @@ the store refused until all five passed gave the list.
 | `done`, `ready`, and `park` when it retires the agent | Agent and execution records `swarm:<slug>:agents`, `executions` and `hosts`, the agent's `desired-routes` and `state-since`, and the seat exit mark `seat-of:<agent>:exit`. |
 | `ready` and `park` when it hands off | `swarm:<slug>:ready`, `restart-causes`, `transfers`, the handoff text, seat and envelope `handoff:*`, `handoff-seat:*` and `handoff-envelope:*`, and the seat recaps `seat:<seat>:recaps`. |
 | `agentihooks swarm <slug> status` | Finding verdicts `swarm:<slug>:findings`, check state `checks:*`, merge stall state `merge-stall` and `merge-stall-notice`, and `hive-placement-waits`. |
+| `done`, while it judges the landing | The answers about landed commits and finished runs, which never change: `swarm:landing-kept:<judge>:<kind>:<hash>` and `swarm:ci-only-sources:<judge>:<repo>:<commit>:<hash>`. The next try reads them there and asks GitHub nothing. Each pattern names every segment, so the settings of a swarm with such a name stay refused. |
+| `agentihooks swarm <slug> repair` | Who repairs a red Dev push round, `swarm:<slug>:dev-push:repair:<run>`. Every other `dev-push` record stays refused. |
 | `agentihooks swarm <slug> wait --on ...` | The prerequisite wait record `swarm:<slug>:prerequisite-waits`, which it clears and writes. A wait without `--on` writes only below the member's own hive key. |
 | `agentihooks swarm <slug> block` | The same claim release, agent records and seat exit mark as `done`, plus `swarm:<slug>:dev-red` and, for a stacked prerequisite or a named open dependency, `prerequisite-waits`. |
 | `agentihooks swarm <slug> trace-plan` | The intent verdict of the task's plan, `swarm:<slug>:plan-verdict:<task>`. |
@@ -757,6 +759,8 @@ and restart its hive service: a login signed before keeps the rights it was sign
   swarm and every agent, not only the agents placed on it.
 - Agent records are a worker key, so a member can name itself as the hive of another member's agent. The ledger
   therefore issues no token from the agent record alone; see [Agent placements](#agent-placements).
+- The kept answers of a close proof are worker keys, and the tick reads the same records as `done`. A member that
+  writes a false answer there can pass the close proof of any task.
 - A worker command that writes a key outside the list is still refused. The list grows only by a change to
   `WORKER_KEYS` that names the command writing the key.
 
@@ -2553,8 +2557,10 @@ the mark before it:
 | `request`, `beat` | What is left of the admitted request, then the hive's heartbeat check |
 | `room` | Measuring the hive's room again |
 | `intent`, `prepare` | Recording the launch on the claim and preparing the execution's events |
-| `profile` | The quota rows and the choice of the profile |
+| `quota` | The quota rows: the kept readings of this machine and, from the record store in one round, the other hives and the live masters |
+| `profile` | The choice of the profile, a classifier question for an engineer task, and the revision of the bundle |
 | `harness`, `prompt`, `model`, `account` | Choosing the harness, writing the prompt, choosing the model and the account |
+| `bus`, `reading`, `slot` | Only for a start with a saved account: what was left of the account choice with opening the bus, counting this hive's sessions, and the hub's answer on the slot |
 | `login` | The epoch and login checks right before the launch command |
 | `init-agent`, `bind` | The launch command itself, then binding the session it started |
 

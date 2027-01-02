@@ -199,7 +199,7 @@ def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Lab]:
     api = joined(lease_api.serve("127.0.0.1", 0, held, objects.Uploads(cast("objects.Objects", bucket))))
     servers = (bucket.server, api)
     for server in servers:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     yield Lab(tmp_path, head, grader, bucket, jobs, f"http://127.0.0.1:{api.server_address[1]}")
     for server in servers:
         server.shutdown()

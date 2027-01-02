@@ -173,7 +173,6 @@ class FreezeWords:
     position: str = ""
     only: bool = False
     lock: str = ""
-    ttl_ms: int = 0
 
 
 class LedgerClient:

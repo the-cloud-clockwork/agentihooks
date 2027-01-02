@@ -1,5 +1,6 @@
-"""The freeze expiry tick step sends one freeze_expire write through the ledger port once a focus row in the pass
-ledger has reached its end date or a stored freeze row is left, and writes nothing while every row is a live focus."""
+"""The freeze expiry tick step sends one freeze_expire write through the ledger port while the ledger still stores a
+row of the deleted freeze verb, and writes nothing while every row is a focus, however old or near any ends_at it
+still carries from before this rule."""
 
 from importlib import import_module
 from typing import Any, cast
@@ -7,12 +8,11 @@ from typing import Any, cast
 import pytest
 
 from scripts.swarm import cli
-from scripts.swarm_ledger.ledger_freezes import LIFETIME_MS
 from scripts.tick import registry
 from scripts.tick.adapters.fakes import FakeLedger, fake_tools
 from scripts.tick.deadline import Deadline
 
-NOW = 10 * LIFETIME_MS
+NOW = 1_700_000_000_000
 EFFECTS = frozenset({"ledger"})
 
 
@@ -46,26 +46,12 @@ def test_freeze_expiry() -> None:
     )
 
 
-@pytest.mark.feature("swarm-freeze-expiry")
-def test_an_ended_row_sends_one_swarm_freeze_expire(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.feature("standing-entries-never-end")
+def test_live_focus_rows_send_nothing_however_old_or_near_an_old_end(monkeypatch: pytest.MonkeyPatch) -> None:
     rows = [
         {"verb": "focus", "target": "tasks/a", "at": NOW - 1, "ends_at": NOW},
-        {"verb": "focus", "target": "phases/p1", "at": NOW - LIFETIME_MS},
-        {"verb": "focus", "target": "tasks/b", "at": NOW - 1, "ends_at": NOW + 1},
-    ]
-    lines, ledger = _run(rows, monkeypatch)
-    assert lines == ["ended 2 focus rows by age or as stored freezes: tasks/a phases/p1"]
-    [call] = ledger.calls
-    [operation] = cast(list[dict[str, Any]], call.args[0])
-    assert call.operation == "mutate"
-    assert (operation["op"], operation["by"], set(operation)) == ("freeze_expire", "swarm", {"op", "id", "by"})
-
-
-@pytest.mark.feature("swarm-freeze-expiry")
-def test_live_rows_send_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    rows = [
-        {"verb": "focus", "target": "tasks/a", "at": NOW, "ends_at": NOW + 1},
-        {"verb": "focus", "target": "phases/p1", "at": NOW - LIFETIME_MS + 1},
+        {"verb": "focus", "target": "phases/p1", "at": 0},
+        {"verb": "focus", "target": "tasks/b", "at": NOW, "ends_at": NOW + 1},
     ]
     lines, ledger = _run(rows, monkeypatch)
     assert lines == []
@@ -79,5 +65,5 @@ def test_a_stored_freeze_row_is_sent_out_before_its_end_date(monkeypatch: pytest
         {"verb": "focus", "target": "phases/p1", "at": NOW, "ends_at": NOW + 1},
     ]
     lines, ledger = _run(rows, monkeypatch)
-    assert lines == ["ended 1 focus rows by age or as stored freezes: tasks/a"]
+    assert lines == ["ended 1 stored freeze rows: tasks/a"]
     assert [call.operation for call in ledger.calls] == ["mutate"]

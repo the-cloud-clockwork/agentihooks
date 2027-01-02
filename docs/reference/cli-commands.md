@@ -504,14 +504,14 @@ agentihooks swarm my-swarm culture check                 # operator rules the cu
 agentihooks swarm my-swarm culture check --bundle ~/dev/agentihooks-bundle
 ```
 
-Each instruction line ends seven days after it is written (lines written before 15 December 2026 end on 22 December); the tick step `instruction expiry` removes ended lines and unindexes them. `set` and `add` date only the lines they add or change, and both take `--ttl` (for example `--ttl 2d`); above seven days only the operator may set it. `remove` refuses a heading or blank line.
+An instruction line has no end by time: only enforcements have a time to live. `set` and `add` date the lines they add or change with the day they were written and take no time to live; a line goes only by `remove` or by a `set` that leaves it out. `remove` refuses a heading or blank line.
 
 `check` only reads. It loads the [operator rule register](operator-rules.md) from
 the linked bundle, or the folder `--bundle` names, takes the rules the register
 recorded from swarm culture or seat canon, and prints JSON: `swarm`, `checked`,
 `present` (the ids the culture or a live canon note on any master seat still holds) and
 `missing` (each other rule's `id`, `kind` and `words`). A missing rule is added
-back by the master with `culture add` or a canon note. A rule past its end is not checked. With no linked bundle or
+back by the master with `culture add` or a canon note. A rule retired on purpose, whose row names in `ended` why, is not checked; no rule ends by time. With no linked bundle or
 no register the command fails and names what is missing.
 
 ---

@@ -1,5 +1,6 @@
-"""The freeze expiry step of the tick: once a focus row reaches its end date, or while the ledger still stores a row
-of the deleted freeze verb, the swarm sends one freeze_expire write that drops every such row from the ledger."""
+"""The freeze expiry step of the tick: while the ledger still stores a row of the deleted freeze verb, the swarm
+sends one freeze_expire write that drops every such row from the ledger. A focus row never ends by time, so it
+never causes this write."""
 
 from typing import Any
 from uuid import uuid4
@@ -15,7 +16,8 @@ from scripts.tick.steps.host import Get, held
 
 
 def _freeze_expiry(cli: Any, get: Get) -> list[str]:
-    """Send freeze_expire when some row in the pass ledger has to leave it."""
+    """Send freeze_expire while the ledger still stores a row of the deleted freeze verb; a focus row never triggers
+    this write, whatever its age."""
     tools: Tools | None = get("tools")
     if tools is None:
         return []
@@ -30,7 +32,7 @@ def _freeze_expiry(cli: Any, get: Get) -> list[str]:
         tools.ledger.mutate([operation], deadline=deadline)
     except LedgerRefused as exc:
         return [f"refused freeze expiry: {exc}"]
-    return [f"ended {len(gone)} focus rows by age or as stored freezes: {' '.join(gone)}"]
+    return [f"ended {len(gone)} stored freeze rows: {' '.join(gone)}"]
 
 
 registry.register(

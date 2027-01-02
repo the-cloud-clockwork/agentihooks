@@ -674,7 +674,8 @@ def test_a_red_shard_uploads_its_executed_lines_under_a_name_no_reader_of_a_pass
     red = _step("unit", "Upload a red shard's executed lines summary")
     failed = "failure() && github.event_name == 'workflow_dispatch' && steps.tests.outcome == 'failure'"
     assert summarize["if"] == (
-        f"matrix.python-version == '3.12' && (success() || {failed} && hashFiles('.coverage') != '')"
+        f"matrix.python-version == '3.12' && (success() || {failed}"
+        " && steps.carry.outcome != 'failure' && hashFiles('.coverage') != '')"
     )
     assert passed["if"] == "matrix.python-version == '3.12'"
     assert red["if"] == f"matrix.python-version == '3.12' && {failed} && hashFiles('executed-lines.json') != ''"

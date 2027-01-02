@@ -191,6 +191,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.swarm.test_progress_email_any_machine_check import with_due_check
     from tests.swarm.test_progress_email_doc_copy_check import with_doc_copy
     from tests.swarm.test_progress_email_store_check import with_email_skill
+    from tests.swarm.test_waiting_fix_checks import with_gws
     from tests.test_browser_rules_check import with_browser_guard, with_browser_rule
     from tests.test_bundle_codex_version_check import with_codex_check
     from tests.test_bundle_digests import digested_home
@@ -209,10 +210,14 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     state = with_due_check(with_doc_copy(with_email_skill(progress_email_bundle(tmp_path / "bundle"))))
     loaded_bundle(tmp_path / "bundle")
+    from tests.swarm.test_bundle_cancelled_promotion_check import bundle as promotion_bundle
+
+    promotion_bundle(tmp_path / "bundle")
     with_browser_guard(tmp_path / "bundle")
     review_keyword_guard(tmp_path / "bundle")
     bundle(tmp_path / "bundle", SKIPS)
     with_codex_check(monkeypatch, tmp_path / "bundle")
+    with_gws(tmp_path / "bundle")
     (tmp_path / "bundle/manifestos").mkdir()
     (tmp_path / "bundle/manifestos/ANTON-PLATFORM-SETUP.md").write_text(RUNNER_TABLE)
     with_plain_profile(tmp_path / "bundle")

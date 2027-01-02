@@ -1,11 +1,10 @@
 {
   "id": "instruction-expiry",
   "origin": "inventory",
-  "behaviour": "The tick step instruction expiry, in group wrapper phases on the slow lane every 600 seconds, ends what agents are given once its seven day time to live ran out: it expires the swarm's culture lines through culture.expire and retires its ended and over cap seat notes through memory.expire, which reads the seats in the swarm's learned index in one round trip without a keyspace scan and writes only the seats holding a note to retire, both on the coordination port, and runs the host job instruction expiry, which deletes the host's ended runtime enforcements and no condition. It reports one line per kind that ended something and nothing when nothing ended. A TimeoutError after its deadline records unfinished work for the next run without setting the shared held error, even after the engine abandoned the worker; completed store sweeps stay applied and runtime cleanup retries idempotently. An unexpired timeout or another error still fails the pass. The step budget is unchanged.",
+  "behaviour": "The tick step instruction expiry, in group wrapper phases on the slow lane every 600 seconds, retires the swarm's seat notes over the count limit through memory.expire, which reads the seats in the swarm's learned index in one round trip without a keyspace scan and writes only the seats holding a note to retire, on the coordination port, and runs the host job instruction expiry, which deletes the host's ended runtime enforcements and no condition. It ends no culture line and no note by age. It reports one line per kind that ended something and nothing when nothing ended. A TimeoutError after its deadline records unfinished work for the next run without setting the shared held error, even after the engine abandoned the worker; completed store sweeps stay applied and runtime cleanup retries idempotently. An unexpired timeout or another error still fails the pass. The step budget is unchanged.",
   "seam": "scripts.tick.steps.instruction_expiry._instruction_expiry registered as tick step instruction expiry, and scripts.ttl.expire_local behind the host job, and scripts.inbox.seats.SeatMemory.expire behind memory.expire",
   "tests": [
     "tests/tick/steps/test_instruction_expiry.py::test_instruction_expiry",
-    "tests/tick/steps/test_instruction_expiry.py::test_ended_culture_notes_and_runtime_entries_are_expired",
     "tests/tick/steps/test_instruction_expiry.py::test_nothing_ended_reports_nothing",
     "tests/tick/steps/test_instruction_expiry.py::test_the_host_job_deletes_ended_runtime_enforcements_and_no_condition",
     "tests/tick/steps/test_instruction_expiry.py::test_note_expiry_reads_the_learned_index_without_a_keyspace_scan_and_writes_only_due_seats",
@@ -14,6 +13,7 @@
     "tests/swarm/test_instruction_expiry_deadline_check.py::test_the_expiry_deadline_check_is_registered_and_passes",
     "tests/swarm/test_instruction_expiry_deadline_check.py::test_the_expiry_deadline_check_rejects_the_original_held_timeout",
     "tests/swarm/test_instruction_expiry_deadline_check.py::test_the_expiry_deadline_check_rejects_swallowed_real_errors",
-    "tests/swarm/test_instruction_expiry_deadline_check.py::test_the_expiry_deadline_check_rejects_lost_next_run_cleanup"
+    "tests/swarm/test_instruction_expiry_deadline_check.py::test_the_expiry_deadline_check_rejects_lost_next_run_cleanup",
+    "tests/tick/steps/test_instruction_expiry.py::test_seat_notes_over_the_cap_and_runtime_entries_are_expired"
   ]
 }

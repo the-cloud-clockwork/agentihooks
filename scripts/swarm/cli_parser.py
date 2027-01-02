@@ -27,7 +27,6 @@ def build_parser() -> argparse.ArgumentParser:
         cmd_demote,
         cmd_panic,
         cmd_reindex,
-        cmd_renew,
         cmd_swarm_tick,
         expert_commands,
         ledger_kinds,
@@ -99,7 +98,6 @@ def build_parser() -> argparse.ArgumentParser:
         verb.add_argument("--reason", default="")
         verb.add_argument("--quote", default="")
     focus.add_argument("--lock", choices=("on", "off"), default="")
-    focus.add_argument("--ttl", default="", help="time to live, e.g. 2d; above 7d only for the operator")
     focus.add_argument("--only", action="store_true")
     place = focus.add_mutually_exclusive_group()
     place.add_argument("--top", dest="position", action="store_const", const="top")
@@ -239,23 +237,12 @@ def build_parser() -> argparse.ArgumentParser:
     retire.add_argument("number", type=int)
     retire.add_argument("--reason", required=True)
     retire.add_argument("--successor", type=int, help="the live note of the same seat that replaces this one")
-    renew = sub.add_parser("renew")
-    renew.set_defaults(handler=cmd_renew)
-    renew.add_argument("seat")
-    renew.add_argument("number", type=int)
-    renew.add_argument("--reason", required=True)
-    renew.add_argument("--ttl", default="", help="time to live, e.g. 2d; above 7d only with --quote")
-    renew.add_argument("--quote", default="", help="the operator's own words that keep the note longer")
     channel = sub.add_parser("masters-channel").add_subparsers(dest="action", required=True)
     channel.add_parser("say").add_argument("text")
     channel.add_parser("read").add_argument("--all", action="store_true")
     culture = sub.add_parser("culture").add_subparsers(dest="action", required=True)
-    culture_set = culture.add_parser("set")
-    culture_set.add_argument("file")
-    culture_add = culture.add_parser("add")
-    culture_add.add_argument("text")
-    for written in (culture_set, culture_add):
-        written.add_argument("--ttl", default="", help="time to live, e.g. 2d; above 7d only for the operator")
+    culture.add_parser("set").add_argument("file")
+    culture.add_parser("add").add_argument("text")
     culture.add_parser("remove").add_argument("number", type=int, help="the line number as culture show prints it")
     culture.add_parser("show")
     culture_check = culture.add_parser("check")

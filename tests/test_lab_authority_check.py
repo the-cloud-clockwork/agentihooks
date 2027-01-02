@@ -11,8 +11,9 @@ import yaml
 
 from scripts.ci_lab import delivery, static_exclusions, static_gates
 from scripts.feature_checks import lab_authority as check
+from tests.helpers.workflow_yaml import texts_parsed_once as texts_parsed_once
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("texts_parsed_once")]
 
 ROOT = Path(__file__).resolve().parents[1]
 HELD = [

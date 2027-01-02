@@ -1146,7 +1146,7 @@ def test_the_grades_of_a_commit_are_its_live_grades_and_the_closed_ones_its_evid
         "conclusion": "success",
         "superseded": False,
         "units": {"total": 1, "final": 1},
-        "checks": {"lint": done, scheduler.REQUIRED: done},
+        "checks": {"lint": {**done, "outcomes": {"passed": 1}}, scheduler.REQUIRED: done},
     }
     queued = {"status": "queued", "conclusion": None}
     assert scheduler.summary(live) == {
@@ -1155,7 +1155,7 @@ def test_the_grades_of_a_commit_are_its_live_grades_and_the_closed_ones_its_evid
         "lane": "gh-readonly-queue/dev/pr-1",
         "conclusion": None,
         "units": {"total": 1, "final": 0},
-        "checks": {"lint": queued, scheduler.REQUIRED: queued},
+        "checks": {"lint": {**queued, "outcomes": {"": 1}}, scheduler.REQUIRED: queued},
     }
     shown = partial(scheduler.summary, objects=run.lab.objects)
     both = sorted([shown(closed), shown(live)], key=lambda grade: str(grade["run"]))

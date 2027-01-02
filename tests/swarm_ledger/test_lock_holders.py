@@ -166,25 +166,55 @@ def test_a_stuck_look_never_holds_the_write_and_adds_nothing_later() -> None:
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_a_failed_or_refused_look_says_so_without_an_address() -> None:
+    asked: list[int] = []
+    seen: list[dict[str, Any]] = []
+
     def look(backend: int) -> Generator[Rows]:
+        asked.append(backend)
         raise OSError("PRIVATE CONNECTION ADDRESS")
         yield []
 
-    assert watched(look, 0.3) == [{"where": "database", "failed": "OSError"}]
-    with lock_timing.NAMING:
-        assert watched(look, 0.3) == [{"where": "database", "failed": "another look runs"}]
+    lock_timing._name(look, 42, seen, threading.Event(), lock_timing.NAME_AFTER_S)
+
+    assert asked == [42]
+    assert seen == [{"where": "database", "failed": "OSError"}]
+    assert lock_timing.NAMING.acquire(blocking=False)
+    lock_timing.NAMING.release()
 
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")
-def test_a_lock_granted_in_time_is_never_looked_at(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lock_timing, "NAME_AFTER_S", 30)
+def test_a_held_naming_lock_refuses_a_second_look_without_reading() -> None:
     asked: list[int] = []
+    seen: list[dict[str, Any]] = []
 
     def look(backend: int) -> Generator[Rows]:
         asked.append(backend)
         yield []
 
-    assert watched(look, 0) == [] and asked == []
+    with lock_timing.NAMING:
+        lock_timing._name(look, 42, seen, threading.Event(), lock_timing.NAME_AFTER_S)
+        assert lock_timing.NAMING.locked()
+
+    assert seen == [{"where": "database", "failed": "another look runs"}]
+    assert asked == []
+
+
+@pytest.mark.feature("ledger-lock-wait-names-holder")
+def test_a_lock_granted_in_time_is_never_looked_at() -> None:
+    asked: list[int] = []
+    seen: list[dict[str, Any]] = []
+    ended = threading.Event()
+    ended.set()
+
+    def look(backend: int) -> Generator[Rows]:
+        asked.append(backend)
+        yield []
+
+    lock_timing._name(look, 42, seen, ended, lock_timing.NAME_AFTER_S)
+
+    assert seen == []
+    assert asked == []
+    assert not lock_timing.NAMING.locked()
 
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")

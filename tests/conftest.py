@@ -514,10 +514,11 @@ def _isolate_real_user_paths(
         "_SYNC_LOCK_FILE": fake_state_dir / "sync.lock",
         "AGENTIHOOKS_ROOT": tmp_path / "_repo",
     }
+    confined = tmp_path.resolve()
     for module in (install, package_install):
         for name, value in installer_paths.items():
             monkeypatch.setattr(module, name, value)
-            assert Path(getattr(module, name)).resolve().is_relative_to(tmp_path.resolve()), (
+            assert Path(getattr(module, name)).resolve().is_relative_to(confined), (
                 f"{module.__name__}.{name} escapes the test directory — refusing to run"
             )
     monkeypatch.setattr(installer_isolation, "WRITE_ROOT", tmp_path.resolve())
@@ -556,7 +557,7 @@ def _isolate_real_user_paths(
         ("kubeconfig", Path(os.environ["KUBECONFIG"])),
     ):
         resolved = Path(value).resolve()
-        assert not any(resolved.is_relative_to(root) for root in installer_isolation.PROTECTED_PATHS), (
+        assert {resolved, *resolved.parents}.isdisjoint(installer_isolation.PROTECTED_PATHS), (
             f"{label}() still resolves to a live install path ({value}) — refusing to run"
         )
         swarm_v2_isolation.confine_resolved(tmp_path, label, resolved)
@@ -974,15 +975,6 @@ def _first_read_gate_offline(
 ) -> None:
     if request.path.parent == Path(__file__).parent / "gates":
         monkeypatch.setenv("AGENTIHOOKS_GATE_FIRST_READ", "off")
-
-
-@pytest.fixture(autouse=True)
-def _standing_entries_never_end_with_the_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Count the end of canon notes, register rules and shipped conditions from the year 2100, so a test turns red on
-    no calendar day; a test of the end sets the real ship day back."""
-    from scripts import ttl
-
-    monkeypatch.setattr(ttl, "STANDING_SHIPPED_AT_MS", 4_102_444_800_000)
 
 
 @pytest.fixture(autouse=True)

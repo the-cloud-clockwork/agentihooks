@@ -446,8 +446,11 @@ def test_missing_records_need_two_reads_an_hour_apart_across_hub_restarts(
         publish(old, "kept", "active")
         publish(old, "missing", "original")
         archived = old.events.consumer(DURABLE, TOPIC, POLICY)
-        for delivery in archived.fetch(10, 2000):
+        first = archived.fetch(1, 2000) + archived.fetch(1, 2000)
+        assert sorted(delivery.event.id for delivery in first) == ["active", "original"]
+        for delivery in first:
             delivery.ack()
+        counted(old, "missing", 1)
         with closing(started(signer)) as hub:
             selected(hub, states)
             hub.open_swarms(20)

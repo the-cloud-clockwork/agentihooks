@@ -3,7 +3,6 @@ from typing import Any
 
 import pytest
 
-from scripts import ttl
 from scripts.gates import Who
 from scripts.swarm import clearance, cli, naming
 from scripts.swarm.ledger_client import FreezeWords, LedgerClient
@@ -75,20 +74,21 @@ def test_the_master_without_the_operators_words_is_refused(swarm, monkeypatch, c
     )
 
 
-@pytest.mark.feature("swarm-freeze-expiry")
-def test_only_the_operator_writes_a_focus_living_past_seven_days(
+@pytest.mark.feature("standing-entries-never-end")
+def test_a_focus_takes_no_time_to_live_whoever_writes_it(
     swarm: tuple[RedisStore, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _, ledger = swarm
-    written: list[int] = []
-    ledger.freeze = lambda slug, verb, target, by, words: written.append(words.ttl_ms)
-    acting(monkeypatch, MASTER, "demo")
-    assert cli.main(["demo", "focus", "plans/a", "--quote", "hold it", "--ttl", "30d"]) == 1
-    assert written == []
-    assert ttl.REFUSAL in capsys.readouterr().err
+    written: list[FreezeWords] = []
+    ledger.freeze = lambda slug, verb, target, by, words: written.append(words)
     acting(monkeypatch)
-    assert cli.main(["demo", "focus", "plans/a", "--ttl", "30d"]) == 0
-    assert written == [30 * ttl.DAY_MS]
+    with pytest.raises(SystemExit) as refused:
+        cli.main(["demo", "focus", "plans/a", "--ttl", "30d"])
+    assert refused.value.code == 2
+    assert "--ttl" in capsys.readouterr().err
+    assert written == []
+    assert cli.main(["demo", "focus", "plans/a"]) == 0
+    assert [hasattr(words, "ttl_ms") for words in written] == [False]
 
 
 @pytest.mark.parametrize("verb", ["focus", "unfreeze"])

@@ -5,6 +5,7 @@
   "seam": "hooks.context.enforcement add_enforcement, set_ttl, load_all_enforcements, expire_runtime and the agentihooks enforcement command in scripts.enforcement_cli",
   "tests": [
     "tests/test_enforcement_ttl.py::test_a_new_enforcement_ends_seven_days_after_it_is_set",
+    "tests/test_enforcement_ttl.py::test_an_entry_that_keeps_its_times_as_epoch_milliseconds_ends_by_them",
     "tests/test_enforcement_ttl.py::test_the_loader_drops_ended_entries_from_every_layer",
     "tests/test_enforcement_ttl.py::test_expire_runtime_deletes_ended_entries",
     "tests/test_enforcement_ttl.py::test_a_ttl_above_seven_days_is_refused_for_an_agent",

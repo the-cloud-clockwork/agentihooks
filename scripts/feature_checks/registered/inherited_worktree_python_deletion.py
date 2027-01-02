@@ -1,0 +1,3 @@
+from scripts.feature_checks import inherited_worktree_python_deletion
+
+check = inherited_worktree_python_deletion.check

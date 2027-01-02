@@ -1,0 +1,13 @@
+{
+  "id": "knowledge-refresh-bounded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-memory-first-minutes",
+  "behaviour": "A refresh of a knowledge index embeds at most 1024 chunks at a time and stores them before it embeds the next ones, so the first refresh of a fresh controller pod never holds the vectors of the whole ledger. The refresh time is stamped and vanished chunks are dropped only at the end, and a refresh that ended midway is finished by the next one without embedding the stored chunks again.",
+  "seam": "scripts.ledger_knowledge.index.KnowledgeIndex.refresh",
+  "tests": [
+    "tests/ledger_knowledge/test_knowledge_index.py::test_a_first_refresh_stores_each_batch_before_it_embeds_the_next",
+    "tests/ledger_knowledge/test_knowledge_index.py::test_a_refresh_that_ended_midway_is_finished_by_the_next_one",
+    "tests/ledger_knowledge/test_knowledge_index.py::test_each_further_chunk_of_a_first_refresh_costs_far_less_memory_than_its_vector",
+    "tests/ledger_knowledge/test_knowledge_index.py::test_the_fresh_check_holds_and_fails_once_everything_is_embedded_at_once"
+  ]
+}

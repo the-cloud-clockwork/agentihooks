@@ -19,7 +19,7 @@ python3 -m scripts.lifecycle.html_pages list --repository "$REPOSITORY"
 python3 -m scripts.lifecycle.html_pages list --seat "$SEAT"
 ```
 
-Every page is recorded with its title, UTC date and address in the repository's monthly `learnings/YYYY/MM/learnings.md` and the permanent store's `seat-learnings/SEAT/learnings.md`. Swarm sessions also write a normal learned note. The permanent seat record and catalog survive the seven-day lifetime of ordinary seat notes. The package global rule instructs later agents to search these records when asked for a previous page.
+Every page is recorded with its title, UTC date and address in the repository's monthly `learnings/YYYY/MM/learnings.md` and the permanent store's `seat-learnings/SEAT/learnings.md`. Swarm sessions also write a normal learned note. The permanent seat record and catalog stay when the count limit of a seat retires an ordinary seat note. The package global rule instructs later agents to search these records when asked for a previous page.
 
 `AGENTIHOOKS_HTML_HOME` selects the permanent root before installation; its default is the `html-pages` folder under `AGENTIHOOKS_HOME` or `~/.agentihooks`. Keep it on persistent storage, back it up with the user's data and never put it under a scratch lifecycle root. Changing its location changes the store the service reads; move the whole folder and rerun `agentihooks init` to retain existing URLs.
 

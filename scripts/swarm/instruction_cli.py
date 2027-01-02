@@ -11,27 +11,7 @@ from scripts.instruction_register.cli import safe_reason
 from scripts.instruction_register.model import Outcome
 from scripts.instruction_register.operator_rules import linked_bundle
 from scripts.instruction_register.swarm import fail_fast, reindex_culture
-from scripts.swarm.store import MASTER, OPERATOR, RedisStore, SwarmError
-
-
-def ttl_ms(text: str, operator: bool = False) -> int | None:
-    """The --ttl words in milliseconds, None when none were given; above seven days refused unless `operator`."""
-    from scripts import ttl
-
-    if not text:
-        return None
-    try:
-        lifetime = ttl.parse_ttl(text)
-        ttl.ends_at(0, lifetime, operator=operator)
-    except ttl.TtlError as error:
-        raise SwarmError(str(error)) from error
-    return lifetime
-
-
-def _ttl_arg(args: argparse.Namespace, operator: bool) -> int | None:
-    """The culture write's --ttl in milliseconds, None when the command took none; above seven days refused unless
-    `operator`."""
-    return ttl_ms(getattr(args, "ttl", "") or "", operator=operator)
+from scripts.swarm.store import MASTER, RedisStore, SwarmError
 
 
 def check(store: RedisStore, args: argparse.Namespace) -> None:
@@ -47,8 +27,7 @@ def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, st
         if refused := quarantine.patch_refusal(text):
             raise SwarmError(refused)
         try:
-            operator = by == OPERATOR
-            outcomes = store.culture.set(args.slug, text, by=by, ttl_ms=_ttl_arg(args, operator), operator=operator)
+            outcomes = store.culture.set(args.slug, text, by=by)
         except SeatError as error:
             raise SwarmError(str(error)) from error
         print(json.dumps({"swarm": args.slug, "culture": "set", "failed": failures(outcomes)}))
@@ -58,10 +37,7 @@ def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, st
             raise SwarmError(refused)
         failed: list[Outcome] = []
         try:
-            operator = by == OPERATOR
-            text = store.culture.add(
-                args.slug, args.text, failed, by=by, ttl_ms=_ttl_arg(args, operator), operator=operator
-            )
+            text = store.culture.add(args.slug, args.text, failed, by=by)
         except SeatError as error:
             raise SwarmError(str(error)) from error
         if failed:

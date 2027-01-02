@@ -37,6 +37,15 @@ def test_a_new_enforcement_ends_seven_days_after_it_is_set(store: Path) -> None:
 
 
 @pytest.mark.feature("instruction-ttl-enforcements")
+def test_an_entry_that_keeps_its_times_as_epoch_milliseconds_ends_by_them() -> None:
+    assert ttl.ends({"ends_at": NOW}) == NOW
+    assert ttl.ends({"at": NOW}) == NOW + 7 * ttl.DAY_MS
+    assert ttl.expired({"created_at": NOW}, NOW + 7 * ttl.DAY_MS)
+    assert not ttl.expired({"created_at": NOW}, NOW + 7 * ttl.DAY_MS - 1)
+    assert ttl.ends({"at": True}) == ttl.SHIPPED_AT_MS + 7 * ttl.DAY_MS
+
+
+@pytest.mark.feature("instruction-ttl-enforcements")
 def test_the_loader_drops_ended_entries_from_every_layer(
     store: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

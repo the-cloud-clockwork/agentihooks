@@ -1,0 +1,10 @@
+{
+  "id": "unit-manifest-single-coverage-source",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-part-time-outside-tests",
+  "behaviour": "A test part builds its dependency manifest directly from its existing coverage database when it has no carried coverage. When carried coverage exists it still combines both databases and keeps every test context. Both source databases remain unchanged and the packed manifest remains available.",
+  "seam": "The shared unit manifest step in the Tests workflow",
+  "tests": [
+    "tests/test_ci_workflow.py::test_manifest_step_reads_one_database_without_copying_and_keeps_carried_contexts"
+  ]
+}

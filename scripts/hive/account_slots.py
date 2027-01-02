@@ -11,7 +11,7 @@ from scripts import local_secret, seat_priority, session_bands
 from scripts.events import subjects
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.config import SWARMS_ENV
-from scripts.hive import account_priority, pod_identity, presence
+from scripts.hive import account_priority, launch_steps, pod_identity, presence
 
 TTL_MS = presence.TTL_MS
 LIVE = frozenset({"working", "running", "idle", "waiting", "blocked"})
@@ -525,14 +525,19 @@ def room(
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
 
+    def read() -> dict[str, Any]:
+        report = _reading(hive)
+        launch_steps.mark("reading")
+        return report
+
     config = BusConfig.from_environ()
     bus = open_bus(config)
+    launch_steps.mark("bus")
     try:
-        slots = _slots(bus, config.backend, hive, lambda: _reading(hive), os.environ)
-        return (
-            slots.take(execution, harness, account, **({"priority": priority} if priority is not None else {}))
-            == account
-        )
+        slots = _slots(bus, config.backend, hive, read, os.environ)
+        taken = slots.take(execution, harness, account, **({"priority": priority} if priority is not None else {}))
+        launch_steps.mark("slot")
+        return taken == account
     except Exception as exc:
         raise Unavailable(UNANSWERED) from exc
     finally:

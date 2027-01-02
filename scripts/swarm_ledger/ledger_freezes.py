@@ -1,4 +1,8 @@
-"""Focus records on plan nodes and on lane and kind selectors, held in the ledger's freezes collection."""
+"""Focus records on plan nodes and on lane and kind selectors, held in the ledger's freezes collection.
+
+A focus carries no time to live: it ends only by an explicit unfreeze or by a focus that displaces it with --only.
+A write that still carries ``ttl_ms`` is accepted and the field is ignored, so an already queued write still
+replays once the ledger answers again."""
 
 import re
 import time
@@ -6,7 +10,6 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
-from scripts import ttl
 from scripts.swarm_ledger import ports
 from scripts.swarm_ledger.ledger_kinds import KINDS
 from scripts.swarm_ledger.ledger_tasks import LANES
@@ -26,8 +29,6 @@ FIELDS = {
     "freeze_clear": ("target", "reason", "quote"),
     "freeze_expire": (),
 }
-LIFETIME_MS = ttl.DEFAULT_TTL_MS
-EXPIRED = "ended by age"
 POSITIONS = ("top", "bottom")
 LOCKS = ("on", "off")
 FOCUSED, UNFROZEN = "focused", "unfrozen"
@@ -78,8 +79,6 @@ def check(op: dict[str, Any]) -> None:
         raise ValueError("reason and quote must be text")
     if "lock" in op and op["lock"] not in LOCKS:
         raise ValueError("lock is on or off")
-    if "ttl_ms" in op and (type(op["ttl_ms"]) is not int or op["ttl_ms"] < 1):
-        raise ValueError("ttl_ms is a positive count of milliseconds")
 
 
 def autonomy(slug: str) -> str:
@@ -168,11 +167,6 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
     if not selector(target) and target not in graph:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
         return False
-    try:
-        _ends(op, ctx, by)
-    except ttl.TtlError as error:
-        ctx.refused.append(f"{op['op']} refused: {error}")
-        return False
     if refusal := _focus_refusal(doc, target, by, words):
         ctx.refused.append(refusal)
         return False
@@ -213,18 +207,13 @@ def _planned(doc: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
 
 
 def _row(op: dict[str, Any], ctx: OpContext, by: str, words: str) -> dict[str, Any]:
-    """A new focus row; an operator ordered write locks it with his words unless it claims lock off."""
+    """A new focus row; it carries no end, and an operator ordered write locks it with his words unless it claims
+    lock off."""
     row: dict[str, Any] = {"id": op["id"], "verb": FOCUS, "target": op["target"], "by": by, "at": ctx.at}
     row["reason"] = op.get("reason", "")
-    row["ends_at"] = _ends(op, ctx, by)
     if ordered(by, words) and op.get("lock") != "off":
         row = {**row, **({"quote": words} if words else {}), "locked": True}
     return row
-
-
-def _ends(op: dict[str, Any], ctx: OpContext, by: str) -> int:
-    """When the row the op writes ends: seven days out, or its ttl_ms out, above seven days for the operator only."""
-    return ttl.ends_at(ctx.at, op.get("ttl_ms"), operator=by == "operator")
 
 
 def _guarded(
@@ -295,28 +284,21 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, wor
     return True
 
 
-def ends(row: dict[str, Any]) -> int:
-    """When the row ends: its end date, or for a row written before rows carried one, its age limit."""
-    return row.get("ends_at", row["at"] + LIFETIME_MS)
-
-
 def ended(row: dict[str, Any], now: int) -> bool:
-    """Whether the row leaves the ledger: its end date has come, or it is a stored row of the deleted freeze verb."""
-    return row["verb"] != FOCUS or ends(row) <= now
+    """Whether the row leaves the ledger: it is a stored row of the deleted freeze verb. A focus row never ends by
+    time, whatever ``ends_at`` or ``at`` it holds; ``now`` is taken only to keep this the shape a clock-driven check
+    calls."""
+    return row["verb"] != FOCUS
 
 
 def _expire(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
-    """Drop every focus whose end date has come, locked rows included: the end date is part of the order. A stored
-    freeze goes with them unnamed, since a cleared target reads as a focus that ended."""
+    """Drop every stored row of the deleted freeze verb; a focus row, locked or not, always stays whatever its age."""
     rows: list[dict[str, Any]] = doc.get("freezes") or []
     kept = [row for row in rows if not ended(row, ctx.at)]
     if len(kept) == len(rows):
         return True
-    cleared = [row["target"] for row in focuses(doc) if ends(row) <= ctx.at]
     doc["freezes"] = kept
     ctx.dirty = True
-    if cleared:
-        ctx.record(by, UNFROZEN, "freezes", id=op["id"], cleared=cleared, reason=EXPIRED)
     ctx.stamp("freezes", by)
     return True
 
@@ -326,7 +308,7 @@ def _writer(op: dict[str, Any], ctx: OpContext) -> tuple[str, str] | None:
         return author(op, ctx)
     if op.get("by") == FILER:
         return FILER, ""
-    ctx.refused.append(f"{op['op']} refused: only the swarm ends freezes by age")
+    ctx.refused.append(f"{op['op']} refused: only the swarm clears a stored freeze")
     return None
 
 
