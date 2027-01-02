@@ -55,6 +55,9 @@ def _cases(home: Path, seat: str) -> bool:
         text in refused.stderr for text in ("writes tracked.txt", "tracked repository path", "allow-master-coding")
     ):
         return False
+    for prefix in ("ls > /dev/null; ", "echo note > /nope/x; "):
+        if _judge(home, seat, prefix + write).returncode != 2:
+            return False
     commands = (
         "cat tracked.txt && git diff",
         "printf note >> ~/scratchpad/notes.md",

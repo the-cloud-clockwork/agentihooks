@@ -83,9 +83,28 @@ def _tracked(path: Path) -> bool:
         timeout=2,
         check=False,
     )
-    if result.returncode not in {0, 1}:
+    if result.returncode not in {0, 1, 128}:
         raise OSError("git could not read tracked paths")
     return result.returncode == 0
+
+
+def _master_file_deny(payload: dict[str, Any], home: Path, value: str, target: Path | None) -> str:
+    from hooks.context import refusal_trace
+
+    try:
+        if target is None:
+            refusal_trace.allowed(payload, "master shell target is known only at runtime")
+            return ""
+        if any(target.is_relative_to(root) for root in allowed_roots(payload, "master", home)):
+            return ""
+        if not hotfix_open(payload, "master") and _tracked(target):
+            return (
+                f"master cannot write through the shell: the command writes {value}, a tracked repository path. "
+                "Send the change to an engineer; the operator can open the emergency window with allow-master-coding."
+            )
+    except Exception as error:
+        refusal_trace.allowed(payload, f"master shell decision failed open: {type(error).__name__}")
+    return ""
 
 
 def _master_shell_deny(payload: dict[str, Any], home: Path) -> str:
@@ -96,18 +115,9 @@ def _master_shell_deny(payload: dict[str, Any], home: Path) -> str:
         cwd = Path(payload.get("cwd") or os.getcwd())
         command = str(payload["tool_input"].get("command") or "")
         for value, target in file_writes(command, cwd):
-            if target is None:
-                refusal_trace.allowed(payload, "master shell target is known only at runtime")
-                continue
-            if any(target.is_relative_to(root) for root in allowed_roots(payload, "master", home)):
-                continue
-            if hotfix_open(payload, "master"):
-                continue
-            if _tracked(target):
-                return (
-                    f"master cannot write through the shell: the command writes {value}, a tracked repository path. "
-                    "Send the change to an engineer; the operator can open the emergency window with allow-master-coding."
-                )
+            reason = _master_file_deny(payload, home, value, target)
+            if reason:
+                return reason
     except Exception as error:
         refusal_trace.allowed(payload, f"master shell decision failed open: {type(error).__name__}")
     return ""
