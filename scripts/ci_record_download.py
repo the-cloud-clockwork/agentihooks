@@ -9,11 +9,12 @@ import time
 
 class Transfer:
     def __init__(self) -> None:
-        self.queued = time.monotonic()
+        self.queued = self.started = time.monotonic()
         self.pool_wait = 0.0
 
     def admitted(self) -> None:
-        self.pool_wait = time.monotonic() - self.queued
+        self.started = time.monotonic()
+        self.pool_wait = self.started - self.queued
 
     def run(
         self,
@@ -47,7 +48,7 @@ class Transfer:
                                 continue
                             chunks[key.data].append(data)
                             if key.data == "stdout":
-                                last = time.monotonic() - began
+                                last = time.monotonic() - self.started
                                 if first is None:
                                     first = last
                 process.wait(timeout=max(0.001, timeout - (time.monotonic() - began)))
