@@ -322,6 +322,41 @@ async def test_the_four_prompts_name_the_related_documents_the_home_holds(tmp_pa
     assert "CI-MANIFESTO#12" not in release and "Templates to fill in" not in release
 
 
+@pytest.mark.feature("mcp-disclosure-prompts")
+def test_the_main_section_of_every_prompt_holds_text_of_its_own_in_the_package() -> None:
+    import re
+    from itertools import takewhile
+
+    from scripts.mcp_serving.content import COMPOSITIONS
+
+    manifestos = Path(__file__).resolve().parents[1] / "profiles" / "package" / "manifestos"
+    for composition in COMPOSITIONS:
+        name, _, section = composition.main.partition("#")
+        if not section:
+            continue
+        lines = (manifestos / f"{name}.md").read_text().splitlines()
+        heading = re.compile(rf"#+ {re.escape(section)}[. ]")
+        start = next(row for row, line in enumerate(lines) if heading.match(line))
+        own = takewhile(lambda line: not line.startswith("#"), lines[start + 1 :])
+        assert any(line.strip() for line in own), composition.main
+
+
+@pytest.mark.feature("mcp-disclosure-prompts")
+async def test_the_audit_prompt_holds_the_gates_and_names_what_makes_one(tmp_path: Path) -> None:
+    docs = {
+        "DEVELOPMENT-MANIFESTO#6": "## 6. Gates",
+        "DEVELOPMENT-MANIFESTO#6.1": "Every gate of the tier.",
+        "DEVELOPMENT-MANIFESTO#6.2": "What makes a gate.",
+    }
+    async with caller(_server(), write_home(tmp_path / "all", docs)) as client:
+        audit = await _prompt(client, "audit")
+    assert "Every gate of the tier." in audit
+    assert (
+        "- DEVELOPMENT-MANIFESTO#6.2: about DEVELOPMENT-MANIFESTO#6.2 (doctrine://docs/DEVELOPMENT-MANIFESTO%236.2)"
+        in audit
+    )
+
+
 @pytest.mark.parametrize("name", ["release", "audit", "handoff", "swarm"])
 @pytest.mark.feature("mcp-disclosure-prompts")
 async def test_a_prompt_receives_the_whole_typed_request(tmp_path: Path, name: str) -> None:
