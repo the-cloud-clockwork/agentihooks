@@ -299,7 +299,7 @@ def sync_once(environ: Mapping[str, str], root: Path) -> int:
 
 
 def drop_entry(label: str, environ: Mapping[str, str], root: Path) -> int:
-    known = (_saved(Placement(root / FOLDER)) or {}).get("hive_machines", {})
+    state = _saved(Placement(root / FOLDER)) or {}
     client = operator_terminal.client_home(environ)
     run, kept = runner(client.environment(dict(environ))), Kept(client.terminals)
 
@@ -307,7 +307,7 @@ def drop_entry(label: str, environ: Mapping[str, str], root: Path) -> int:
         return run(command)
 
     try:
-        print(hive_lifecycle.drop_named(label, known, client.root, kept, bounded, int(time.time() * 1000)), flush=True)
+        print(hive_lifecycle.drop_named(label, state, client.root, kept, bounded, int(time.time() * 1000)), flush=True)
     except HiveError as refused:
         raise SetupRefused(str(refused)) from None
     return 0

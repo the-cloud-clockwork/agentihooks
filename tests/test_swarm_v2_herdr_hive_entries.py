@@ -351,3 +351,42 @@ def test_an_entry_herdr_refuses_to_remove_is_not_recorded_as_dropped(
     assert report is not None and "refused" in report.refused["hives"]
     record = service.upkeep.terminal.home.terminals / "dropped-hive-entries.json"
     assert json.loads(record.read_text()) == {}
+
+
+@pytest.mark.feature("dead-hive-leaves-herdr")
+@pytest.mark.parametrize("by_hand", [True, False])
+def test_the_command_keeps_whether_an_entry_was_turned_off_by_hand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, by_hand: bool
+) -> None:
+    service, client, store = setup(tmp_path, 0)
+    client.reachable = True
+    client.ready.add(TARGET)
+    passes(service, store, 0, 0)
+    client.machines[0]["enabled"] = False
+    if not by_hand:
+        service.entries.switched = {LABEL}
+
+    assert drop_command(service, client, tmp_path / "home", LABEL, monkeypatch) == 0
+    passes(service, store, MINUTE, 6 * MINUTE)
+
+    assert disabled(client) == ([LABEL] if by_hand else [])
+    assert labels(client) == ["devbox", LABEL]
+
+
+@pytest.mark.feature("dead-hive-leaves-herdr")
+def test_a_removal_that_ran_though_herdr_gave_no_answer_keeps_its_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, client, store = setup(tmp_path, 0)
+    passes(service, store, 0, 59 * MINUTE)
+
+    def late(command: list[str]) -> subprocess.CompletedProcess[str]:
+        client.machines = [entry for entry in client.machines if entry["id"] != command[-1]]
+        raise subprocess.TimeoutExpired(command, 30)
+
+    monkeypatch.setattr(client, "_remove", late)
+    passes(service, store, HOUR, HOUR)
+    client.ready.add(TARGET)
+    passes(service, store, 61 * MINUTE, 66 * MINUTE)
+
+    assert labels(client) == ["devbox", LABEL]

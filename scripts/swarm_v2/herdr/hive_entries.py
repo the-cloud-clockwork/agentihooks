@@ -4,7 +4,7 @@ what its return needs, the silence of each entry is counted while the hub is rea
 import json
 import os
 import subprocess
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -61,10 +61,10 @@ class Kept:
             return {}
         except ValueError as unreadable:
             raise HiveError(f"{self.path} is not readable: {unreadable}") from None
-        return {label: Dropped(**{**row, "host_keys": tuple(row["host_keys"])}) for label, row in stored.items()}
+        return {label: Dropped(host_keys=tuple(row.pop("host_keys")), **row) for label, row in stored.items()}
 
     @contextmanager
-    def _locked(self) -> Iterator[None]:
+    def _locked(self) -> Generator[None]:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self.path.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -95,7 +95,8 @@ def drop(
     try:
         machine.run_checked(run, ["herdr", "machine", "remove", saved["id"]], None, machine.HERDR_TIMEOUT_S)
     except HiveError:
-        kept.put(label, None)
+        if any(entry["id"] == saved["id"] for entry in machine.saved_machines(run).values()):
+            kept.put(label, None)
         raise
     return f"dropped herdr entry {label}: {why}"
 

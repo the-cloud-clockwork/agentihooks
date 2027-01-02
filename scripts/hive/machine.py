@@ -297,6 +297,8 @@ def renew(saved: dict[str, Any], config: Path, run: Callable[..., subprocess.Com
     except auth.HiveError:
         _add_entry(held, label, session, run)
         raise
+    if saved.get("enabled") is False:
+        switch(saved_machines(run)[label], False, run, "it was off before")
     return named
 
 

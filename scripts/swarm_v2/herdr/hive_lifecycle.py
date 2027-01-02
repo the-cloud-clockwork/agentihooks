@@ -333,7 +333,7 @@ class Look:
         labels = self.targets.keys() | self.saved.keys() | self.memory.kept.read().keys()
         shown = {self.hives[label]["name"] for label in labels if label in self.hives}
         for name in sorted({str(hive["name"]) for hive in self.live.values()} - shown - self.retired.keys()):
-            members = self.live[name].get("members", {}) if names.valid(name) else {}
+            members: dict[str, dict[str, Any]] = self.live[name].get("members", {}) if names.valid(name) else {}
             for member in registry.live_members({"members": members}, self.now_ms):
                 target = machine.terminal_target(members[member].get("terminal_target"))
                 if target and (keys := host_keys(self.known_hosts, target)):
@@ -376,8 +376,8 @@ def reconcile(
     lines: list[str] = []
     for label in sorted(listed):
         lines.extend(look.inspect(label))
-    on = {label for label, entry in listed.items() if entry.get("enabled") is not False}
-    lines.extend(renew(listed, (live.keys() & on) - retired.keys(), targets, saved, known_hosts, run, now_ms))
+    renewable = (live.keys() & listed.keys()) - retired.keys()
+    lines.extend(renew(listed, renewable, targets, saved, known_hosts, run, now_ms))
     lines.extend(look.bring_back())
     look.discover()
     lines.extend(restore(live, targets, retired, saved, known_hosts, run, now_ms))
@@ -387,15 +387,19 @@ def reconcile(
 
 def drop_named(
     label: str,
-    known: Mapping[str, Mapping[str, Any]],
+    state: Mapping[str, Any],
     home: Path,
     kept: Kept,
     run: Callable[..., subprocess.CompletedProcess[str]],
     now_ms: int,
 ) -> str:
-    """Drops one entry by its label, refused for anything the sync never saw as a hive's."""
+    """Drops one entry by its label, refused for anything the sync's saved state does not hold as a hive's."""
     entry = machine.saved_machines(run).get(label)
-    if label not in known or entry is None:
+    if label not in state.get("hive_machines", {}) or entry is None:
         raise HiveError(f"{label} is no hive entry in the herdr list of this machine")
     keys = host_keys(home / ".ssh" / "known_hosts", entry["target"])
-    return drop(entry, keys, False, kept, run, now_ms, "asked for by name")
+    off = entry.get("enabled") is False
+    memory = Memory(kept.path.parent)
+    memory.resume(state.get("hive_entries"))
+    by_hand = off and label not in memory.by_sync({label})
+    return drop(entry, keys, by_hand, kept, run, now_ms, "asked for by name")
