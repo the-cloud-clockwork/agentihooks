@@ -39,12 +39,11 @@ def _package_homes() -> Iterator[compiler.Compiled]:
 
 def _profile_homes() -> Iterator[compiler.Compiled]:
     """The start of the default profile and of each profile of the linked bundle whose own file says disclosure on."""
-    from scripts import install
     from scripts.profiles import render
 
     private = cast(Any, render)
     bundle = cast(Path | None, private._bundle())
-    cards = [install.PROFILES_DIR / "default" / "profile.yml"]
+    cards = [private._install_module().PROFILES_DIR / "default" / "profile.yml"]
     cards += sorted((bundle / "profiles").glob("*/profile.yml")) if bundle else []
     for card in cards:
         if switch(cast(dict[str, object], yaml.safe_load(card.read_text()) or {}).get(KEY)):
