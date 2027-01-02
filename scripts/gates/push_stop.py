@@ -385,11 +385,11 @@ class PushStop:
     def waiting_run(self, store: Any, who: Who, tree: Tree) -> str:
         from scripts.swarm import idle, run_wait
 
-        held = idle.wait(store.redis, who.swarm, who.name)
-        on = (held or {}).get("on") or {}
-        if not held or held["until"] <= self.now() or on.get("kind") != "checks":
-            return ""
         try:
+            held = idle.wait(store.redis, who.swarm, who.name)
+            on = (held or {}).get("on") or {}
+            if not held or held["until"] <= self.now() or on.get("kind") != "checks":
+                return ""
             remote = bounded_git(tree.path, self.left, "remote", "get-url", "origin")
             repository = GITHUB_RE.search(remote)
             head = bounded_git(tree.path, self.left, "rev-parse", "HEAD")
@@ -409,7 +409,7 @@ class PushStop:
                     and metadata.get("status") in ("queued", "in_progress", "waiting", "pending", "requested")
                 ):
                     return url
-        except (OSError, subprocess.SubprocessError, TimeoutError, ValueError):
+        except (OSError, subprocess.SubprocessError, TimeoutError, ValueError, TypeError, KeyError):
             return ""
         return ""
 

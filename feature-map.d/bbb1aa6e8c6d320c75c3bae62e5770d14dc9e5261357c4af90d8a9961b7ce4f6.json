@@ -16,6 +16,7 @@
     "tests/feature_checks/test_push_stop_old_copy.py::test_fresh_stop_with_old_copy_preserves_unpublished_work",
     "tests/feature_checks/test_push_stop_old_copy.py::test_fresh_check_detects_either_missing_repair",
     "tests/gates/test_push_stop_old_copy.py::test_run_read_never_spends_the_stop_reserve",
-    "tests/gates/test_push_stop_old_copy.py::test_an_unpushed_newer_copy_does_not_cover_old_work"
+    "tests/gates/test_push_stop_old_copy.py::test_an_unpushed_newer_copy_does_not_cover_old_work",
+    "tests/gates/test_push_stop_old_copy.py::test_an_unreadable_wait_does_not_hide_unrecorded_progress"
   ]
 }

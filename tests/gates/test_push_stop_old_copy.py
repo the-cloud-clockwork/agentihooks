@@ -113,3 +113,10 @@ def test_an_unpushed_newer_copy_does_not_cover_old_work(rig: Any) -> None:
         result = rig.stop()
     assert not result.allowed
     assert str(rig.tree) in result.reason
+
+
+@pytest.mark.feature("push-stop-old-copy")
+def test_an_unreadable_wait_does_not_hide_unrecorded_progress(rig: Any) -> None:
+    run_wait(rig)
+    with patch("scripts.swarm.idle.wait", side_effect=[TypeError("unreadable"), None]):
+        assert not rig.stop().allowed
