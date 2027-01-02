@@ -1,11 +1,13 @@
-"""Time to live for everything injected into an agent: enforcements, runtime conditions, culture lines, seat notes
-and focus rows end seven days after they are written unless the operator sets a longer time.
+"""Conditions are guardrails and never expire; nothing here ends, skips or deletes one.
+
+Time to live for what is injected into an agent: enforcements, culture lines, seat notes and focus rows end seven
+days after they are written unless the operator sets a longer time.
 
 An entry written before this rule carries no end date. It ends seven days after its own write time (`at` or
 `created_at`) when it has one, otherwise seven days after SHIPPED_AT_MS, the day this rule shipped (15 December 2026,
 midnight UTC), so git held entries can be stamped with an explicit `ends_at` before they lapse.
 
-Standing entries, the canon notes of the seats, the operator rule register and the conditions kept in git, follow
+Standing entries, the canon notes of the seats and the operator rule register, follow
 `standing_end`: the same seven days, counted from 24 December 2026 for older entries, and longer only with the
 operator's words beside the entry.
 """
@@ -128,7 +130,7 @@ def is_operator(environ: Mapping[str, str] | None = None) -> bool:
 
 
 def expire_local(now_ms: int) -> dict[str, list[str]]:
-    """Delete this host's runtime enforcements and runtime conditions whose end has come, by kind."""
-    from hooks.context import conditions, enforcement
+    """Delete this host's runtime enforcements whose end has come. Conditions never end, so none is touched."""
+    from hooks.context import enforcement
 
-    return {"enforcements": enforcement.expire_runtime(now_ms), "conditions": conditions.expire_runtime(now_ms)}
+    return {"enforcements": enforcement.expire_runtime(now_ms)}

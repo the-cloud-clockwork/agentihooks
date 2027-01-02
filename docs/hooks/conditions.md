@@ -68,37 +68,16 @@ The directory layer is the repository's own `.agentihooks/` folder, next to its
 A repository cloned from anyone else keeps its conditions on disk but they never
 run; `agentihooks conditions list` shows the layer as skipped with the owner.
 
-## When a condition ends
+## Conditions never expire
 
-Every condition ends seven days after it was written or renewed. A runtime condition records its end when it is
-made. A package, bundle or profile condition ends by its row in `condition-ends.json`, at the root of the package
-(`profiles/package/`) or of the bundle:
+Conditions are guardrails and never expire. No condition of any layer, package, bundle, profile, runtime or
+directory, ends, is skipped or is deleted because time has passed, on Claude, Codex and Copilot. A condition goes
+only by a commit that removes its file or by `condition_clear` on purpose.
 
-```json
-{
-  "conditions": {
-    "pre-bash-guard.sh": {"at": "2026-12-24"},
-    "pre-bash-kept.sh": {"at": "2026-12-24", "ends_at": "2027-12-18", "forced": "his own words that keep it"}
-  }
-}
-```
+An old `condition-ends.json`, an old row in it, an old end record in the runtime store and the age of a file end
+nothing. The cached index holds no end and is not built again because time passed.
 
-- `at` is the day the condition was written. Commit `renewed_at` with the day of the renewal to keep it for seven more
-  days; it counts in place of `at`.
-- `ended` says in plain words why a condition of the package was left to end. It changes no day. The fresh session
-  check `shipped-guards-renewed` refuses a package row that was neither renewed past 4 January 2027 nor says why it
-  ended.
-- `ends_at` above seven days holds only beside `forced`, at least three of the operator's words. An earlier
-  `ends_at` always holds.
-- An `at` before 24 December 2026 counts as that day.
-- A file with no row ends seven days after it was last written. A table that cannot be read ends nothing, so a
-  broken file never switches a guard off.
-- The package's own table keys each row by the file's name after its tools (`pre-bash-guard.sh` rows as
-  `guard.sh`), the full file name instead where two files share one; a bundle or profile table keys every row by
-  the full file name.
-
-The scan skips an ended condition and the cached index lapses when the next live one ends. Conditions of the
-`directory` layer carry no end.
+Only enforcements have a time to live.
 
 ## Creating conditions from a session
 
