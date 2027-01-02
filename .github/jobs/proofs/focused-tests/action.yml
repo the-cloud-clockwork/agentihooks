@@ -240,11 +240,6 @@ runs:
         read -r -a plugins <<< "$plugin_args"
         export CI_LEG_EVIDENCE="$PROOF_REPORT_DIR/leg-evidence"
         [[ -z "${COVERAGE_NODE_OPTIONS:-}" ]] || export NODE_OPTIONS="$COVERAGE_NODE_OPTIONS"
-        paths=(tests/swarm_ledger/test_read_commits_before_assembly.py tests/swarm_ledger/test_writer_fragments_after_lock.py --timeout=60 --timeout-method=thread -rP)
-        workers=1
-        for _ in 1 2 3; do timeout 600 python -c 'while True: pass' & done
-        export PYTEST_ADDOPTS="--cov=hooks --cov=scripts --cov-report= --cov-config=$GITHUB_WORKSPACE/.github/coverage/coverage.ini --cov-context=test -p tests.browser_coverage -p tests.dep_inputs"
-        export DEP_INPUTS_DIR="$GITHUB_WORKSPACE/dep-inputs" JS_COVERAGE_DIR="$GITHUB_WORKSPACE/js-coverage"
         "${limit[@]}" python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger "${plugins[@]}" --tb=short 2>&1 | tee "$log" || status=$?
         python -m scripts.ci_proof_outcome "$log" || status=1
         exit "$status"
