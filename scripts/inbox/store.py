@@ -918,7 +918,7 @@ class InboxStore:
     def read(self, item_id, reader):
         return self._move(item_id, reader, lambda item: (item.address,), "read", "")
 
-    def handoff_seat(self, kind: str, detail: str) -> str:
+    def handoff_target(self, kind: str, detail: str) -> str:
         """The seat a handoff close delivers to: the seat its detail names, or that of the master session it names; ''
         for any other address or kind."""
         from scripts.swarm_v2 import slave_seats
@@ -939,7 +939,7 @@ class InboxStore:
         handoff_id: str = "",
     ) -> Item | None:
         state, reason = close_reason(kind, detail)
-        if seat := self.handoff_seat(kind, detail):
+        if seat := self.handoff_target(kind, detail):
             handoff = _Handoff(seat, handoff_id)
             return self._move(item_id, closer, self._closers, state, reason, only_from, handoff)
         return self._move(item_id, closer, self._closers, state, reason, only_from)
@@ -1303,13 +1303,19 @@ class InboxStore:
 
     def _to_asker(self, item: "Item") -> tuple["InboxStore", str]:
         """The store that sends the answer to item, and its address: an answer to a master's own message, no cron of
-        its, keeps the seat of that master, outside the slave reroute and the master pool."""
+        its, keeps the seat of that master, outside the slave reroute and the master pool; any other answer to a master
+        that left its seat goes by that seat."""
         from scripts.swarm_v2 import slave_seats
 
-        seat = "" if item.scheduler_cron else slave_seats.asking_seat(self.redis, self.names.resolve(item.sender))
+        sender = self.names.resolve(item.sender)
+        seat = "" if item.scheduler_cron else slave_seats.asking_seat(self.redis, sender)
         if not seat or self.pool.rerouted(seat, seat)[1] != seat:
-            return self, item.sender
-        return InboxStore(self.redis, persist=self.persist, world=self.world, keep_seat=True), seat
+            left = self.seats.recipient(sender) == sender
+            return self, (left and slave_seats.master_seat(self.redis, sender)) or item.sender
+        keeps = InboxStore(
+            self.redis, persist=self.persist, world=self.world, scheduler_cron=self.scheduler_cron, keep_seat=True
+        )
+        return keeps, seat
 
     def reply(self, item_id: str, replier: str, text: str, fyi: bool = False, answer_id: str = "") -> Item:
         from scripts.swarm.store_faults import Changed

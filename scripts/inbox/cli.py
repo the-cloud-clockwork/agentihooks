@@ -221,7 +221,7 @@ def _apply_close(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
     state, reason = close_reason(args["kind"], args["detail"])
     handoff_id = ""
     address = handoff_address(args["detail"])
-    if seat := store.handoff_seat(args["kind"], args["detail"]):
+    if seat := store.handoff_target(args["kind"], args["detail"]):
         handoff_id = args.get("handoff_id") or record.get("sum", "")
         history = store.history(record["item"]) or store.home_store(seat).history(record["item"])
         if any(

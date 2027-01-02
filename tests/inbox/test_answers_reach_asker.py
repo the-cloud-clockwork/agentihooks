@@ -99,6 +99,7 @@ def test_a_handoff_to_a_replaced_master_delivers_to_the_one_on_its_seat(swarm: R
     _seat(swarm, FRONT, NEXT, "master", at=2)
     moved = inbox.close(item.id, SLAVE_ONE, "handoff", MASTER_ONE)
     assert moved is not None and (moved.address, moved.state) == (FRONT, "pending")
+    assert _held(inbox, moved) == [FRONT]
 
 
 @pytest.mark.feature("master-answer-reaches-asker")
@@ -126,6 +127,17 @@ def test_an_answer_to_a_cron_item_of_the_master_still_goes_to_the_slave(swarm: R
 def test_an_answer_goes_to_the_slave_while_no_master_is_live(swarm: RedisStore, inbox: InboxStore) -> None:
     asked = inbox.send(MASTER_ONE, WORKER, "which one is it")
     swarm.put_agent(SLUG, AgentRecord(MASTER_ONE, "master", "master", seat=FRONT, state="finished"))
+    assert _held(inbox, inbox.reply(asked.id, WORKER, "the first")) == [SLAVE]
+
+
+@pytest.mark.feature("master-answer-reaches-asker")
+@pytest.mark.parametrize("cron", [False, True])
+def test_an_answer_to_a_master_that_left_its_seat_goes_to_the_slave(
+    swarm: RedisStore, inbox: InboxStore, cron: bool
+) -> None:
+    asked = InboxStore(swarm.redis, scheduler_cron=cron).send(MASTER_ONE, WORKER, "which one is it")
+    swarm.drop_agent(SLUG, MASTER_ONE)
+    swarm.seats.occupy(FRONT, "", at=2)
     assert _held(inbox, inbox.reply(asked.id, WORKER, "the first")) == [SLAVE]
 
 
