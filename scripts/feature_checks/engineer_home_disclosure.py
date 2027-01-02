@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+from typing import cast
 
 from scripts.profiles import binding, compiled, render
 
@@ -18,4 +19,6 @@ def check() -> bool:
         start = (home / binding.PERSONAS[target]).read_text()
     except (OSError, ValueError, AttributeError):
         return False
-    return isinstance(stamp, dict) and stamp.get(compiled.KEY) is True and 0 < len(start) < 16000
+    return (
+        isinstance(stamp, dict) and cast(dict[str, object], stamp).get(compiled.KEY) is True and 0 < len(start) < 16000
+    )
