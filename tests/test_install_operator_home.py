@@ -76,12 +76,18 @@ def test_a_start_text_over_the_limit_is_refused_and_the_last_home_stays(
 ) -> None:
     from scripts.profiles import render
 
-    before = _start(machine)
-    monkeypatch.setattr(render, "START_CEILING", len(before) - 1)
+    def files() -> dict[str, str]:
+        home = Path.home() / ".claude"
+        return {str(path.relative_to(home)): path.read_text() for path in home.rglob("*") if path.is_file()}
+
+    start = _start(machine)
+    before = files()
+    monkeypatch.setattr(render, "START_CEILING", len(start) - 1)
     (plain["profiles"] / "plain" / "CLAUDE.md").write_text("PLAIN PROFILE MARKER, LONGER\n")
+    _write(plain["profiles"] / "plain" / ".claude" / "commands" / "late-command.md", "LATE COMMAND\n")
     with pytest.raises((ValueError, SystemExit)):
         _install(machine, "claude", "plain")
-    assert _persona("claude").read_text() == before
+    assert files() == before
 
 
 @pytest.mark.feature("operator-home-compiled")
