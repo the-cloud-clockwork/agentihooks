@@ -9,6 +9,7 @@ receipt.
 
 import contextlib
 import copy
+import functools
 import http.client
 import itertools
 import json
@@ -23,6 +24,7 @@ from collections.abc import Callable, Collection, Generator, MutableMapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -1009,6 +1011,22 @@ def runtime(source: Path = SOURCE, run: Runner = subprocess.run) -> Runtime | No
     if not (moved and remote):
         return None
     return Runtime(remote.group(1).lower(), revision, int(moved.group(1)) * 1000)
+
+
+@functools.cache
+def revision() -> str:
+    """The commit this process runs from, empty when it cannot say."""
+    found = runtime()
+    return found.revision if found else ""
+
+
+def build() -> str:
+    """The build that judges whether a named check is registered: the commit of this process and the checks it or the
+    hosted ledger service knows. Empty when that service did not answer."""
+    names = served()
+    if names is None:
+        return ""
+    return sha256(json.dumps([revision(), sorted({*CHECKS, *names})]).encode()).hexdigest()
 
 
 def contains(source: Path, found: Runtime, pr_url: str, run: Runner = subprocess.run) -> bool:

@@ -147,6 +147,8 @@ after the critical lane.
 Two controller log lines tell where a pass loses time. `swarm_tick_step_left_out` names a stall watch, live agents,
 snapshot job or quiet pass a recording pass left out, with the `reason` of its record: `skipped`, `cut`, `held` or
 `rested`. `swarm_merge_pass_parts` gives the wall seconds of one merge pass and the count and seconds of each part.
+Its `refusals` are the closes the ledger refused in this pass. Its `kept_refusals` were refused earlier because the
+running build lacks the named check, and are asked again only once the task or the build changed.
 
 The end of a run is stored only while the pass is recording, for every step
 whatever its interval or lane. Resting uses only the ends of steps whose
