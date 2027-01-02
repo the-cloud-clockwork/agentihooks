@@ -3,6 +3,7 @@
 import json
 import threading
 from argparse import Namespace
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -84,7 +85,9 @@ class Rig:
 
 def seat(store: RedisStore) -> None:
     store.create(SwarmConfig(slug="sw", repo="https://github.com/example/project", max_eng=1, max_ci=1))
-    store.put_agent("sw", AgentRecord(name=NAME, lane="eng", task="t1", seat="eng-1@sw", state="working", hive="m1"))
+    store.start_execution(
+        "sw", AgentRecord(NAME, "eng", "t1", seat="eng-1@sw", state="running", started_at=2000, hive="m1")
+    )
     agent_hives.place(store, "sw", NAME, "m1")
 
 
@@ -207,7 +210,8 @@ def test_the_hub_registers_only_the_standing_install_wait_of_the_senders_own_age
         request["request"]["name"] = "engineer@123456-99999"
     else:
         rig.sides.hive = ""
-        rig.store.put_agent("sw", AgentRecord(NAME, "eng", "t1", seat="eng-1@sw", state="finished", hive="m1"))
+        [agent] = rig.store.agents("sw")
+        rig.store.execution_registry.update("sw", replace(agent, state="finished"))
         rig.sides.hive = "m1"
     answer = json.loads(rig.hub.request(subject, json.dumps(request).encode(), 1))
     assert not answer["ok"]
