@@ -8524,7 +8524,13 @@
       "behaviour": "Completed required lab checks carry a newest first seven day snapshot containing only test, run, outcome and UTC write time. Whole rows fit the direct and escaped dispatch limits and cuts are counted in logs. The trusted default branch budget reads the newest trusted snapshot from recent development checks with its own token while preserving the original store export. Each row expires by its source time and both transports count one test and run once. Missing snapshots warn and Actions reports still grade.",
       "seam": "scripts.ci_lab.flakes snapshot and checks_export through checks.render and Scheduler._output into the flake-budget job",
       "tests": [
-        "tests/ci_lab/test_flake_checks.py",
+        "tests/ci_lab/test_flake_checks.py::test_snapshot_is_newest_first_and_contains_only_public_fields",
+        "tests/ci_lab/test_flake_checks.py::test_check_cuts_whole_oldest_rows_and_never_publishes_private_fields",
+        "tests/ci_lab/test_flake_checks.py::test_empty_snapshot_and_an_oversized_row_still_have_a_complete_marker",
+        "tests/ci_lab/test_flake_checks.py::test_reader_chooses_newest_trusted_snapshot_and_keeps_source_time",
+        "tests/ci_lab/test_flake_checks.py::test_reader_uses_newest_check_not_listing_order_and_empty_snapshot_stops_fallback",
+        "tests/ci_lab/test_flake_checks.py::test_no_snapshot_is_a_plain_failure_without_a_report",
+        "tests/ci_lab/test_flake_checks.py::test_check_and_store_transport_count_one_run_and_do_not_renew_its_time",
         "tests/test_flake_budget.py::test_the_job_reads_lab_checks_with_its_own_token_after_the_unchanged_store_export"
       ]
     },
