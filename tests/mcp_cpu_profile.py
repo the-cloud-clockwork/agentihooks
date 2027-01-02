@@ -33,53 +33,49 @@ class CpuLedger:
         ]
 
 
-def _work(frame: FrameType) -> str:
-    file = frame.f_code.co_filename.replace("\\", "/")
-    name = frame.f_code.co_name
-    if "/scheduler/" in file:
-        return f"scheduler:{name}"
-    if "/watchfiles/" in file:
-        return "source_poll"
-    if file.endswith("mcp_serving/lifespan.py") and name.startswith("_watch"):
-        return "source_membership_poll"
-    if file.endswith("mcp_serving/watch.py") and name == "_watch":
-        return "content_timer"
-    if file.endswith("mcp/_library.py"):
-        return f"library:{name}"
-    return ""
+def _work(frame: FrameType | None, method: str) -> str:
+    if method:
+        return f"request:{method}"
+    while frame:
+        file = frame.f_code.co_filename.replace("\\", "/")
+        name = frame.f_code.co_name
+        if "/scheduler/" in file:
+            return f"scheduler:{name}"
+        if "/watchfiles/" in file:
+            return "source_poll"
+        if file.endswith("mcp_serving/lifespan.py") and name.startswith("_watch"):
+            return "source_membership_poll"
+        if file.endswith("mcp_serving/watch.py") and name == "_watch":
+            return "content_timer"
+        if file.endswith("mcp/_library.py"):
+            return f"library:{name}"
+        frame = frame.f_back
+    return "runtime_or_unclassified"
 
 
 class Profile:
     def __init__(self) -> None:
         self.ledger = CpuLedger()
-        self.previous: dict[int, tuple[float, tuple[int, str, str, str, str]]] = {}
-        self.frames: dict[tuple[int, int], tuple[int, str, str, str, str]] = {}
-        self.codes: dict[Any, tuple[str, str]] = {}
+        self.previous: dict[int, float] = {}
         self.names: dict[int, str] = {}
         self.events = 0
 
     def event(self, frame: FrameType, event: str, arg: Any) -> None:
+        if event != "call":
+            return
         now = time.thread_time()
         tid = threading.get_native_id()
         previous = self.previous.get(tid)
-        if previous is not None:
-            since, key = previous
-            self.ledger.rows[key] += max(0, now - since)
-        code = self.codes.get(frame.f_code)
-        if code is None:
-            code = (f"{frame.f_code.co_filename}:{frame.f_code.co_firstlineno}:{frame.f_code.co_name}", _work(frame))
-            self.codes[frame.f_code] = code
-        parent = self.frames.get((tid, id(frame.f_back)))
-        session, method = REQUEST.get()
-        work = f"request:{method}" if method else code[1] or (parent[2] if parent else "runtime_or_unclassified")
-        key = (tid, self.names.get(tid, "new-thread"), work, session, code[0])
-        if event == "return":
-            self.frames.pop((tid, id(frame)), None)
-            key = parent or key
-        else:
-            self.frames[tid, id(frame)] = key
         self.events += 1
-        self.previous[tid] = (time.thread_time(), key)
+        if previous is not None and now - previous < 0.01:
+            return
+        session, method = REQUEST.get()
+        if previous is not None:
+            function = f"{frame.f_code.co_filename}:{frame.f_code.co_firstlineno}:{frame.f_code.co_name}"
+            self.ledger.add(
+                tid, self.names.get(tid, "new-thread"), _work(frame, method), session, function, now - previous
+            )
+        self.previous[tid] = time.thread_time()
 
 
 def _threads() -> list[dict[str, Any]]:
@@ -151,7 +147,6 @@ def _server(folder: Path, instrumented: bool) -> None:
         (folder / "boundaries.json").write_text(json.dumps(phases))
         profile.ledger = CpuLedger()
         profile.previous.clear()
-        profile.frames.clear()
         profile.names = {row["thread"]: row["name"] for row in row["threads"]}
         profile.events = 0
         if instrumented and len(phases) < 3:
@@ -199,6 +194,10 @@ async def _client(url: str, home: str, session: str, warm: bool) -> None:
     print(json.dumps({"session": session, "calls": 60}), flush=True)
 
 
+async def _batch(url: str, homes: list[str], warm: bool) -> None:
+    await asyncio.gather(*(_client(url, home, f"session-{index}", warm) for index, home in enumerate(homes)))
+
+
 def _until(predicate: Any, process: subprocess.Popen[Any], log: Path) -> None:
     deadline = time.monotonic() + 60
     while not predicate():
@@ -238,9 +237,10 @@ def _phase(start: dict[str, Any], end: dict[str, Any], name: str) -> dict[str, A
         exited_threads=sorted(set(before) - {row["thread"] for row in threads}),
         attribution=end["attribution"],
         attributed_cpu_s=attributed,
-        unattributed_including_profiler_cpu_s=cpu - attributed,
+        unattributed_tail_cpu_s=cpu - attributed,
         native_thread_resolution_s=1 / os.sysconf("SC_CLK_TCK"),
         profile_events=end["profile_events"],
+        sample_interval_cpu_s=0.01,
     )
 
 
@@ -285,34 +285,28 @@ def _run(folder: Path, instrumented: bool) -> dict[str, Any]:
 
     try:
         _until(listening, process, log)
-        for index, home in enumerate(homes):
-            command = [sys.executable, "-m", "tests.mcp_cpu_profile", "client", url, str(home), f"session-{index}"]
-            warm = subprocess.run(command + ["warm"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
-            assert warm.returncode == 0, warm.stderr
+        command = [
+            sys.executable,
+            "-m",
+            "tests.mcp_cpu_profile",
+            "batch",
+            url,
+            json.dumps([str(home) for home in homes]),
+        ]
+        warm = subprocess.run(command + ["warm"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
+        assert warm.returncode == 0, warm.stderr
         _signal(process, folder, 1, log)
         time.sleep(60)
         _signal(process, folder, 2, log)
         load_start = time.monotonic()
-        for index, home in enumerate(homes):
-            command = [
-                sys.executable,
-                "-m",
-                "tests.mcp_cpu_profile",
-                "client",
-                url,
-                str(home),
-                f"session-{index}",
-                "load",
-            ]
-            clients.append(
-                subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        clients.append(
+            subprocess.Popen(
+                command + ["load"], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
             )
-        calls = {}
-        for client in clients:
-            out, err = client.communicate(timeout=90)
-            assert client.returncode == 0, err
-            row = json.loads(out)
-            calls[row["session"]] = row["calls"]
+        )
+        out, err = clients[0].communicate(timeout=90)
+        assert clients[0].returncode == 0, f"server exit {process.poll()}: {err}"
+        calls = {row["session"]: row["calls"] for row in map(json.loads, out.splitlines())}
         time.sleep(max(0, 60 - (time.monotonic() - load_start)))
         boundaries = _signal(process, folder, 3, log)
         return dict(
@@ -342,7 +336,7 @@ def _summary(report: dict[str, Any]) -> str:
     lines = [
         "# Tool server CPU measured in GitHub",
         "",
-        "CPU percentages use one core; shares use measured process CPU. Dimensions overlap and must not be added together.",
+        "CPU percentages use one core. Work and session shares are sampled estimates tagged at the next Python call after ten milliseconds of thread CPU. Dimensions overlap and must not be added together.",
         "",
         "| Instrumented | Phase | Wall seconds | CPU seconds | Percent of core |",
         "|---|---|---:|---:|---:|",
@@ -375,7 +369,7 @@ def _summary(report: dict[str, Any]) -> str:
         lines.extend(
             [
                 "",
-                f"Unattributed including profiler and boundary capture: {phase['unattributed_including_profiler_cpu_s']:.6f} CPU seconds.",
+                f"Unattributed tail and boundary capture: {phase['unattributed_tail_cpu_s']:.6f} CPU seconds.",
             ]
         )
     lines.extend(
@@ -420,7 +414,7 @@ def measure(folder: Path) -> dict[str, Any]:
         platform=platform.platform(),
         runner=os.environ.get("RUNNER_NAME", "unknown"),
         source=os.environ.get("GITHUB_SHA", "unknown"),
-        workload="Ten distinct homes, one doctrine_read per session per second for sixty calls. Warm all homes before idle. Fresh transport per phase; client CPU excluded.",
+        workload="Ten distinct homes and HTTP clients in one separate load process, one doctrine_read per session per second for sixty calls. Warm all homes before idle. Fresh transports per phase; client CPU excluded.",
         claims={
             "Real production serving entry measured with isolated homes": "confirmed",
             "Ten callers each completed sixty successful rule requests per run": "confirmed",
@@ -431,7 +425,7 @@ def measure(folder: Path) -> dict[str, Any]:
         limitations=[
             "Synthetic homes contain one rule each; workstation cardinality and request mix unknown.",
             "External bus, brain, telemetry and production scheduler configuration are absent from isolated environment.",
-            "Exclusive Python profile event deltas use thread CPU, not awaited wall time. Profiler callback CPU is excluded and remains in process remainder.",
+            "Work attribution samples ten millisecond thread CPU windows at Python calls; no waiting wall time is charged. Window tags are estimates and can cross work or caller boundaries. Classification callback CPU is excluded; fast callback overhead remains inside the sampled CPU and is exposed by matched totals.",
             "Boundary capture and serialization contribute to the process remainder; dimensions overlap and are not additive.",
             "Native threads without Python events remain unattributed; exited native threads may be absent from boundary counters.",
             "Profiled and unprofiled runs are sequential, not randomized; observed difference includes run variation.",
@@ -458,4 +452,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "server":
         _server(Path(sys.argv[2]), bool(int(sys.argv[3])))
     else:
-        asyncio.run(_client(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5] == "warm"))
+        asyncio.run(_batch(sys.argv[2], json.loads(sys.argv[3]), sys.argv[4] == "warm"))

@@ -1,7 +1,7 @@
 {
   "id": "mcp-cpu-attribution-proof",
   "origin": "inventory",
-  "behaviour": "CPU measurement accounting preserves exclusive thread processor time by named work and caller context, excluding profiler callback time. A separately selected GitHub diagnostic measures the actual server with matched unprofiled and profiled runs and retains measurement gaps.",
+  "behaviour": "CPU measurement accounting preserves float processor totals by thread, named work and caller. Sampling uses thread CPU windows rather than waiting wall time, excludes classification cost and keeps caller contexts separate. A separately selected GitHub diagnostic retains exact process and thread counters, matched overhead and explicit sampling limits.",
   "seam": "tests.mcp_cpu_profile measure and Profile; tests.test_mcp_cpu_profile",
   "tests": [
     "tests/test_mcp_cpu_profile.py::test_exclusive_cpu_accounting_preserves_thread_work_and_session_totals",
