@@ -1,6 +1,7 @@
 """The coverage upload of a unit part that runs beside the steps after it."""
 
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -27,6 +28,7 @@ INPUTS = {
     "INPUT_OVERWRITE": "true",
 }
 UPLOADER = """#!/usr/bin/env bash
+tr '\\0' ' ' < "/proc/$PPID/cmdline" > seen-command
 env -0 > seen-env
 while [[ ! -e finish ]]; do sleep 0.05; done
 cp -r .coverage dep-inputs store/
@@ -103,6 +105,23 @@ def test_the_start_returns_while_the_upload_runs_and_the_wait_sees_every_byte_ar
     assert {name: value for name, value in seen.items() if name.startswith("INPUT_")} == INPUTS
     assert seen["GITHUB_OUTPUT"] == ""
     assert not [line for line in taken.stdout.splitlines() if line.startswith("::")]
+
+
+@pytest.mark.feature("unit-coverage-upload-beside")
+def test_the_watchdog_of_a_neighbour_upload_never_names_the_upload_beside_it(tmp_path: Path) -> None:
+    env, workspace = _runner(tmp_path), tmp_path / "workspace"
+    assert _beside(tmp_path, env, "start").returncode == 0
+    _wait_for(workspace / "seen-env")
+    (workspace / "finish").write_text("0")
+    assert _beside(tmp_path, env, "take").returncode == 0
+
+    action = yaml.safe_load((BESIDE.parent / "action.yml").read_text())
+    watched = {
+        step["env"]["UPLOAD_PROCESS"] for step in action["runs"]["steps"] if "UPLOAD_PROCESS" in step.get("env", {})
+    }
+    command = (workspace / "seen-command").read_text()
+    assert "require(" in command
+    assert watched and not [pattern for pattern in watched if re.search(pattern, command)]
 
 
 @pytest.mark.feature("unit-coverage-upload-beside")
