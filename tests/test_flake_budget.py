@@ -155,7 +155,7 @@ def test_a_dev_push_keeps_the_flake_history_and_publishes_the_budget() -> None:
         " && github.ref != 'refs/heads/main')"
         " && needs.admission.result == 'success' }}"
     )
-    assert job["permissions"] == {"actions": "read", "checks": "read", "contents": "read"}
+    assert job["permissions"] == {"contents": "read"}
     assert "flake-budget" not in workflow["jobs"]["gate-required"]["needs"]
     assert ci_budget.BUDGETS["flake-budget"] == 120
     steps = {step.get("name", step.get("uses")): step for step in job["steps"]}
@@ -320,9 +320,14 @@ def test_the_job_reads_lab_checks_with_its_own_token_after_the_unchanged_store_e
     store = steps["Export lab flake reports"]
     reader = steps["Read lab flakes from GitHub checks"]
     assert reader["if"] == store["if"]
-    assert reader["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert reader["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
     assert reader["env"]["LAB_APP"] == "${{ vars.AGENTIHOOKS_LAB_APP }}"
-    assert job["permissions"]["checks"] == "read"
+    mint = steps["Mint a lab flake checks read token"]
+    assert mint["if"] == store["if"]
+    assert mint["id"] == "app-token"
+    assert mint["with"]["permission-contents"] == "read"
+    assert mint["with"]["permission-checks"] == "read"
+    assert job["permissions"] == {"contents": "read"}
     assert "--github-repository" in reader["run"]
     assert "--github-app" in reader["run"]
     assert "::warning::" in reader["run"]
