@@ -1,0 +1,15 @@
+{
+  "id": "hive-close-answers-kept",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-close-proof-cache-write-refused",
+  "behaviour": "The login of a hive's worker keeps the landing and workflow answers of a close proof and the repair of a red dev round in the swarm store, so the next try reads them there; swarm settings and every other record of the red round watch stay refused.",
+  "seam": "The close proof's answer keepers and the repair command behind the rendered grant of a member login",
+  "tests": [
+    "tests/hive/test_close_answers_grant.py::test_the_answers_of_a_close_on_a_hive_are_read_from_the_store_at_the_next_try",
+    "tests/hive/test_close_answers_grant.py::test_a_worker_of_a_hive_takes_the_repair_of_a_red_round",
+    "tests/hive/test_close_answers_grant.py::test_the_records_beside_them_stay_refused",
+    "tests/feature_checks/test_hive_close_answers.py::test_the_registered_check_passes_and_asks_neither_github_nor_the_store",
+    "tests/feature_checks/test_hive_close_answers.py::test_the_check_fails_once_a_right_is_gone",
+    "tests/feature_checks/test_hive_close_answers.py::test_the_check_fails_on_a_wider_right"
+  ]
+}
