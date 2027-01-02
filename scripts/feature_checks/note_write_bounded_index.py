@@ -6,7 +6,7 @@ from scripts.inbox.seats import SeatMemory, seat_address
 from scripts.instruction_register import swarm
 from scripts.instruction_register.engine import Register
 from scripts.instruction_register.fakes import MemoryJudge, MemoryReranker, MemorySource, MemoryVectorStore
-from scripts.instruction_register.model import Instruction, Vector
+from scripts.instruction_register.model import Floors, Instruction, Vector
 from scripts.instruction_register.swarm_sources import note_namespace
 from scripts.swarm import naming
 
@@ -21,7 +21,7 @@ class CountingEmbedder:
 
 
 def holds() -> bool:
-    slug = naming.proof_slug(
+    slug = naming.proof_slug(  # pyright: ignore[reportUnknownMemberType]
         {"AGENTIHOOKS_AGENT_NAME": naming.build("engineer", "123456", 1), "AGENTIHOOKS_SWARM_TASK": "noteindex"}
     )
     seat = seat_address(slug, naming.seat_label("eng", 1))
@@ -30,14 +30,24 @@ def holds() -> bool:
     source = MemorySource({namespace: entries})
     vectors = MemoryVectorStore()
     embedder = CountingEmbedder()
-    engine = Register(embedder, MemoryReranker(), MemoryJudge(), vectors, source)
-    client = SimpleNamespace(smembers=lambda key: {seat})
+    engine = Register(embedder, MemoryReranker(), MemoryJudge(), vectors, source, floors=Floors())
+
+    def seats(key: str) -> set[str]:
+        return {seat}
+
+    def learned(address: str) -> list[dict[str, str]]:
+        return [{"text": entry.text} for entry in entries]
+
+    def index(current: str) -> str:
+        return "notes"
+
+    client = SimpleNamespace(smembers=seats)
     memory = cast(
         SeatMemory,
         SimpleNamespace(
             redis=client,
-            learned=lambda address: [{"text": entry.text} for entry in entries],
-            learned_index=lambda current: "notes",
+            learned=learned,
+            learned_index=index,
         ),
     )
     with (
