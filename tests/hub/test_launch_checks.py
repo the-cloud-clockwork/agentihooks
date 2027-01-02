@@ -562,6 +562,7 @@ def test_verification_keeps_a_start_report_saved_after_its_agent_read(rig: Simpl
     from scripts.tick.steps import observe
 
     admitted = rig.admitter.admit(SLUG, ask())
+    launch_check.forget(rig.store, SLUG, admitted["name"])
     decision = {"validation": {"state": "pending"}, "host_overlays": ["engineer", "frontend"]}
     launch = {**LAUNCH, "overlays": ["frontend"], "profile_decision": decision}
     order: list[str] = []
