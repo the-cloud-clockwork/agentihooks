@@ -710,9 +710,7 @@ def test_only_the_static_baseline_scan_takes_extra_processor_slots(
 
 
 @pytest.mark.feature("lab-baseline-processor-reservation")
-def test_a_retried_baseline_scan_can_run_on_a_smaller_worker(
-    jobs: queue.Queue, lab: leases.Leases
-) -> None:
+def test_a_retried_baseline_scan_can_run_on_a_smaller_worker(jobs: queue.Queue, lab: leases.Leases) -> None:
     baseline = gate("semgrep/scan/fail-on-findings-new-against-the-base")
     jobs.enqueue([baseline], "head", {})
     first = lab.lease("worker", 5, frozenset(), 0)[0]
