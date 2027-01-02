@@ -1,6 +1,6 @@
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from hooks.secrets import redact
 
@@ -32,12 +32,12 @@ def check(op: dict[str, Any]) -> None:
 
     from scripts.swarm_ledger.api.schemas import KIND_TYPES
 
-    if not Draft202012Validator(KIND_TYPES["add_item"]["runs"]).is_valid(op["runs"]):
+    if not cast(Any, Draft202012Validator(KIND_TYPES["add_item"]["runs"])).is_valid(op["runs"]):
         raise ValueError("flake runs need at most ten checked attempts and an omitted count")
     rows = op["runs"]["attempts"]
     for row in rows:
         _check_row(row)
-    op["runs"] = {**op["runs"], "attempts": [{**row, "message": message(row["message"])} for row in rows]}
+    op["runs"]["attempts"] = [{**row, "message": message(row["message"])} for row in rows]
 
 
 def _check_row(row: dict[str, str]) -> None:

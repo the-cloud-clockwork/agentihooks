@@ -1,12 +1,13 @@
 import json
 import subprocess
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 from scripts.ci_budget import defects, flakes
 from scripts.swarm import lab_control
 from scripts.swarm.ledger_client import LedgerClient
+from scripts.swarm.store import SwarmConfig
 from scripts.swarm_ledger import ledger_agent_ops
 from scripts.swarm_ledger.api import schemas
 from scripts.swarm_ledger.api.errors import APIError
@@ -20,11 +21,11 @@ LATER = "2027-01-02T19:00:00Z"
 def check() -> bool:
     doc: dict[str, Any] = {}
     ledger = LedgerClient(service=True)
-    ctx = SimpleNamespace(meta={}, refused=[], at=1, record=lambda *_args, **_kwargs: None)
+    ctx: Any = SimpleNamespace(meta={}, refused=[], at=1, record=Mock())
 
     def save(slug: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
         for op in ops:
-            schemas.validate(schemas.operation_schema(op["op"]), op)
+            cast(Any, schemas).validate(cast(Any, schemas).operation_schema(op["op"]), op)
             ledger_agent_ops.check(op)
             ledger_agent_ops.apply(doc, op, ctx)
         return {}
@@ -40,14 +41,14 @@ def check() -> bool:
     found = {"over_budget": [], "retried": [test]}
     lab = [{"test": TEST, "run": "unit-new", "at": LATER}]
     store = Mock(redis=Mock(get=Mock(return_value=None), exists=Mock(return_value=0)))
-    config = SimpleNamespace(repo="the-cloud-clockwork/agentihooks", lab_url="http://lab")
+    config = SwarmConfig("proof", "the-cloud-clockwork/agentihooks", 1, 0, lab_url="https://lab.invalid")
     try:
         with (
             patch.object(flakes, "read_budget", return_value=found),
             patch.object(lab_control, "flakes", return_value=lab),
             patch.object(ledger, "_call", save),
         ):
-            flakes.refresh("proof", config, store, ledger, defects.REFRESH_MS, run=run)
+            cast(Any, flakes).refresh("proof", config, store, ledger, defects.REFRESH_MS, run=run)
         items = doc.get("followups", [])
         return len(items) == 1 and items[0].get("runs") == {
             "attempts": [
