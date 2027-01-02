@@ -1,0 +1,22 @@
+{
+  "id": "landing-asks-writer-lock-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landing-asks-for-writer-lock-proof",
+  "behaviour": "A landing changing writer lock declared inputs requires a completed successful dispatch of writer-lock.yml on its branch for identical declared input content. Missing, red, running, stale or unreadable proof refuses with the branch command. Unrelated paths ask nothing; unrelated development changes preserve matching input proof.",
+  "seam": "scripts.swarm.landing.onto_dev after rebase beside the type proof, exercised on temporary Git repositories with GitHub run responses; registered fresh session check landing-asks-writer-lock-proof also exercises these landings",
+  "tests": [
+    "tests/swarm/test_landing_writer_lock_proof.py::test_changed_input_without_a_run_refuses_and_names_the_branch_command",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_a_green_writer_run_for_the_same_branch_and_content_lands",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_another_change_asks_for_no_writer_run",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_a_red_running_skipped_or_other_branch_run_refuses",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_an_input_change_after_the_green_run_refuses",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_a_newer_red_run_does_not_reuse_an_old_green_run",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_unrelated_development_content_preserves_the_green_input_proof",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_rebased_writer_content_requires_another_green_run",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_unreadable_github_refuses_the_writer_landing",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_the_registered_check_sees_missing_green_and_unrelated_landings",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_the_registered_check_rejects_always_pass_and_always_refuse",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_deleting_the_registry_cannot_exempt_a_changed_writer_input",
+    "tests/swarm/test_landing_writer_lock_proof.py::test_narrowing_the_registry_cannot_exempt_a_changed_writer_input"
+  ]
+}

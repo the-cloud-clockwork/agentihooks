@@ -252,14 +252,13 @@ def _verify_pass(judging: _Verifying) -> list[str]:
             continue
         filled = live_binding.hosted_home(store, live_binding.fill(agent, fact))
         if filled != agent:
-            store.put_agent(slug, filled)
-            agent = filled
+            agent = store.execution_registry.observe(slug, agent, filled)
         differences = live_binding.record(
             store, slug, agent, facts.get(agent.name, {"process": False}), now_ms, judging.pending
         )
         if not differences:
             if agent.state == "retiring":
-                store.put_agent(slug, replace(agent, state="working"))
+                store.execution_registry.observe(slug, agent, replace(agent, state="working"))
             continue
         with agent_reads.live():
             if _held(judging, agent, holders, fact, mismatched=True):

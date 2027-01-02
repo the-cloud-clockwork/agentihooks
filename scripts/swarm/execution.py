@@ -267,6 +267,27 @@ class ExecutionRegistry:
         with _writes(slug):
             timing.timed(self._put, slug, agent, managed)
 
+    def observe(self, slug: str, before: AgentRecord, after: AgentRecord) -> AgentRecord:
+        if not (_has_identity(before) or self.managed(slug, before.name)):
+            if self.store.project_legacy(slug, after, lambda: self.managed(slug, before.name), before=before):
+                return self.agents_named(slug, [before.name])[0]
+        self.validate(slug, before)
+
+        def change(doc: dict[str, Any]) -> tuple[AgentRecord, AgentRecord]:
+            current = occupants_of(doc).get(before.seat)
+            if current is None or any(getattr(before, field) != getattr(current, field) for field in IMMUTABLE):
+                self.conflict(slug, "stale or changed execution identity")
+            if current.state in TERMINAL_STATES:
+                return current, current
+            written = self._land(slug, doc, current, with_observation(current, before, after))
+            return written, current
+
+        with _writes(slug):
+            written, current = self._fenced(slug, change)
+            if written != current:
+                self._project(slug, (written.name,), written, current, latest=partial(self._row, slug, written))
+            return written
+
     def _unchanged(self, slug: str, agent: AgentRecord, port: fencing.Records) -> bool:
         if _invalid(slug, agent):
             return False
@@ -627,6 +648,15 @@ def _read_before_launch(current: AgentRecord, agent: AgentRecord) -> bool:
     """Whether ``agent`` is a copy read before the launch that ``current``, not ended, records: it holds an earlier
     launch time, or none."""
     return current.state != "ended" and agent.launched_at < current.launched_at
+
+
+def with_observation(current: AgentRecord, before: AgentRecord, after: AgentRecord) -> AgentRecord:
+    changes = {
+        field: value
+        for field, value in after.row().items()
+        if value != getattr(before, field) and getattr(current, field) == getattr(before, field)
+    }
+    return replace(current, **changes)
 
 
 def with_launch(current: AgentRecord, agent: AgentRecord, written: AgentRecord) -> AgentRecord:
