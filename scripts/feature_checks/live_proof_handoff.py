@@ -21,7 +21,7 @@ def kept() -> bool:
         claimed = {**row, "state": "claimed", "claimed_by": agent.name}
 
         def update(slug: str, task: str, fields: dict[str, Any], **_: Any) -> dict[str, Any]:
-            return {**claimed, **fields, "claim_generation": claimed["claim_generation"] + 1}
+            return {**claimed, **fields, "claim_generation": row["claim_generation"] + 1}
 
         return live_proof.declare(SimpleNamespace(update_task=update), SLUG, agent, claimed, seat)
 

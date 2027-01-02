@@ -19,7 +19,7 @@ def pod_service_pid() -> int:
     found = [
         process.pid
         for process in proc.processes(PROC).values()
-        if process.argv[-2:] == ("hive", "run") and Path(process.argv[-3]).name == "agentihooks"
+        if process.argv[-2:] == ("hive", "run") and Path(*process.argv[-3:-2]).name == "agentihooks"
     ]
     return found[0] if len(found) == 1 else 0
 

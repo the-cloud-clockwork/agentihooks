@@ -122,6 +122,7 @@ def test_a_pod_without_systemd_names_its_service_by_the_command(
     monkeypatch.setattr(check.shutil, "which", lambda name: None)
     monkeypatch.setattr(check, "PROC", tmp_path)
     process(tmp_path, 5, "/opt/venv/bin/python", "/opt/venv/bin/agentihooks", "ledger", "writer", "serve")
+    process(tmp_path, 4, "hive", "run")
     process(tmp_path, 6, "bash", "-c", "agentihooks hive run")
     process(tmp_path, 7, "/opt/venv/bin/python", "/opt/venv/bin/other", "hive", "run")
     assert check.service_pid() == 0
