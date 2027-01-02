@@ -123,10 +123,20 @@ def _roles(dirs: Dirs, kernel_files: Collection[Path] = ()) -> list[tuple[str, s
     return found
 
 
+def _kernel_files(found: Sequence[Origin]) -> set[Path]:
+    entries = {key: entry for origin in found for key, entry in origin.doctrine.kernel.items()}
+    return slicer.whole_paths(entries.values())
+
+
 def _told(found: Sequence[Origin], dirs: Dirs) -> list[tuple[str, str]]:
     """The chain's own texts without the files the kernel already holds whole."""
-    entries = {key: entry for origin in found for key, entry in origin.doctrine.kernel.items()}
-    return _roles(dirs, slicer.whole_paths(entries.values()))
+    return _roles(dirs, _kernel_files(found))
+
+
+def unmarked(found: Sequence[Origin], dirs: Dirs) -> list[str]:
+    """The chain profiles whose own text the kernel holds whole, so that no marker in the start text names them."""
+    held = _kernel_files(found)
+    return [name for name, path in dirs if (path / OPENING).resolve() in held]
 
 
 def front_skills(found: Sequence[Origin], dirs: Dirs) -> list[str]:

@@ -699,13 +699,16 @@ def _hold(name: str, text: str, switched: bool) -> None:
 
 
 def persona(name: str, scratch: Path, overlays: Sequence[str] = ()) -> str:
-    """The Claude persona the profile compiles to with the linked bundle and its overlays. Only the persona's source
-    record is written, under the scratch folder; no profile home is rendered."""
+    """The Claude persona the profile compiles to with the linked bundle and its overlays, then the marker of each
+    profile whose text a compiled start holds in its kernel. Only the persona's source record is written, under the
+    scratch folder; no profile home is rendered."""
     bundle, dirs = _bundle(), _chain(name, overlays)
     root = scratch / home_key(name, overlays) / "persona"
     root.mkdir(parents=True, exist_ok=True)
     home = profile_dir(name, overlays) or rendered_root() / home_key(name, overlays)
-    return _persona(root, "claude", bundle, dirs, None, home / "claude")
+    text = _persona(root, "claude", bundle, dirs, None, home / "claude")
+    held = compiled.unmarked(_origins(bundle, dirs), dirs) if native.switched(dirs) else []
+    return text + "".join(f"<!-- profile: {profile} -->\n" for profile in held)
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
