@@ -1,0 +1,11 @@
+{
+  "id": "lab-gate-read-pauses-fresh-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-two-doc-repairs-get-their-check",
+  "behaviour": "The fresh session check lab-gate-read-pauses plays a failed Background read and waits fifteen seconds before resubmitting it, leaves other heads free, and retains one Reader Actions client per repository so a named GitHub limit suppresses requests until expiry.",
+  "seam": "scripts.feature_checks.lab_gate_read_pauses.holds over github_gate.Background and Reader with completed futures, played clocks and stand-in HTTP responses",
+  "tests": [
+    "tests/swarm/test_doc_repair_checks.py::test_gate_read_check_detects_each_removed_repair",
+    "tests/swarm/test_doc_repair_checks.py::test_doc_repair_checks_pass_without_output"
+  ]
+}

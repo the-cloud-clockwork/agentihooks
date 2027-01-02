@@ -1,0 +1,11 @@
+{
+  "id": "size-scan-statements-fresh-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-two-doc-repairs-get-their-check",
+  "behaviour": "The fresh session check size-scan-statements records AST visits to reject expression traversal and verifies nested function and class method names with their exact lengths, without elapsed-time assertions.",
+  "seam": "scripts.feature_checks.size_scan_statements.holds over size_limits.functions and recorded ast.iter_child_nodes visits",
+  "tests": [
+    "tests/swarm/test_doc_repair_checks.py::test_size_check_detects_expression_traversal",
+    "tests/swarm/test_doc_repair_checks.py::test_doc_repair_checks_pass_without_output"
+  ]
+}
