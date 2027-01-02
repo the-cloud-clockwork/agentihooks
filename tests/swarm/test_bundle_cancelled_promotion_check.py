@@ -14,16 +14,29 @@ def test_bundle_cancelled_promotion_check_is_registered() -> None:
 
 
 POLICY = r"""
-module.exports = async ({github, context}) => {
+module.exports = async ({github, context, sleep}) => {
+  const look = async () => (await github.rest.pulls.list({})).data[0];
+  let pull = await look();
+  for (let tries = 0; !pull; tries++) {
+    try {
+      pull = (await github.rest.pulls.create({})).data;
+    } catch (error) {
+      if (!(error.status >= 500) || tries === 3) throw error;
+      await sleep(5000);
+      pull = await look();
+    }
+  }
   const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {run_id: context.runId});
   const checks = await github.paginate(github.rest.checks.listForRef, {});
   const bad = checks.find(check => check.name === 'gate-required' && check.conclusion === 'failure');
-  const foreign = Number(/runs\/(\d+)/.exec(bad.details_url)[1]);
-  const run = (await github.rest.actions.getWorkflowRun({run_id: foreign})).data;
-  const cancelledJobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {run_id: foreign});
-  if (!jobs.some(job => job.name === 'gate-required' && job.conclusion === 'success') ||
-      cancelledJobs.some(job => job.name === 'types' && job.conclusion === 'failure') ||
-      run.conclusion !== 'cancelled') throw new Error('four minutes');
+  if (bad) {
+    const foreign = Number(/runs\/(\d+)/.exec(bad.details_url)[1]);
+    const run = (await github.rest.actions.getWorkflowRun({run_id: foreign})).data;
+    const cancelledJobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {run_id: foreign});
+    if (!jobs.some(job => job.name === 'gate-required' && job.conclusion === 'success') ||
+        cancelledJobs.some(job => job.name === 'types' && job.conclusion === 'failure') ||
+        run.conclusion !== 'cancelled') throw new Error('four minutes');
+  }
   await github.rest.pulls.merge({});
 };
 """
