@@ -557,6 +557,62 @@ def test_a_launch_report_times_its_reads_and_single_ordered_save(
         assert "save=5" in line
 
 
+@pytest.mark.feature("agent-look-keeps-start-report")
+def test_verification_keeps_a_start_report_saved_after_its_agent_read(rig: SimpleNamespace) -> None:
+    from scripts.tick.steps import observe
+
+    admitted = rig.admitter.admit(SLUG, ask())
+    decision = {"validation": {"state": "pending"}, "host_overlays": ["engineer", "frontend"]}
+    launch = {**LAUNCH, "overlays": ["frontend"], "profile_decision": decision}
+    order: list[str] = []
+
+    def bindings(agents: list[AgentRecord]) -> dict[str, dict[str, Any]]:
+        [agent] = agents
+        assert agent.name == admitted["name"]
+        assert not agent.harness and not agent.profile_decision
+        order.append("read")
+        assert rig.admitter.launched(SLUG, ask(launch=launch)) is True
+        assert rig.store.execution(SLUG, agent.execution_id).profile_decision == decision
+        order.append("report")
+        return {agent.name: {**LAUNCH, "hooks": True}}
+
+    runtime = SimpleNamespace(bindings=bindings, live_names=lambda: {admitted["name"]})
+    assert observe._verify(SLUG, rig.store, rig.ledger, runtime, rig.rows, 8_000) == []
+    order.append("verified")
+    [saved] = rig.store.agents(SLUG)
+    assert order == ["read", "report", "verified"]
+    assert saved.profile_decision == decision
+    assert saved.overlays == ["frontend"]
+    assert {field: getattr(saved, field) for field in LAUNCH} == LAUNCH
+
+
+@pytest.mark.feature("agent-look-keeps-start-report")
+@pytest.mark.parametrize("refusal", ["admission", "hive", "occupant", "execution"])
+def test_a_refused_launch_report_names_its_reason_once(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], refusal: str
+) -> None:
+    rig.admitter.admit(SLUG, ask())
+    if refusal == "admission":
+        rig.store.redis.delete(rig.admitter._key(SLUG, ask()))
+    elif refusal == "hive":
+        key = rig.admitter._key(SLUG, ask())
+        held = json.loads(rig.store.redis.get(key))
+        held["hive"] = "other"
+        rig.store.redis.set(key, json.dumps(held))
+    elif refusal == "occupant":
+        monkeypatch.setattr(rig.store, "execution_occupants", lambda slug: {})
+    else:
+        monkeypatch.setattr(rig.store.execution_registry, "set_launch", lambda *args: False)
+    capsys.readouterr()
+
+    assert rig.admitter.launched(SLUG, ask(launch=LAUNCH)) is False
+
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 1
+    assert "outcome=refused" in lines[0]
+    assert f"reason={refusal}" in lines[0]
+
+
 @pytest.mark.feature("events-launch-check-hung-spawn")
 def test_the_hub_registry_polls_launch_checks_on_the_real_stop(rig: SimpleNamespace, bus: Any) -> None:
     from scripts.hub import registry
