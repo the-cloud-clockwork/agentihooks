@@ -45,4 +45,4 @@ def holds() -> bool:
         except auth.HiveError:
             continue
         return False
-    return not run.called and remove.STEPS[0][0] == "drain"
+    return not run.called

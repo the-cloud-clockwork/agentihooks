@@ -14,6 +14,8 @@ def _snapshot(root: Path) -> dict[str, bytes]:
 @pytest.mark.parametrize("release", ["hive-jr63", "gpu-1", "swarm-hive-003"])
 @pytest.mark.parametrize("renamed", [False, True])
 def test_removal_deletes_every_hive_file_and_keeps_neighbour_bytes(tmp_path: Path, release: str, renamed: bool) -> None:
+    tmp_path = tmp_path / "checkout"
+    tmp_path.mkdir()
     own = {
         f"k8s/argocd/apps/{release}.yaml": b"application\n",
         f"k8s/values-overlays/{release}/values.yaml": b"values\n",
