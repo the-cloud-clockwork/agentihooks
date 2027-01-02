@@ -19728,6 +19728,11 @@
       "id": "instruction-ttl-conditions",
       "reason": "Conditions are guardrails and never expire, ordered on 2 January 2027; no condition records or reaches an end, and conditions-never-end holds that no layer's condition ends, is skipped or is deleted by time.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine"
+    },
+    {
+      "id": "shipped-guards-judged",
+      "reason": "The package's table of ends is gone with the order of 2 January 2027 that conditions never expire, so no guard is judged or renewed by a date; conditions-never-end holds that the guards fire whatever the date.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-conditions-image-on-every-machine"
     }
   ]
 }
