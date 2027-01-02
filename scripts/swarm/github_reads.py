@@ -109,7 +109,7 @@ def job_log(endpoint: str, fetch: Callable[[], str]) -> str:
         return found
 
 
-def snapshot(endpoint: str, now: float, fetch: Callable[[], dict], ttl: float = RUN_TTL_S) -> dict:
+def snapshot(endpoint: str, now: float, fetch: Callable[[], dict[str, Any]], ttl: float = RUN_TTL_S) -> dict[str, Any]:
     entry = home() / f"{_key(f'snapshot {endpoint}')}.json"
     try:
         entry.parent.mkdir(parents=True, exist_ok=True)
