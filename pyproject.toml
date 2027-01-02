@@ -146,6 +146,7 @@ Repository = "https://github.com/The-Cloud-Clockwork/agentihooks"
 Issues = "https://github.com/The-Cloud-Clockwork/agentihooks/issues"
 
 [tool.pytest.ini_options]
+addopts = "-p tests.probe_prof"
 testpaths = ["tests"]
 markers = [
     "feature(id): Behaviour test owned by the feature map",
