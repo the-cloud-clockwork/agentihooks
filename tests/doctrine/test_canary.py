@@ -201,6 +201,23 @@ def test_the_harness_runs_inside_the_sandbox_without_a_name_of_the_live_swarm(wo
 
 @pytest.mark.feature("doctrine-canary")
 @pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("inherited", [None, "/stale/caller"])
+def test_the_harness_exports_its_actual_sandbox_folder(
+    world: Path, monkeypatch: pytest.MonkeyPatch, agent: str, inherited: str | None
+) -> None:
+    if inherited is None:
+        monkeypatch.delenv("PWD", raising=False)
+    else:
+        monkeypatch.setenv("PWD", inherited)
+
+    _, root = _play(world, {}, Cell("access-agent", agent, "on"))
+
+    seen = json.loads((root / "render" / "seen.json").read_text())
+    assert seen["env"].get("PWD") == seen["cwd"] == str(root / "repo")
+
+
+@pytest.mark.feature("doctrine-canary")
+@pytest.mark.parametrize("agent", ["claude", "codex"])
 @pytest.mark.parametrize("install", [False, True], ids=["no install", "an install elsewhere"])
 def test_the_launcher_routes_with_the_state_of_an_install(
     world: Path, monkeypatch: pytest.MonkeyPatch, agent: str, install: bool

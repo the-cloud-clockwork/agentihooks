@@ -10,6 +10,7 @@
     "tests/doctrine/test_canary.py::test_an_installed_runner_names_the_commit_of_its_package_and_never_of_a_repository_around_it",
     "tests/doctrine/test_canary.py::test_a_runner_in_a_checkout_names_the_commit_of_the_checkout",
     "tests/doctrine/test_canary.py::test_the_harness_runs_inside_the_sandbox_without_a_name_of_the_live_swarm",
+    "tests/doctrine/test_canary.py::test_the_harness_exports_its_actual_sandbox_folder",
     "tests/doctrine/test_canary.py::test_the_launcher_routes_with_the_state_of_an_install",
     "tests/doctrine/test_canary.py::test_an_empty_state_folder_never_names_the_working_folder",
     "tests/doctrine/test_canary.py::test_a_login_shell_of_the_session_finds_the_stubs_and_no_live_credential",
