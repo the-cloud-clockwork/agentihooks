@@ -355,6 +355,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
     master_question.start(payload)
     _quick_root_cron_start(payload)
     keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
+    keep_going.grace_note(payload)  # pyright: ignore[reportUnknownArgumentType]
     _run_start_conditions(payload)
     try:
         from hooks.lifecycle.deps_kick import kick as deps_kick

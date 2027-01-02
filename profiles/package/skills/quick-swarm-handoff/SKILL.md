@@ -23,7 +23,10 @@ The quick swarm block names your seat folder. Everything goes there.
 
 4. Submit:
 
-   `agentihooks quick handoff`
+   `agentihooks quick handoff --reason recycle` on HANDOFF PREPARATION or CONTEXT RECYCLE;
+   plain `agentihooks quick handoff` for any other reason (quota, his own word, a seat's
+   retirement). Only a handoff given `--reason recycle` is ever withdrawn by code once your
+   own session really compacts.
 
    It checks that the successor can start, then the document, and marks the
    seat pending. A refusal names what to fix and leaves this session open; fix

@@ -33,6 +33,8 @@ LATE_MS = 120_000
 KIND = "held handoff"
 HANDED_OFF = "handed off its seat"
 HANDED, LEFT = "operator-grace-handoff", "operator-grace-left"
+REASON, COMPACTED = "operator-grace-reason", "operator-grace-compacted"
+RECYCLE_REASON = "recycle"
 TALKING = "the operator talks to it: his message waits for its answer, or he had no time yet to read that answer"
 STAYS = "{name} stays in its seat: " + TALKING + "; try again later"
 ENDED = ("handoff", "stop now; a successor continues from your document")
@@ -176,10 +178,17 @@ def withdraws(kept_at: int, handed_at: int | None) -> bool:
 
 
 def withdrawn(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
-    """Whether his keep going took back the handoff of ``agent``, until his handoff word makes it count again. One
-    that already finished its record is taken back only while no successor sits."""
+    """Whether his keep going, or the confirmed compaction of the session's own conversation after a handoff asked
+    for the context limit, took back the handoff of ``agent``, until his handoff word makes it count again. One that
+    already finished its record is taken back only while no successor sits."""
     handed = _handed_at(store, slug, agent)
-    if handed is None or not withdraws(lifted_at(store.redis, slug, agent.name), handed):
+    if handed is None:
+        return False
+    by_word = withdraws(lifted_at(store.redis, slug, agent.name), handed)
+    by_compaction = _reason_at(store, slug, agent) == RECYCLE_REASON and withdraws(
+        _compacted_at(store, slug, agent), handed
+    )
+    if not (by_word or by_compaction):
         return False
     listed: list[AgentRecord] = store.agents(slug) if agent.state == "finished" else []  # pyright: ignore[reportUnknownMemberType]
     return not any(one.seat == agent.seat and one.name != agent.name and one.state != "finished" for one in listed)
@@ -201,10 +210,24 @@ def _handed_at(store: RedisStore, slug: str, agent: AgentRecord) -> int | None:
     return _at(store, slug, agent, HANDED) if left is None else left
 
 
-def hand_off(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> None:
-    """End ``agent`` after its accepted handoff, or mark that handoff for ``due`` while the operator talks to it."""
+def _reason_at(store: RedisStore, slug: str, agent: AgentRecord) -> str:
+    """The reason given for the handoff ``agent`` holds, or an empty string when none was kept."""
+    raw = store.redis.get(_key(store, slug, agent.name, REASON)) if agent.lane == MASTER else None
+    return raw or ""
+
+
+def _compacted_at(store: RedisStore, slug: str, agent: AgentRecord) -> int:
+    """When ``agent``'s own session was last confirmed compacted, 0 when never noted."""
+    return _at(store, slug, agent, COMPACTED) or 0
+
+
+def hand_off(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int, reason: str = "") -> None:
+    """End ``agent`` after its accepted handoff, or mark that handoff for ``due`` while the operator talks to it,
+    with the reason it was asked for: only a handoff held for ``RECYCLE_REASON`` is ever withdrawn by a compaction."""
     if keeps(store, slug, agent, True, now_ms):
         store.redis.set(_key(store, slug, agent.name, HANDED), now_ms)
+        if reason:
+            store.redis.set(_key(store, slug, agent.name, REASON), reason)
     else:
         _finish(store, slug, agent, now_ms)
     if agent.lane == MASTER:
@@ -224,6 +247,32 @@ def answering(slug: str, name: str, now_ms: int) -> bool:
     if handed is None or typed is None or (word == idle.KEEP and withdraws(at, handed)):
         return False
     return now_ms < _kept_here(slug, name, typed, {"state": idle.WORKING, "at": now_ms})
+
+
+def note_compaction(slug: str, name: str, at_ms: int) -> str | None:
+    """Withdraw, by code, a held handoff of ``name`` that was asked for the context limit, now its own session was
+    really compacted: its limit counts again from this session's new size. None when the store cannot be reached,
+    ``name`` holds no handoff, or the one it holds was not asked for the context limit; a compaction never withdraws
+    a handoff the operator ordered himself, nor one asked for quota or the retirement of a seat."""
+    from scripts.swarm import store as store_module
+
+    try:
+        store = store_module.connect()
+        agent = next((one for one in store.agents(slug) if one.name == name and one.lane == MASTER), None)  # pyright: ignore[reportUnknownMemberType]
+    except SwarmError:
+        return None
+    if agent is None:
+        return None
+    handed = _handed_at(store, slug, agent)
+    if handed is None or _reason_at(store, slug, agent) != RECYCLE_REASON:
+        return None
+    store.redis.set(_key(store, slug, agent.name, COMPACTED), at_ms)
+    if agent.state == "finished":
+        _open_seat(store, slug, agent, at_ms)
+    return (
+        "the handoff asked for the context limit is withdrawn: you stay as master, and the limit counts again "
+        "from this session's new size"
+    )
 
 
 def due(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> AgentRecord:

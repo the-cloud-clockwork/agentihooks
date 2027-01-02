@@ -247,3 +247,59 @@ def _handed_off_at(env, tmp_path, monkeypatch, at):
 def _due(store, name, live, at):
     agent = next(a for a in store.agents("sw") if a.name == name)
     return operator_grace.due(store, "sw", agent, live, at)
+
+
+@pytest.mark.feature("master-grace-compaction-withdrawal")
+def test_a_real_compaction_withdraws_a_handoff_asked_for_the_context_limit(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda *_a, **_k: store)
+    notice = operator_grace.note_compaction("sw", name, 299_500)
+    assert notice is not None and "stay" in notice and "limit counts again" in notice
+    assert _due(store, name, True, 300_000).state == "working"
+
+
+@pytest.mark.feature("master-grace-compaction-withdrawal")
+def test_a_compaction_never_withdraws_a_handoff_the_operator_ordered(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, rt = _talking(env, monkeypatch)
+    doc = _handoff_doc(tmp_path, intent="Continue as master.")
+    assert run("sw", "--as", NAME, "handoff", str(doc), "--reason", "operator") == 0
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda *_a, **_k: store)
+    assert operator_grace.note_compaction("sw", NAME, 299_500) is None
+    assert _due(store, NAME, True, 300_000).state == "finished"
+
+
+@pytest.mark.feature("master-grace-compaction-withdrawal")
+def test_a_compaction_never_withdraws_a_handoff_asked_for_quota(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, rt = _talking(env, monkeypatch)
+    doc = _handoff_doc(tmp_path, intent="Continue as master.")
+    assert run("sw", "--as", NAME, "handoff", str(doc), "--reason", "quota") == 0
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda *_a, **_k: store)
+    assert operator_grace.note_compaction("sw", NAME, 299_500) is None
+    assert _due(store, NAME, True, 300_000).state == "finished"
+
+
+@pytest.mark.feature("master-grace-compaction-withdrawal")
+def test_note_compaction_answers_none_when_the_store_cannot_be_reached(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm.store import Unreachable
+
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda *_a, **_k: (_ for _ in ()).throw(Unreachable("down")))
+    assert operator_grace.note_compaction("sw", NAME, 1) is None
+
+
+@pytest.mark.feature("master-grace-compaction-withdrawal")
+def test_a_compaction_does_not_take_back_a_handoff_whose_successor_already_sits(
+    env: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
+    store.redis.set(operator_grace._key(store, "sw", name, operator_grace.COMPACTED), 299_500)
+    original = next(a for a in store.agents("sw") if a.name == name)
+    successor = replace(original, name="master@a1b2c3-0002")
+    store.put_agent("sw", replace(original, state="finished"))
+    store.put_agent("sw", successor)
+    assert operator_grace.withdrawn(store, "sw", next(a for a in store.agents("sw") if a.name == name)) is False

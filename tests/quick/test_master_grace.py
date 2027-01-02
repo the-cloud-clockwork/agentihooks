@@ -530,3 +530,39 @@ def test_a_hold_notice_never_types_into_a_bare_busy_or_typed_pane(
     monkeypatch.setattr(seat.host, "typed", lambda pane: typed)
     assert grace.held(seat.host.folder)
     assert not notices
+
+
+@pytest.mark.feature("master-grace-compaction-withdrawal")
+def test_a_real_compaction_withdraws_a_quick_handoff_asked_for_the_context_limit(tmp_path: Path) -> None:
+    from scripts.quick import grace, paths
+    from scripts.quick.layout import MASTER
+
+    paths.seat_dir(tmp_path, MASTER).mkdir(parents=True)
+    grace.keep(tmp_path, grace.HANDED)
+    grace.keep_reason(tmp_path, "recycle")
+    notice = grace.note_compaction(tmp_path)
+    assert notice is not None and "stay" in notice and "limit counts again" in notice
+    assert grace.withdrawn(tmp_path) is True
+
+
+@pytest.mark.feature("master-grace-compaction-withdrawal")
+def test_a_compaction_never_withdraws_a_quick_handoff_the_operator_ordered(tmp_path: Path) -> None:
+    from scripts.quick import grace, paths
+    from scripts.quick.layout import MASTER
+
+    paths.seat_dir(tmp_path, MASTER).mkdir(parents=True)
+    grace.keep(tmp_path, grace.HANDED)
+    grace.keep_reason(tmp_path, "operator")
+    assert grace.note_compaction(tmp_path) is None
+    assert grace.withdrawn(tmp_path) is False
+
+
+@pytest.mark.feature("master-grace-compaction-withdrawal")
+def test_a_compaction_never_withdraws_a_quick_handoff_with_no_reason_given(tmp_path: Path) -> None:
+    from scripts.quick import grace, paths
+    from scripts.quick.layout import MASTER
+
+    paths.seat_dir(tmp_path, MASTER).mkdir(parents=True)
+    grace.keep(tmp_path, grace.HANDED)
+    assert grace.note_compaction(tmp_path) is None
+    assert grace.withdrawn(tmp_path) is False
