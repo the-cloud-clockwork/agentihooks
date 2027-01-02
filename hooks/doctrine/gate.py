@@ -369,7 +369,7 @@ def _citations(layers: Sequence[Layer], held: Catalogue) -> Iterator[Finding]:
                 yield Finding("citation", f"{layer.name}/CLAUDE.md", f"the profile {layer.name} {fault}")
 
 
-def _floors(doctrine: Doctrine) -> tuple[dict[str, str], list[Finding]]:
+def _kernel_texts(doctrine: Doctrine) -> tuple[dict[str, str], list[Finding]]:
     texts: dict[str, str] = {}
     findings: list[Finding] = []
     for key, entry in doctrine.kernel.items():
@@ -378,6 +378,11 @@ def _floors(doctrine: Doctrine) -> tuple[dict[str, str], list[Finding]]:
         except DoctrineError as exc:
             findings.append(Finding("heading", key, str(exc)))
     return texts, findings
+
+
+def _floors(doctrine: Doctrine) -> tuple[list[str], list[Finding]]:
+    texts, findings = _kernel_texts(doctrine)
+    return list(texts.values()), findings
 
 
 def _compile(doctrine: Doctrine, held: Catalogue, floors: Sequence[str]) -> Compiled:
@@ -404,7 +409,7 @@ def check(doctrine: Doctrine, layers: Sequence[Layer], compiled: Compiled | None
     held = catalogue(layers)
     sources, findings = _headings(doctrine, held)
     held = replace(held, sources=sources)
-    floors, faults = _floors(doctrine)
+    floors, faults = _kernel_texts(doctrine)
     built = _compile(doctrine, held, list(floors.values())) if compiled is None else compiled
     front = _front(doctrine, layers)
     return [
