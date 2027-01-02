@@ -9,7 +9,7 @@ import pytest
 from scripts.ci_budget import defects, flakes
 from scripts.swarm import lab_control
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
-from scripts.swarm_ledger import ledger_agent_ops
+from scripts.swarm_ledger import ledger_agent_ops, ledger_core
 from scripts.swarm_ledger.api import schemas
 from tests.store_double import StoreDouble
 from tests.swarm_ledger.test_followup_filing import context
@@ -26,9 +26,8 @@ def writer(monkeypatch: pytest.MonkeyPatch) -> tuple[LedgerClient, dict[str, Any
     ledger = LedgerClient(service=True)
 
     def call(slug: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
-        for op in ops:
-            schemas.validate(schemas.operation_schema(op["op"]), op)
-            ledger_agent_ops.check(op)
+        payload = {"operation_id": "proof", "ops": ops, "guards": {}}
+        for op in schemas.check_operations(payload, ledger_core, ()):
             assert ledger_agent_ops.apply(doc, op, context())
         return {}
 
@@ -106,6 +105,17 @@ def test_an_old_item_without_evidence_keeps_its_shape(monkeypatch: pytest.Monkey
     ledger.followup("proof", "Repair a flaky test")
     item = doc["followups"][0]
     assert item == {"id": item["id"], "text": "Repair a flaky test", "comments": [], "done": False}
+
+
+@pytest.mark.feature("flake-follow-up-names-its-runs")
+def test_api_operation_validation_preserves_message_masking(monkeypatch: pytest.MonkeyPatch) -> None:
+    ledger, doc = writer(monkeypatch)
+    secret = "ghp_" + "X" * 36
+    runs = evidence()
+    runs["attempts"][0]["message"] = "Failure " + secret
+    ledger.followup("proof", "Repair a flaky test", runs=runs)
+    stored = doc["followups"][0]["runs"]["attempts"][0]["message"]
+    assert secret not in stored and "[REDACTED:" in stored
 
 
 @pytest.mark.feature("flake-follow-up-names-its-runs")

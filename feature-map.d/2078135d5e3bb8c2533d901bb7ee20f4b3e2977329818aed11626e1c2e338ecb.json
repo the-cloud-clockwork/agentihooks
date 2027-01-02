@@ -7,6 +7,7 @@
   "tests": [
     "tests/ci_budget/test_flake_evidence.py::test_counted_mixed_attempts_survive_the_real_writer_and_item_checks",
     "tests/ci_budget/test_flake_evidence.py::test_an_old_item_without_evidence_keeps_its_shape",
+    "tests/ci_budget/test_flake_evidence.py::test_api_operation_validation_preserves_message_masking",
     "tests/ci_budget/test_flake_evidence.py::test_evidence_keeps_ten_newest_masks_before_cutting_and_names_missing_values",
     "tests/ci_budget/test_flake_evidence.py::test_evidence_is_bounded_and_only_the_swarm_can_add_it",
     "tests/ci_budget/test_flake_evidence.py::test_evidence_refuses_invalid_or_unrelated_row_values",
