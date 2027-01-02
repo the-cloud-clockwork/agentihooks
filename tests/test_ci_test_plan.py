@@ -130,7 +130,9 @@ def test_a_record_download_gets_the_time_a_slow_runner_needs(monkeypatch: pytest
         limits.append(kwargs["timeout"])
         return subprocess.CompletedProcess(args[0], 0, stdout=b"{}")
 
-    monkeypatch.setattr(ci_test_plan.subprocess, "run", run)
+    from scripts.ci_record_download import Transfer
+
+    monkeypatch.setattr(Transfer, "run", lambda self, *args, **kwargs: run(*args, **kwargs))
     ci_test_plan._api(f"{ACTIONS}/artifacts/1/zip")
     assert limits == [ci_test_plan.RECORD_S]
     assert ci_test_plan.RECORD_S >= 27_339_511 / 350_000
@@ -169,10 +171,14 @@ def test_a_failed_record_download_names_the_github_error_and_runs_every_test(
 _real_api = ci_test_plan._api
 
 
-def _flaky_gh(monkeypatch, failures, message="gh: Bad Gateway (HTTP 502)"):
+def _flaky_gh(
+    monkeypatch: pytest.MonkeyPatch, failures: int, message: str = "gh: Bad Gateway (HTTP 502)"
+) -> tuple[list[str], list[float]]:
+    from scripts.ci_record_download import Transfer
+
     fake, calls, waits = ci_test_plan._api, [], []
 
-    def run(command, **kwargs):
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
         calls.append(command[2])
         if len(calls) <= failures:
             raise subprocess.CalledProcessError(1, command, stderr=message.encode())
@@ -180,6 +186,7 @@ def _flaky_gh(monkeypatch, failures, message="gh: Bad Gateway (HTTP 502)"):
 
     monkeypatch.setattr(ci_test_plan, "_api", _real_api)
     monkeypatch.setattr(ci_test_plan.subprocess, "run", run)
+    monkeypatch.setattr(Transfer, "run", lambda self, *args, **kwargs: run(*args, **kwargs))
     monkeypatch.setattr(ci_test_plan.time, "sleep", waits.append)
     return calls, waits
 
