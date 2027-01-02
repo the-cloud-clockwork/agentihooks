@@ -918,6 +918,16 @@ class InboxStore:
     def read(self, item_id, reader):
         return self._move(item_id, reader, lambda item: (item.address,), "read", "")
 
+    def handoff_seat(self, kind: str, detail: str) -> str:
+        """The seat a handoff close delivers to: the seat its detail names, or that of the master session it names; ''
+        for any other address or kind."""
+        from scripts.swarm_v2 import slave_seats
+
+        if kind != "handoff":
+            return ""
+        address = handoff_address(detail)
+        return address if is_seat(address) else slave_seats.master_seat(self.redis, self.names.resolve(address))
+
     def close(
         self,
         item_id: str,
@@ -929,9 +939,8 @@ class InboxStore:
         handoff_id: str = "",
     ) -> Item | None:
         state, reason = close_reason(kind, detail)
-        address = handoff_address(detail)
-        if kind == "handoff" and is_seat(address):
-            handoff = _Handoff(address, handoff_id)
+        if seat := self.handoff_seat(kind, detail):
+            handoff = _Handoff(seat, handoff_id)
             return self._move(item_id, closer, self._closers, state, reason, only_from, handoff)
         return self._move(item_id, closer, self._closers, state, reason, only_from)
 
@@ -1292,6 +1301,16 @@ class InboxStore:
         """Whether the item of the operator moved from replier, the old front door, to the seat that acts for it."""
         return item.sender == OPERATOR and item.address == door and self.acts_for(replier, master_of(door))
 
+    def _to_asker(self, item: "Item") -> tuple["InboxStore", str]:
+        """The store that sends the answer to item, and its address: an answer to a master's own message, no cron of
+        its, keeps the seat of that master, outside the slave reroute and the master pool."""
+        from scripts.swarm_v2 import slave_seats
+
+        seat = "" if item.scheduler_cron else slave_seats.asking_seat(self.redis, self.names.resolve(item.sender))
+        if not seat or self.pool.rerouted(seat, seat)[1] != seat:
+            return self, item.sender
+        return InboxStore(self.redis, persist=self.persist, world=self.world, keep_seat=True), seat
+
     def reply(self, item_id: str, replier: str, text: str, fyi: bool = False, answer_id: str = "") -> Item:
         from scripts.swarm.store_faults import Changed
 
@@ -1315,7 +1334,8 @@ class InboxStore:
         if entry := self.entry_of(item_id):
             self.about(reply_id, entry)
         try:
-            answer = self.send(replier, item.sender, text, ref=item_id, fyi=fyi, item_id=reply_id)
+            outbox, asker = self._to_asker(item)
+            answer = outbox.send(replier, asker, text, ref=item_id, fyi=fyi, item_id=reply_id)
         except (DuplicateItem, Changed):
             answer = self.locate_anywhere(reply_id)
             legacy_recipient = not answer.ref and (
