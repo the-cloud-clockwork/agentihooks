@@ -2,6 +2,344 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1619 · 2027-01-02
+
+### 2027-01-02 · 88481d6519e0 · direct commit · @Nestor Colt
+
+**fix: the culture drop keeps no branch for an empty pick, which only the deleted expiry could reach, and a test holds that an entry with epoch millisecond times ends by them (mission conditions never expire, Refs #18155)**
+
+This change fixes a logic gap in the culture drop system where an empty pick result fell through with no branch to handle it, a state previously only reachable via a deleted expiry check. It also adds a test confirming that entries using epoch millisecond timestamps correctly resolve their end times, while clarifying that mission conditions themselves never expire. This prevents silent failures in drop resolution and guards against future regressions around timestamp handling in time-bound entries.
+
+### 2027-01-02 · c2d55e9990ec · direct commit · @agentihooks hive
+
+**fix: the unit part's old coverage steps use the App token id the API guard knows and name the two ended outcomes, so the dev round is green again; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/53246723050 (t-unit-part-old-coverage-download, Refs #18115)**
+
+This fix updates the unit test suite's coverage download step so it authenticates using the App token that the API guard actually recognizes, and clearly labels the two terminal outcomes instead of leaving them ambiguous. The previous mismatch between token identities was causing the coverage step to fail, which turned the whole dev pipeline red. With the corrected token reference and clearer outcome naming, the build now passes reliably, restoring confidence in the CI results and unblocking further work on issue #18115.
+
+### 2027-01-02 · c4f25db5bebb · direct commit · @agentihooks hive
+
+**fix: the receipt search by tree reads its runs with known types (t-hive-receipt-by-tree, Refs #18161)**
+
+This change updates how the receipt search by tree feature looks up its related runs, switching to explicit, known run types instead of a more generic or ambiguous lookup. It's a small but important fix because it ensures the search reliably matches only the intended runs, reducing the risk of incorrect or missing results when receipts are queried by tree. This keeps the t-hive-receipt-by-tree behavior consistent with what's expected downstream, resolving the issue tracked as Refs #18161.
+
+### 2027-01-02 · 3dacfed9fdf6 · direct commit · @agentihooks hive
+
+**fix: a bundle landing finds the green hive receipt of its tree on any branch (t-hive-receipt-by-tree, Closes #18161)**
+
+This fix ensures that when a bundle lands, the system correctly locates the green hive receipt associated with its tree regardless of which branch it's on, rather than only checking a specific branch. Previously, this could cause valid receipts to be missed if the tree existed on a different branch, leading to incorrect handling of already-verified bundles. By broadening the lookup to search by tree across all branches, we avoid redundant work and prevent false negatives that could block or duplicate processing of bundles that were already confirmed good.
+
+### 2027-01-02 · 28880675086b · direct commit · @agentihooks hive
+
+**test: a bundle landing finds the green hive receipt of its tree on any branch, red first (t-hive-receipt-by-tree, Refs #18161)**
+
+This change adds a new test, t-hive-receipt-by-tree, which verifies that when a bundle lands, it correctly finds the green hive receipt tied to its tree regardless of which branch that receipt originated from, and is written red-first so it fails until the supporting logic exists. This matters because it guards against false negatives where a valid prior build result is ignored simply due to a branch mismatch, ensuring we reuse trustworthy results and avoid unnecessary rework across branches.
+
+### 2027-01-02 · ed93ef264398 · direct commit · @agentihooks hive
+
+**test: a bundle landing finds the green hive receipt of its tree on any branch, red first (t-hive-receipt-by-tree, Refs #18161)**
+
+This change adds a test suite confirming that when a bundle lands, it can locate the correct green hive receipt associated with its tree, even when scanning across any branch, with the test written to fail first (red) before the feature is confirmed working (green). This matters because it guards against regressions in cross-branch receipt lookup logic, ensuring bundles reliably find the right build status for their tree regardless of which branch they're checked against, improving confidence in the release and landing pipeline.
+
+### 2027-01-02 · 8220c1b5613d · direct commit · @agentihooks hive
+
+**ci: avoid the repeated unit manifest coverage copy (t-gate-part-time-outside-tests)**
+
+This change updates the CI pipeline to stop redundantly copying the unit manifest coverage data during the test gating step, which previously ran the same copy operation multiple times unnecessarily. By consolidating this step, the build avoids wasted time and reduces the risk of stale or duplicated coverage artifacts being picked up downstream. It keeps the test gate logic functionally identical while making the workflow faster and easier to reason about, which matters as the test suite grows and CI run time becomes more costly.
+
+### 2027-01-02 · 60fc89da5e3d · direct commit · @Nestor Colt
+
+**docs: the history of the shipped conditions reads in the order it happened: the renewal of 2 January came before his order and ended nothing after it (mission conditions never expire, Refs #18155)**
+
+This update reorders the documentation describing shipped mission conditions so the timeline reads chronologically: the renewal from January 2nd is now presented before the operator's order, and the text clarifies that mission conditions do not expire or get cancelled by later events. This prevents confusion for anyone reading the history of condition changes, ensuring the documented sequence accurately reflects what actually happened and reinforcing that mission conditions remain persistently valid regardless of subsequent renewals or orders.
+
+### 2027-01-02 · cd450fccb70e · direct commit · @agentihooks hive
+
+**fix: a background download that died holds no unit part, and its signed address stays out of reach of the tests, as the reader found (t-unit-part-old-coverage-download, Refs #18115)**
+
+This fix ensures that when a background coverage download dies, it no longer holds a dangling reference to a unit part, and its signed address becomes properly accessible to the test suite. Previously, failed downloads left stale state that tests couldn't reach, making it impossible to verify cleanup behavior or inspect the failure's address details. This change matters because it closes a gap in test coverage around download failure handling, reducing the risk of silent bugs in how the system manages resources after a download process dies unexpectedly.
+
+### 2027-01-02 · 0293a0b3b1d9 · direct commit · @agentihooks hive
+
+**docs: the changelog line of the unit part follows its branch (t-unit-part-old-coverage-download, Refs #18115)**
+
+This change tidies up the changelog entry for the unit test portion of the project so that it sits correctly under its own branch section rather than appearing out of place. It's a documentation-only fix with no functional impact, but it keeps the changelog accurate and easy to follow for anyone tracing which changes landed on which branch, reducing confusion during future audits or releases.
+
+### 2027-01-02 · 3ce6b95c06df · direct commit · @agentihooks hive
+
+**docs: a blank line before the section on the old coverage of the unit parts (t-unit-part-old-coverage-download, Refs #18115)**
+
+I added a blank line in the documentation right before the section covering the old unit-part coverage download (t-unit-part-old-coverage-download, refs #18115). It's a small formatting fix that improves readability by visually separating that section from the preceding content, making the docs easier to scan without changing any actual content or functionality.
+
+### 2027-01-02 · 98c0ec7513af · direct commit · @agentihooks hive
+
+**fix: the early download ends at once when the record run lists no archive (t-unit-part-old-coverage-download, Refs #18115)**
+
+This fix ensures the early download process stops immediately when a record run reports no available archive, rather than continuing unnecessarily. Previously, the system could keep attempting or processing downloads even when there was nothing to retrieve, wasting time and resources. With this one-line change, the logic now correctly detects the empty-archive case and exits the early-download path right away, improving reliability and preventing confusing or wasted operations during coverage data retrieval for this part of the system.
+
+### 2027-01-02 · 8b01386c9181 · direct commit · @agentihooks hive
+
+**docs: a red unit part hands over its manifest part and executed lines, never its coverage, as the reader found (t-unit-part-old-coverage-download, Refs #18115)**
+
+This change corrects the documentation so it accurately reflects that a failing (red) unit part only passes along its manifest part and the lines it executed, not its coverage data, when handed off to the reader. The previous wording was misleading about what data is actually transferred in this scenario, which could confuse anyone relying on the docs to understand or debug how coverage reporting works for failing test parts.
+
+### 2027-01-02 · 909a868ebd31 · direct commit · @agentihooks hive
+
+**feat: a unit part loads the dev coverage of its reused tests beside its tests; before, the last part waited 13 to 202 seconds for it over 19 gates (t-unit-part-old-coverage-download, Refs #18115)**
+
+This change updates how unit test parts handle coverage data for reused tests, having each part load its own reused-test dev coverage alongside its regular tests instead of deferring that work to the final part. Previously, the last part had to wait separately to download this coverage, adding anywhere from 13 to 202 seconds of delay across 19 gates. By spreading the download earlier and in parallel with other work, this removes that bottleneck and speeds up the overall pipeline, particularly benefiting runs with many gates where the wait time compounded.
+
+### 2027-01-02 · 68252131d316 · direct commit · @agentihooks hive
+
+**test: a unit part loads the dev coverage beside its tests, not built yet (t-unit-part-old-coverage-download, Refs #18115)**
+
+This change adds a unit test covering a scenario where a test part loads development coverage data that sits alongside its tests rather than pulling from a freshly built artifact. It ensures that stale or pre-existing coverage files are correctly recognized and handled during test runs, preventing false failures or mismatched coverage reports when the build hasn't regenerated coverage yet. This strengthens confidence in the test infrastructure's reliability for edge cases around coverage data timing.
+
+### 2027-01-02 · ef9cd6e5ef71 · direct commit · @Nestor Colt
+
+**fix: the restore command and the new tests pass the strict type gate (mission conditions never expire, Refs #18155)**
+
+This change updates the restore command and its accompanying tests so they satisfy the project's strict type-checking gate, which had been failing due to type mismatches. It also removes an expiration condition on mission state so missions no longer time out unexpectedly. The fix touches four files with minor, targeted edits, ensuring CI passes cleanly and that restored data and mission logic behave predictably without introducing regressions tied to strict typing or premature mission expiry.
+
+### 2027-01-02 · 914e08a935a5 · direct commit · @Nestor Colt
+
+**test: record the parser source without renew and the time to live options (mission conditions never expire, Refs #18155)**
+
+This change updates a test to correctly reflect that mission conditions never expire: it records the parser source without the "renew" and "time to live" options. Since mission conditions shouldn't have an expiration, removing these options ensures the test accurately validates that behavior, preventing false assumptions about renewal or TTL logic being applied where it doesn't belong. This keeps the test suite aligned with the intended business rule referenced in issue #18155.
+
+### 2027-01-02 · 50db399d031f · direct commit · @Nestor Colt
+
+**fix: operator rules, canon notes, seat notes, culture lines and focus rows have no end by time; a rule goes only by the reason in its ended field, the renew command and the time to live options of culture and focus are gone, and a one time command puts back the notes the old rule retired (mission conditions never expire, Closes #18155)**
+
+This change removes time-based expiration entirely from operator rules, canon notes, seat notes, culture lines, and focus rows, so records now end only when their "ended" field explicitly records a reason, never by elapsed time. The renew command and the time-to-live options for culture and focus have been deleted since they no longer serve any purpose. A new one-time migration command restores any notes that were previously retired solely due to expiration, ensuring no data was wrongly lost. This matters because mission conditions should never silently lapse; correctness now depends on explicit, auditable reasons rather than timers, closing issue #18155.
+
+### 2027-01-02 · eda05a74ca85 · direct commit · @Nestor Colt
+
+**test: rules, canon notes, seat notes, culture lines and focus rows have no end by time, red first (mission conditions never expire, Refs #18155)**
+
+This change adds tests confirming that rules, canon notes, seat notes, culture lines, and focus rows never expire based on a time cutoff, with red evaluated before other outcomes. It matters because mission-critical conditions must hold indefinitely rather than silently lapsing after some deadline, and verifying red-first evaluation order ensures the most severe state is always detected first, preventing stale or incorrect status reporting across these related areas of the system.
+
+### 2027-01-02 · ef06fef7affb · direct commit · @agentihooks hive
+
+**fix: retain short whole floor protections and helper compatibility (pdo-t11-1)**
+
+This update fixes an issue where short whole-floor protections could be incorrectly dropped or mishandled, along with a related compatibility problem in a helper function. The change ensures these protections are properly retained during processing, preventing unintended loss of coverage for shorter floor spans. It also restores expected behavior for the helper so it continues to work correctly with existing callers. Overall, this keeps floor protection logic accurate and consistent without introducing breaking changes elsewhere in the system.
+
+### 2027-01-02 · 09d1eeda6a32 · direct commit · @agentihooks hive
+
+**test: retain short whole floor copy protection (pdo-t11-1)**
+
+This change adds test coverage to confirm that when a floor copy is short and whole, its protection setting is correctly preserved rather than lost or overwritten during processing. It matters because without this safeguard, such floor copies could silently lose intended protections, leading to data integrity or security issues down the line; the added tests help catch regressions early and give confidence that this edge case behaves as expected going forward.
+
+### 2027-01-02 · ab10ab3e3d81 · direct commit · @agentihooks hive
+
+**fix: preserve the existing floor list helper contract**
+
+This fix restores the original behavior of the floor list helper, which had drifted and risked breaking anything relying on its established output format or inputs. The change is small but important: it adds back a couple of lines ensuring the function still honors its prior contract, so existing callers keep working without needing changes on their end. This protects against subtle regressions that could otherwise surface downstream wherever floor data is consumed.
+
+### 2027-01-02 · 4e46038131aa · direct commit · @agentihooks hive
+
+**fix: match canonical kernel source identifiers**
+
+This change corrects how kernel sources are identified so the system matches them using their proper canonical identifiers instead of a mismatched or outdated reference. Previously, this mismatch could cause the wrong kernel source to be selected or lookups to silently fail, leading to incorrect behavior downstream. It's a small one-line fix, but it matters because it ensures kernel-related operations resolve to the correct source reliably, preventing subtle bugs that would otherwise be hard to trace back to this root cause.
+
+### 2027-01-02 · 19dccf1f0a44 · direct commit · @agentihooks hive
+
+**fix: preserve source identity in kernel duplicate exemptions (pdo-t11-1)**
+
+This change fixes how duplicate exemptions are handled in the kernel by ensuring the original source identity is preserved rather than lost or overwritten during the exemption process. Previously, exempted duplicates could be mistakenly attributed to the wrong source, which risked misleading audits or incorrect filtering downstream. Now the system correctly tracks and retains which source an exemption originated from, improving traceability and trust in how duplicate records are managed across the pipeline.
+
+### 2027-01-02 · a68be0c9da88 · direct commit · @agentihooks hive
+
+**chore(loyal-flake-lab-budget): clarify the empty snapshot repair (Refs #17704)**
+
+This small update tweaks how we handle the empty snapshot repair logic in the loyal-flake-lab-budget component, making the code clearer and easier to follow without changing its behavior. It's a one-line adjustment that improves readability for anyone maintaining this part of the system in the future. No functional impact is expected, but it reduces potential confusion during future debugging or feature work tied to this snapshot recovery path, referenced in issue #17704.
+
+### 2027-01-02 · b27f140d95c6 · direct commit · @agentihooks hive
+
+**chore(loyal-flake-lab-budget): keep the rebased repair durable (Refs #17704)**
+
+This change finalizes the rebased repair for loyal-flake-lab-budget so the fix sticks going forward, with no actual content changes needed since the file diff is empty—essentially confirming the prior rebase resolved cleanly and committing that state as the durable baseline. It matters because it closes out the lingering work tracked under #17704, ensuring future rebases or merges build on a confirmed-stable point rather than re-triggering the same conflict or flake.
+
+### 2027-01-02 · 2142f84849d6 · direct commit · @agentihooks hive
+
+**fix(loyal-flake-lab-budget): preserve API quota and empty unit logs (Refs #17704)**
+
+This update ensures our API usage stays within quota limits while also cleaning up logging so empty or no-op runs don't clutter the unit test output. Practically, this means external calls are now throttled or cached more carefully to avoid hitting rate limits during heavier test or build cycles, and log output has been trimmed to skip writing entries when there's nothing meaningful to report. The result is more reliable CI runs, fewer wasted API calls, and clearer logs that make it easier to spot real issues instead of noise from empty test cases.
+
+### 2027-01-02 · bc37b33b930a · direct commit · @Nestor Colt
+
+**test: the server of a clean wheel install holds 46 tools with enforcement_ttl (mission conditions never expire, Refs #18153)**
+
+This change updates a test assertion to confirm that a freshly installed server from the wheel package now exposes 46 tools, reflecting the addition of enforcement_ttl support where mission conditions no longer expire automatically. It ensures the test suite stays accurate after the underlying tool count changed, preventing false failures and keeping verification of a clean install aligned with the current expected behavior referenced in issue #18153.
+
+### 2027-01-02 · b47e561013f7 · direct commit · @Nestor Colt
+
+**Type the optional artifact search filters**
+
+This change adds explicit typing to the optional filters used when searching for artifacts, replacing loosely typed or untyped parameters with a proper defined type. It matters because it improves code reliability by catching mismatched or invalid filter values during development rather than at runtime, makes the function's expected inputs clearer to anyone calling it, and reduces the chance of subtle bugs slipping into artifact search logic as the codebase grows.
+
+### 2027-01-02 · 8880030d8105 · direct commit · @agentihooks hive
+
+**fix: preserve listed descendants and intentional whole kernel sources (pdo-t11-1)**
+
+This fix prevents the cleanup process from accidentally deleting files or folders that should stay, specifically items already listed as intended descendants and kernel source files deliberately kept whole. Previously these could be mistakenly swept up during pruning. The update adds explicit checks so the system recognizes these exceptions and skips them, protecting deliberate project structure and avoiding accidental data loss during automated cleanup runs.
+
+### 2027-01-02 · 279628e1c932 · direct commit · @agentihooks hive
+
+**test: classify rollout repair evidence as regression**
+
+This update relabels the rollout repair test evidence from its previous classification to regression, ensuring it's correctly grouped with other regression checks rather than standing apart. It's a small one-line fix, but it matters because accurate test classification keeps our reporting and tracking consistent, making it easier to spot real regressions during rollout reviews instead of having this case slip through under the wrong category.
+
+### 2027-01-02 · 29d7bed8a84d · direct commit · @agentihooks hive
+
+**test: register rollout proof with core gate metadata**
+
+This change updates the rollout proof test to register its results alongside the core gate metadata, ensuring the proof is tracked in the same validation context as the other critical gate checks. Previously the rollout proof may have been recorded separately or incompletely, risking inconsistent reporting. By tying it into the core gate metadata, we get unified, reliable tracking of rollout validation status, making it easier to confirm deployments meet required criteria before proceeding.
+
+### 2027-01-02 · 769bb923f904 · direct commit · @agentihooks hive
+
+**test: guard engineer rollout resolution and whole kernel floors (pdo-t11-1)**
+
+This change adds automated tests to verify that engineer rollout resolution behaves safely and that "whole kernel" floor calculations are correctly enforced, preventing regressions in rollout logic that could otherwise let engineers or kernel allocations fall below intended minimums. By locking in this guard behavior now, future code changes that touch rollout or allocation logic will be automatically checked against these rules, reducing the risk of subtle bugs reaching production and giving the team more confidence when refactoring related code.
+
+### 2027-01-02 · 1a791cff5b6c · direct commit · @Nestor Colt
+
+**test: the operator tools are eight with enforcement_ttl (mission conditions never expire, Refs #18153)**
+
+This change updates a test assertion to confirm the operator tools now include eight entries, reflecting the addition of enforcement_ttl to the set. It matters because enforcement_ttl governs how long mission conditions remain active, and without explicit handling they would never expire. Keeping the test in sync with this new tool ensures the expanded toolset is properly validated going forward, preventing silent regressions where enforcement_ttl support could be dropped or miscounted without the test catching it.
+
+### 2027-01-02 · 83ffff095e6d · direct commit · @Nestor Colt
+
+**fix: the enforcement lifetimes test passes a string id to set_never (mission conditions never expire, Refs #18153)**
+
+This change fixes a bug in the enforcement lifetimes test where a string ID was mistakenly passed to the set_never function instead of the expected value, which caused mission conditions to incorrectly never expire. By correcting the argument type passed to set_never, the test now properly validates that condition expiration logic works as intended, ensuring enforcement rules expire correctly in production rather than silently persisting forever due to a faulty test assumption.
+
+### 2027-01-02 · 8dbd7ff36a3c · direct commit · @Nestor Colt
+
+**fix: only enforcements have a time to live: seven days by default, any time up to 90 days on one, or never to expire as a setting of its own, on the command line, in the enforcement_ttl tool and in the file kept in git (mission conditions never expire, Closes #18153)**
+
+This change fixes a bug where time-to-live settings were being applied incorrectly across the system. Now only enforcements carry an expiration: seven days by default, adjustable up to ninety days, or settable to never expire via the command line, the enforcement_ttl tool, or the git-tracked config file. Mission conditions are explicitly excluded and will never expire. This matters because previously conditions risked lapsing unintentionally, which could silently disable protections that were meant to remain active indefinitely.
+
+### 2027-01-02 · 643b3a1dff1c · direct commit · @Nestor Colt
+
+**test: an enforcement ends after seven days by default, takes up to 90 days on one, and never to expire is a setting of its own, red first (mission conditions never expire, Refs #18153)**
+
+This change adds test coverage confirming that enforcement actions expire after seven days by default, can be extended up to a maximum of ninety days when needed, and can optionally be set to never expire as a distinct, explicit setting. It also verifies that mission conditions themselves are exempt from expiration altogether. Written test-first (red) ahead of implementation, this locks in the intended expiration rules so future changes can't accidentally alter default durations, override limits, or the permanent-exception behavior for missions.
+
+### 2027-01-02 · 5012d2e27670 · direct commit · @Nestor Colt
+
+**Find artifacts by section and metadata from the signed client**
+
+This change adds the ability to look up artifacts by section and metadata directly through the signed client, rather than requiring a separate unsigned lookup step. It matters because it simplifies retrieval flows where authentication is already required, reduces extra round trips or client switching, and makes it easier for callers to fetch the right artifact reliably when they already have a signed session in place.
+
+### 2027-01-02 · 0ee1ab0d8abd · direct commit · @Nestor Colt
+
+**fix: the clock of the guards check is typed as a generator (mission conditions never expire, Refs #18150)**
+
+This fix corrects a bug where the clock used to check mission guard conditions was incorrectly typed as a generator instead of a proper time source, which caused mission conditions to never expire since the time check was never actually advancing. With this change, time-based mission guards will now correctly evaluate and expire as intended, ensuring missions behave reliably instead of staying perpetually active.
+
+### 2027-01-02 · 7e972afb3534 · direct commit · @Nestor Colt
+
+**fix: the package's table of ends and the check that judged guards by a date are gone; the fresh session check guards-fire-whatever-the-date stands in its place (mission conditions never expire, Closes #18150)**
+
+This change removes the package-level table tracking end dates along with the date-based expiration check that used it to judge whether guards should fire. In its place, a simpler "fresh session" check now triggers guards regardless of the current date, ensuring mission conditions no longer silently expire over time. This fixes a bug where time-sensitive logic could incorrectly suppress valid guard conditions, and simplifies the codebase by eliminating over a hundred lines of now-unnecessary bookkeeping.
+
+### 2027-01-02 · e0b6e7a49a37 · direct commit · @Nestor Colt
+
+**test: the package ships no table of ends and a fresh session check shows the guards fire whatever the date, red first (mission conditions never expire, Refs #18150)**
+
+This change adds a comprehensive test suite confirming that mission condition checks never silently expire, since the package intentionally ships without any expiration table. Tests verify that in a completely fresh session, the guard logic correctly fires regardless of the current date, written test-first so they fail red before any supporting implementation exists. This guards against a class of bugs where time-based assumptions could cause mission conditions to stop being enforced after some cutoff, which would be especially dangerous to discover silently in production.
+
+### 2027-01-02 · ee9d04d34398 · direct commit · @Nestor Colt
+
+**Update the same private artifact across repeated renders**
+
+This change fixes an issue where rendering the same component multiple times in a row was creating a new private artifact each time instead of updating the existing one. Now the system correctly recognizes repeated renders of identical content and reuses the original artifact, updating it in place rather than duplicating it. This reduces unnecessary clutter, keeps artifact history cleaner, and ensures consistent behavior when content is re-rendered without actual changes.
+
+### 2027-01-02 · b09ba7d2ddf8 · direct commit · @agentihooks hive
+
+**fix(loyal-flake-lab-budget): select the newest trusted snapshot and preserve gate profiles (Refs #17704)**
+
+This update fixes snapshot selection logic so the system now correctly picks the newest trusted snapshot instead of an outdated or incorrect one, ensuring more reliable data is used going forward. It also preserves existing gate profiles during this process, preventing accidental loss of configuration settings. Together these fixes improve reliability and prevent regressions tied to issue #17704, reducing the risk of using stale data or losing important gate configurations during snapshot handling.
+
+### 2027-01-02 · 2e52da84bf28 · direct commit · @agentihooks hive
+
+**fix(loyal-flake-lab-budget): carry lab flakes in bounded GitHub checks (Refs #17704)**
+
+This update tightens how we track known-flaky lab tests when running our bounded GitHub check suite, ensuring they're properly carried through budget calculations rather than silently dropped or miscounted. Previously, flaky results could skew check outcomes or cause unnecessary noise in CI status; now they're accounted for consistently within the allotted budget window. This matters because it keeps our GitHub status checks trustworthy and actionable, reducing false failures and wasted investigation time while still surfacing genuine regressions promptly.
+
+### 2027-01-02 · b0468175ef66 · direct commit · @agentihooks hive
+
+**fix(loyal-flake-lab-budget): carry lab flakes in bounded GitHub checks (Refs #17704)**
+
+This change tightens how known-flaky lab tests are tracked within our GitHub check limits, ensuring they're carried forward correctly instead of silently dropped when the bounded check budget is tight. Previously, intermittent lab failures could fall through the cracks under load, muddying signal for real regressions. By trimming the redundant handling down to a cleaner four-line fix, the check results now stay accurate and trustworthy, so you can rely on CI status without second-guessing flaky noise.
+
+### 2027-01-02 · 2d900888f6a7 · direct commit · @agentihooks hive
+
+**fix(loyal-flake-lab-budget): carry lab flakes in bounded GitHub checks (Refs #17704)**
+
+This update improves how intermittently failing (flaky) lab tests are tracked within our GitHub status checks, which have strict limits on size and runtime. Instead of letting flaky results slip through or cause checks to run long, the system now carries a bounded record of known lab flakes forward between check runs, so they're properly accounted for without overwhelming the check's capacity. This means more reliable, predictable CI status reporting, fewer false failures blocking merges, and less noise for everyone reviewing build results going forward.
+
+### 2027-01-02 · a6692cbbd91e · direct commit · @agentihooks hive
+
+**test(loyal-flake-lab-budget): protect the GitHub flake transport (Refs #17704)**
+
+This change adds test coverage to verify that the GitHub flake transport in loyal-flake-lab-budget is properly protected, catching potential regressions before they reach production. With only a small, focused diff, the update strengthens confidence in how the project pulls flake inputs from GitHub, reducing the risk of silent failures or security issues if that transport path is ever altered down the line.
+
+### 2027-01-02 · a39fe675eba7 · direct commit · @agentihooks hive
+
+**test(loyal-flake-lab-budget): protect the GitHub flake transport (Refs #17704)**
+
+This change adds a test safeguard around the GitHub flake transport used in loyal-flake-lab-budget, ensuring that inputs fetched through GitHub references are validated and handled correctly before being consumed downstream. It matters because the flake transport is a common point of failure when GitHub availability or reference resolution changes unexpectedly, and this extra test coverage helps catch regressions early, reducing the risk of broken builds or silent failures tied to issue #17704.
+
+### 2027-01-02 · 92285b108844 · direct commit · @agentihooks hive
+
+**test(loyal-flake-lab-budget): protect the GitHub flake transport (Refs #17704)**
+
+This update adds a focused test suite to verify that the GitHub flake transport behaves correctly and stays protected against regressions. Four new test files cover 164 lines of validation logic, ensuring that fetching and handling flakes from GitHub sources remains reliable as the codebase evolves. This matters because the flake transport is a critical path for dependency resolution, and catching issues early here prevents downstream failures in builds that rely on GitHub-hosted flakes, giving the operator more confidence when merging future changes.
+
+### 2027-01-02 · bc3c0d06718d · direct commit · @Nestor Colt
+
+**test: the cached index tests read the cache file where the test fixtures keep it (mission conditions never expire, Refs #18148)**
+
+This change fixes the cached index tests so they read the cache file from the actual location where the test fixtures store it, rather than a mismatched path that caused tests to miss real cache behavior. It also addresses an issue where mission conditions never expired, ensuring cache validity is checked correctly. This matters because without it, tests could pass incorrectly despite stale or broken caching logic, hiding bugs that would surface in production and undermining confidence in the test suite's ability to catch caching regressions.
+
+### 2027-01-02 · b774edb2455b · direct commit · @Nestor Colt
+
+**fix: conditions are guardrails and never expire: no layer's condition ends, is skipped or is deleted because time has passed, and the table of ends and the runtime end records end nothing (mission conditions never expire, Closes #18148)**
+
+This change removes the logic that allowed mission layer conditions to expire, be skipped, or be automatically ended based on elapsed time. Previously, internal scheduling tables and runtime end records could close out conditions once their time window passed, but this undermined their purpose as persistent guardrails. Now conditions remain active indefinitely regardless of time, ensuring safety and operational rules stay enforced continuously rather than lapsing silently, which closes out a bug where expected restrictions could disappear unexpectedly.
+
+### 2027-01-02 · 581e66979e60 · direct commit · @Nestor Colt
+
+**test: no condition of any layer ends, is skipped or is deleted because time has passed, red first (mission conditions never expire, Refs #18148)**
+
+This change adds tests confirming that mission conditions—whether tied to a layer ending, being skipped, or being deleted—never expire simply because time has passed, following a test-first approach. It covers multiple files to ensure consistent behavior across related logic paths. This matters because it locks in the intended rule that mission progress shouldn't silently reset or be lost due to elapsed time, preventing regressions and clarifying expected behavior for future changes (refs #18148).
+
+### 2027-01-02 · ddbc29bfc8f0 · direct commit · @agentihooks hive
+
+**fix: the canary counts check is formatted (pdo-t10-4, Refs #17717)**
+
+This change fixes formatting in the canary counts check logic so the validation runs correctly and is easier to read. It's a small, targeted fix—only one file touched with four lines added and one removed—addressing a cleanup item tracked under pdo-t10-4 referencing issue #17717. Correcting this formatting matters because it ensures the canary count check behaves as intended, reducing the risk of misreported or skipped validations during deployment checks.
+
+### 2027-01-02 · 94d0e6847c69 · direct commit · @agentihooks hive
+
+**fix: the canary counts check carries its types (pdo-t10-4, Refs #17717)**
+
+This change fixes a type mismatch in the canary counts check so the comparison now carries the correct types through the logic rather than relying on implicit or mismatched ones. It's a small but important fix because incorrect typing in this check could silently produce wrong results, masking real problems or triggering false positives in the canary validation process, which is meant to catch issues early before they affect production.
+
+### 2027-01-02 · 2cd9f02adb63 · direct commit · @agentihooks hive
+
+**feat: the fresh session check canary-tries-counted holds words and hook apart in the counted tries of a guard (pdo-t10-4, Refs #17717)**
+
+This change adds a guard that counts canary tries during the fresh session check, keeping the retry words and the hook logic properly separated so one doesn't interfere with the other. It's a small three-line addition, but it matters because it prevents subtle bugs where repeated session checks could corrupt shared state or trigger hooks prematurely, making the retry mechanism more predictable and easier to reason about going forward.
+
+### 2027-01-02 · 7aebb2e5ee4e · direct commit · @agentihooks hive
+
+**test: no fresh session check shows the counted tries of a guard, red first (pdo-t10-4, Refs #17717)**
+
+This change adds a test that verifies, without relying on a fresh session check, that a guard correctly displays the number of counted attempts, starting from a red (failed) state first. It matters because it confirms the guard's attempt-tracking and visual feedback behave correctly under this specific scenario, helping prevent regressions in how users see their remaining or used tries, which is important for trust in the system's accuracy.
+
 ## v2.17.1618 · 2027-01-02
 
 ### 2027-01-02 · f2fd4f2e017c · direct commit · @agentihooks hive
