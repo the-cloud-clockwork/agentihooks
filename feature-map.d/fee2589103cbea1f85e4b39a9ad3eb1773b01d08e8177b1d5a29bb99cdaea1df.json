@@ -1,0 +1,17 @@
+{
+  "id": "hive-install-wait-through-hub",
+  "origin": "regression",
+  "behaviour": "An agent on a hive waits for the next install on the workstation: the hub registers the wait over the hive's own slot subject after it judged the placement, the task and the standing wait, and the install ends it. No hive login gets a wider right. When the hub does not register it, no wait is left and the command names the wait on a time in one sentence. The workstation registers its own wait and every other kind of wait asks no hub.",
+  "seam": "scripts.swarm.cli.cmd_wait; scripts.swarm.waits.declare_wait; scripts.swarm.install_wait.register; scripts.hub.slots.handle",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-agent-waits-for-install",
+  "tests": [
+    "tests/swarm/test_hive_install_wait.py::test_a_signed_hive_login_waits_for_the_next_install",
+    "tests/swarm/test_hive_install_wait.py::test_the_hub_registers_the_wait_the_hive_declared",
+    "tests/swarm/test_hive_install_wait.py::test_a_wait_the_hub_does_not_register_is_ended_and_names_the_wait_on_a_time",
+    "tests/swarm/test_hive_install_wait.py::test_a_silent_hub_leaves_no_wait",
+    "tests/swarm/test_hive_install_wait.py::test_the_hub_registers_only_the_standing_install_wait_of_the_senders_own_agent",
+    "tests/swarm/test_hive_install_wait.py::test_every_other_wait_of_a_hive_asks_no_hub",
+    "tests/swarm/test_hive_install_wait.py::test_the_workstation_registers_its_own_wait_and_asks_no_hub",
+    "tests/swarm/test_hive_install_wait.py::test_the_registered_check_fails_once_the_hub_registers_nothing"
+  ]
+}
