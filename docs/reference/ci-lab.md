@@ -3322,6 +3322,12 @@ with a result. Its pending units end only once it is four hours old, when the pa
 still runs the unit suite of one head of `dev` at a time, and a push no gate run names waits as before until the
 grade before it is no longer live.
 
+A whole grade counts for `Gate — Required` of the promotion with the result its own required check ended with
+(`github_gate.whole`). A newer push to `dev` that supersedes the grade after that end changes nothing: green lets the
+gate follow its other needs, and red ends it as failure at the next read, with the grade named in the check text. A
+superseded grade whose required check was cancelled, still runs or ended neutral does not count. Of several whole
+grades a green one counts first, then one that still runs, then a red one.
+
 A gate run often names a head only after a newer push ended its mutation units: on 1 January 2027 three heads lost
 theirs one to two minutes before their gate run started. Such a grade is not whole, whether it ended or still runs, so
 the head is held again and `named_heads.again` replaces that grade with a new one, `<run>-<milliseconds>`. The new grade
