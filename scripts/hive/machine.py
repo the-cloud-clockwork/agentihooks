@@ -300,6 +300,16 @@ def renew(saved: dict[str, Any], config: Path, run: Callable[..., subprocess.Com
     return named
 
 
+def answers(target: str, config: Path, run: Callable[..., subprocess.CompletedProcess[str]]) -> bool:
+    """Whether the address itself answers under its trusted host key; a refused login is an answer too. herdr answers
+    no question about an entry that is off."""
+    try:
+        run_checked(run, [*STRICT_LOGIN, named_target(target, config), "herdr status server"], None, SSH_TIMEOUT_S)
+    except auth.HiveError as refused:
+        return "Permission denied" in str(refused)
+    return True
+
+
 def _listed(run: Callable[..., subprocess.CompletedProcess]) -> list[dict[str, Any]]:
     listed = run_checked(run, list(LIST), None, HERDR_TIMEOUT_S)
     try:
