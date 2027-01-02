@@ -13,8 +13,6 @@ from scripts.ci_lab.objects import LocalObjects
 from tests import flake_budget
 from tests.ci_lab.test_flakes import FIRST, NOW_S, SECOND, rows, stored
 
-pytestmark = pytest.mark.feature("lab-flakes-check-transport")
-
 
 def row(run: str = FIRST, at: float = NOW_S - 60) -> dict[str, str]:
     return {
@@ -55,6 +53,7 @@ def fetcher(listings: dict[str, list[dict[str, Any]]]) -> Callable[[str], Any]:
     return fetch
 
 
+@pytest.mark.feature("lab-flakes-check-transport")
 def test_snapshot_is_newest_first_and_contains_only_public_fields(tmp_path: Path) -> None:
     stored(tmp_path, FIRST, rows(FIRST, "tests/test_x.py::test_flaky"), NOW_S - 60)
     stored(tmp_path, SECOND, rows(SECOND, "tests/test_x.py::test_flaky"), NOW_S - 10)
@@ -65,6 +64,7 @@ def test_snapshot_is_newest_first_and_contains_only_public_fields(tmp_path: Path
 
 
 @pytest.mark.parametrize("budget", [checks.CHECK_RUN_BUDGET, checks.DISPATCH_BUDGET])
+@pytest.mark.feature("lab-flakes-check-transport")
 def test_check_cuts_whole_oldest_rows_and_never_publishes_private_fields(
     budget: checks.Budget, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -87,6 +87,7 @@ def test_check_cuts_whole_oldest_rows_and_never_publishes_private_fields(
     assert "tests/" not in log
 
 
+@pytest.mark.feature("lab-flakes-check-transport")
 def test_empty_snapshot_and_an_oversized_row_still_have_a_complete_marker() -> None:
     for records in ((), ({**row(), "test": "x" * 100_000},)):
         text = checks.render(output(records))["text"]
@@ -94,6 +95,7 @@ def test_empty_snapshot_and_an_oversized_row_still_have_a_complete_marker() -> N
         assert len(text) <= checks.TEXT_LIMIT
 
 
+@pytest.mark.feature("lab-flakes-check-transport")
 def test_reader_chooses_newest_trusted_snapshot_and_keeps_source_time(tmp_path: Path) -> None:
     listings = {
         "a" * 40: [carrier([row(SECOND)], app={"slug": "untrusted"})],
@@ -103,18 +105,21 @@ def test_reader_chooses_newest_trusted_snapshot_and_keeps_source_time(tmp_path: 
     assert [json.loads(line) for line in target.read_text().splitlines()] == [{**row(), "at": NOW_S - 60}]
 
 
+@pytest.mark.feature("lab-flakes-check-transport")
 def test_reader_uses_newest_check_not_listing_order_and_empty_snapshot_stops_fallback(tmp_path: Path) -> None:
     older = carrier([row()], id=8, completed_at=datetime.fromtimestamp(NOW_S - 20, UTC).isoformat())
     target = flakes.checks_export("owner/repo", "lab-app", NOW_S, tmp_path, fetcher({"a" * 40: [older, carrier([])]}))
     assert target.read_text() == ""
 
 
+@pytest.mark.feature("lab-flakes-check-transport")
 def test_no_snapshot_is_a_plain_failure_without_a_report(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="snapshot"):
         flakes.checks_export("owner/repo", "lab-app", NOW_S, tmp_path, fetcher({"a" * 40: []}))
     assert not list(tmp_path.glob("*.jsonl"))
 
 
+@pytest.mark.feature("lab-flakes-check-transport")
 def test_check_and_store_transport_count_one_run_and_do_not_renew_its_time(tmp_path: Path) -> None:
     reports = tmp_path / "reports" / "lab"
     reports.mkdir(parents=True)
