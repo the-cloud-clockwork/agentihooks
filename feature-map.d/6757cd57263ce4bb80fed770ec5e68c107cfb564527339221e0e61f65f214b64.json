@@ -1,0 +1,29 @@
+{
+  "id": "pdo-standard-calls-count",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-standard-calls-count",
+  "behaviour": "The saved doctrine use command counts only agentihooks resource, template, prompt and legacy calls in Claude and Codex sessions started after a cutoff across explicit roots, expands native Codex exec programs and reports unread input; legacy or unread input fails the command.",
+  "seam": "scripts.doctrine.use.transcripts, count, _calls, _nested and scripts.doctrine.cli.main",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.doctrine_use"
+  ],
+  "tests": [
+    "tests/doctrine/test_use.py::test_standard_reads_are_counted_by_component",
+    "tests/doctrine/test_use.py::test_a_call_to_a_reading_tool_of_our_own_counts_as_old",
+    "tests/doctrine/test_use.py::test_the_reload_tool_is_no_reading_tool",
+    "tests/doctrine/test_use.py::test_the_shell_command_that_stood_for_a_reading_tool_counts_as_old",
+    "tests/doctrine/test_use.py::test_a_session_started_before_the_moment_is_left_out",
+    "tests/doctrine/test_use.py::test_a_sub_agent_takes_the_start_of_the_session_that_ran_it",
+    "tests/doctrine/test_use.py::test_codex_rollouts_are_read_and_another_server_is_not_ours",
+    "tests/doctrine/test_use.py::test_the_command_exits_1_on_an_old_call_and_0_without",
+    "tests/doctrine/test_use.py::test_real_codex_exec_rows_count_nested_calls",
+    "tests/doctrine/test_use.py::test_unread_rows_are_reported_and_make_the_command_fail",
+    "tests/doctrine/test_use.py::test_dynamic_exec_arguments_are_unread_instead_of_clean",
+    "tests/doctrine/test_use.py::test_missing_root_is_reported_instead_of_clean",
+    "tests/doctrine/test_use.py::test_unknown_start_is_unread_and_three_roots_are_aggregated",
+    "tests/doctrine/test_use.py::test_native_reader_without_server_is_unread",
+    "tests/doctrine/test_use.py::test_live_check_runs_the_saved_command_and_detects_a_broken_command"
+  ]
+}

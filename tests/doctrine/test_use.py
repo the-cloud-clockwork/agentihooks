@@ -9,7 +9,7 @@ import pytest
 
 from scripts.doctrine import cli, use
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.feature("pdo-standard-calls-count")]
 
 SINCE = datetime(2026, 12, 1, 21, 0, tzinfo=UTC)
 BEFORE = "2026-12-01T20:59:00.000Z"
@@ -194,7 +194,7 @@ def test_unread_rows_are_reported_and_make_the_command_fail(tmp_path: Path, caps
             + "\n"
         )
 
-    assert cli.main(["use", "--since", SINCE, "--root", str(tmp_path)]) == 1
+    assert cli.main(["use", "--since", SINCE.isoformat(), "--root", str(tmp_path)]) == 1
     output = capsys.readouterr()
     report = json.loads(output.out)
     assert report["unread"] == 2
@@ -255,3 +255,13 @@ def test_native_reader_without_server_is_unread(tmp_path: Path) -> None:
 
     assert report["totals"]["resources"] == 0
     assert report["unread"] == 1
+
+
+def test_live_check_runs_the_saved_command_and_detects_a_broken_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.feature_checks import doctrine_use
+
+    assert doctrine_use.check(tmp_path / "working")
+    monkeypatch.setattr(cli, "main", lambda args: 0)
+    assert not doctrine_use.check(tmp_path / "broken")
