@@ -1,6 +1,7 @@
 """What a caller of the shared MCP server reads of its own profile home: documents, templates, skills and prompts."""
 
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -16,7 +17,8 @@ import pytest
 
 from hooks.mcp import _session
 from hooks.mcp._library import LIBRARY, OWN_HOME
-from tests.mcp_homes import caller, reply, skill, typed, write_home
+from scripts import mcp_client
+from tests.mcp_homes import caller, reply, skill, text_of, typed, write_home
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_native_install import TARGETS, _install, _persona, _skills
@@ -171,9 +173,11 @@ async def test_a_home_of_seven_hundred_resources_is_listed_in_one_answer(tmp_pat
 async def test_the_listing_tool_gives_pages_of_fifty(tmp_path: Path) -> None:
     home = write_home(tmp_path / "wide", {f"rule/r{number:03d}": f"text {number}" for number in range(120)})
     async with caller(_server(), home) as client:
-        last = await reply(client, "resource_list", prefix="doctrine://docs/rule/", page=3)
-    assert (last["total"], last["pages"], last["page"], len(last["resources"])) == (120, 3, 3, 20)
-    assert last["resources"][-1] == {"uri": "doctrine://docs/rule/r119", "description": "about rule/r119"}
+        last = await client.call_tool_mcp("list_resources", {"prefix": "doctrine://docs/rule/", "page": 3})
+    listed, note = mcp_client.texts(last)
+    rows = json.loads(listed)
+    assert (len(rows), note) == (20, "[page 3 of 3, 120 in all]")
+    assert (rows[-1]["uri"], rows[-1]["description"]) == ("doctrine://docs/rule/r119", "about rule/r119")
 
 
 @pytest.mark.feature("mcp-disclosure-resources")
@@ -283,16 +287,16 @@ async def test_a_prompt_carries_its_document_and_the_template_links(home: Path) 
     async with caller(_server(), home) as client:
         prompts = [found.name for found in await client.list_prompts()]
         text = await _prompt(client, "handoff", request="the MCP work")
-        by_tool = await reply(client, "prompt_get", name="handoff", arguments={"request": "the MCP work"})
-        listed = await reply(client, "prompt_get")
-        unknown = await reply(client, "prompt_get", name="release")
+        by_tool = await reply(client, "get_prompt", name="handoff", arguments={"request": "the MCP work"})
+        listed = json.loads(await text_of(client, "list_prompts"))
+        unknown = await client.call_tool_mcp("get_prompt", {"name": "release"})
 
     assert prompts == ["handoff"]
     assert "Asked for: the MCP work" in text and "Six headings." in text
     assert "- doctrine://assets/skill/handoff/templates/handoff.md" in text
-    assert by_tool == {"success": True, "text": text}
-    assert [row["name"] for row in listed["prompts"]] == ["handoff"]
-    assert unknown["success"] is False and "release" in unknown["error"]
+    assert by_tool == {"messages": [{"role": "user", "content": text}]}
+    assert [row["name"] for row in listed] == ["handoff"]
+    assert unknown.is_error and "release" in mcp_client.texts(unknown)[0]
 
 
 @pytest.mark.feature("mcp-disclosure-prompts")
@@ -368,9 +372,6 @@ async def test_the_lookup_ranks_the_callers_documents_and_reports_progress(home:
         "doctrine_read",
         "doctrine_reload",
         "doctrine_lookup",
-        "resource_list",
-        "resource_read",
-        "prompt_get",
         "list_resources",
         "read_resource",
         "list_prompts",
@@ -383,14 +384,15 @@ async def test_the_read_tool_returns_pieces_and_says_what_it_cannot_return(home:
     write_home(home, {"rule/long": "x" * 50_000, "skill/pic": skill("pic")})
     (home / "doctrine" / "skills" / "pic" / "a.png").write_bytes(b"\x89PNG\x00")
     async with caller(_server(), home) as client:
-        first = await reply(client, "resource_read", uri="doctrine://docs/rule/long")
-        rest = await reply(client, "resource_read", uri="doctrine://docs/rule/long", offset=first["next_offset"])
-        picture = await reply(client, "resource_read", uri="skill://pic/a.png")
-        unknown = await reply(client, "resource_read", uri="doctrine://docs/rule/lon")
-    assert (len(first["text"]), first["next_offset"], len(rest["text"])) == (40_000, 40_000, 10_000)
-    assert "next_offset" not in rest
-    assert "is binary, 5 bytes" in picture["error"]
-    assert "nearest: rule/long" in unknown["error"]
+        long = {"uri": "doctrine://docs/rule/long"}
+        first = mcp_client.texts(await client.call_tool_mcp("read_resource", long))
+        rest = mcp_client.texts(await client.call_tool_mcp("read_resource", {**long, "offset": 40_000}))
+        picture = await text_of(client, "read_resource", uri="skill://pic/a.png")
+        unknown = await client.call_tool_mcp("read_resource", {"uri": "doctrine://docs/rule/lon"})
+    assert first == ["x" * 40_000, "[cut at character 40000 of 50000: read on with offset=40000]"]
+    assert rest == ["x" * 10_000]
+    assert base64.b64decode(picture) == (home / "doctrine" / "skills" / "pic" / "a.png").read_bytes()
+    assert unknown.is_error and "nearest: rule/long" in mcp_client.texts(unknown)[0]
 
 
 @pytest.mark.feature("mcp-disclosure-caller-isolation")
@@ -403,7 +405,7 @@ async def test_two_callers_at_once_see_their_own_content_on_every_operation(home
                 "resources": {str(found.uri) for found in await client.list_resources()},
                 "read": (await _read(client, "doctrine://docs/rule/one")).text,
                 "call": (await reply(client, "doctrine_read", id="rule/one"))["text"],
-                "tool": (await reply(client, "resource_read", uri="doctrine://docs/rule/one"))["text"],
+                "tool": await text_of(client, "read_resource", uri="doctrine://docs/rule/one"),
                 "prompts": [found.name for found in await client.list_prompts()],
                 "greeting": client.instructions,
             }
@@ -440,8 +442,8 @@ async def test_a_caller_that_names_no_home_sees_no_content(home: Path, monkeypat
         assert await client.list_resources() == []
         assert await client.list_prompts() == []
         assert (await reply(client, "doctrine_lookup", words="one"))["success"] is False
-        refused = await reply(client, "resource_read", uri="doctrine://docs/rule/one")
-    assert "names no profile home" in refused["error"]
+        refused = await client.call_tool_mcp("read_resource", {"uri": "doctrine://docs/rule/one"})
+    assert refused.is_error and "names no profile home" in mcp_client.texts(refused)[0]
 
 
 @pytest.mark.feature("mcp-disclosure-caller-isolation")
@@ -457,7 +459,7 @@ async def test_a_caller_that_names_no_home_sees_no_content(home: Path, monkeypat
 )
 async def test_an_address_that_leaves_the_home_is_refused(home: Path, uri: str) -> None:
     async with caller(_server(), home) as client:
-        assert (await reply(client, "resource_read", uri=uri))["success"] is False
+        assert (await client.call_tool_mcp("read_resource", {"uri": uri})).is_error
         with pytest.raises(Exception, match="(?i)not found|unknown"):
             await client.read_resource(uri)
 
@@ -518,10 +520,10 @@ async def test_a_skill_file_changed_since_its_listing_is_refused_once_and_then_s
     async with caller(_server(), home) as client:
         await client.list_resources()
         file.write_text("DEEPER")
-        stale = await reply(client, "resource_read", uri="skill://handoff/references/deep.md")
-        fresh = await reply(client, "resource_read", uri="skill://handoff/references/deep.md")
-    assert "changed on disk while it was read" in stale["error"]
-    assert fresh["text"] == "DEEPER"
+        stale = await client.call_tool_mcp("read_resource", {"uri": "skill://handoff/references/deep.md"})
+        fresh = await text_of(client, "read_resource", uri="skill://handoff/references/deep.md")
+    assert stale.is_error and "changed on disk while it was read" in mcp_client.texts(stale)[0]
+    assert fresh == "DEEPER"
 
 
 def _watchers() -> int:

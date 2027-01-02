@@ -11,7 +11,7 @@ import pytest
 
 from hooks.mcp import _session
 from hooks.mcp._tags import QUOTA
-from tests.mcp_homes import caller, reply, skill, write_home
+from tests.mcp_homes import caller, skill, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -76,8 +76,8 @@ async def _seen(server: Any, home: Path | None, sent: dict[str, str] | None = No
             "read": await _works(client.read_resource("tagged://one")),
             "read many": await _works(client.read_resource("tagged://many/x")),
             "prompt": await _works(client.get_prompt("tagged_prompt")),
-            "read tool": (await reply(client, "resource_read", uri="tagged://one"))["success"],
-            "prompt tool": (await reply(client, "prompt_get", name="tagged_prompt"))["success"],
+            "read tool": await _works(client.call_tool("read_resource", {"uri": "tagged://one"})),
+            "prompt tool": await _works(client.call_tool("get_prompt", {"name": "tagged_prompt"})),
         }
 
 
@@ -119,7 +119,7 @@ async def test_a_broken_home_shows_no_tagged_component_and_keeps_the_others(tmp_
     server.add_provider(CallerConnector("probe", FastMCPProvider(_tagged(set()))), namespace="probe")
     async with caller(server, home) as client:
         names = {found.name for found in await client.list_tools()}
-    assert "tagged_tool" not in names and "resource_read" in names
+    assert "tagged_tool" not in names and "read_resource" in names
     assert "probe_tagged_tool" not in names
 
 

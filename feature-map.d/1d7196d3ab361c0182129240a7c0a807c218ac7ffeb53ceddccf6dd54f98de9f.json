@@ -1,0 +1,14 @@
+{
+  "id": "mcp-bridge-tools",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-standard-bridge-tools",
+  "behaviour": "A session without resources or prompts reads them through the four FastMCP tools alone: list_resources in pages of fifty with a prefix, read_resource in pieces of 40,000 characters that name the next offset, list_prompts without the arguments only a prompt menu fills, and get_prompt. All four are read only, name what was not found and show only what the role of the caller may see.",
+  "seam": "an MCP client with the identity headers of a session to hooks.mcp.build_server",
+  "tests": [
+    "tests/test_mcp_bridge.py::test_a_session_reads_a_skill_a_section_and_a_prompt_through_the_four_and_is_offered_no_copy",
+    "tests/test_mcp_bridge.py::test_a_list_that_fits_has_no_note_and_a_page_past_the_end_says_how_many_there_are",
+    "tests/test_mcp_bridge.py::test_a_text_of_one_piece_comes_whole_and_one_character_more_names_the_rest",
+    "tests/test_mcp_bridge.py::test_what_is_not_there_is_named_in_the_error",
+    "tests/test_mcp_bridge.py::test_the_four_show_only_what_the_role_of_the_caller_may_see"
+  ]
+}
