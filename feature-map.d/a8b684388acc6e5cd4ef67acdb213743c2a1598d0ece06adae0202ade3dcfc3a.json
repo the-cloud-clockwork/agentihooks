@@ -2,7 +2,7 @@
   "id": "lab-lint-rule-landing",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lint-knows-new-rules",
-  "behaviour": "A landing that changes a lint rule asks the lab to grade the exact candidate with the promoted grader. Failed protected lint refuses that transition and names the compatible rule then release then data recovery. Other lab failures do not hold it, stale evidence cannot pass it, and unrelated landings including data alone ask nothing.",
+  "behaviour": "A landing that changes a lint rule asks the lab to grade the exact candidate with the promoted grader. Failed protected lint refuses that transition and names the compatible rule then release then data recovery. Other lab failures do not hold it, stale evidence cannot pass it, and unrelated landings including data alone ask nothing. The exact candidate is published on a numbered agent branch before the request. Complete per-check outcomes distinguish unserved lint from red lint; unserved lint is requested again at most twice, then refuses by name.",
   "seam": "scripts.ci_lab.lint_landing and scripts.swarm.landing.onto_dev",
   "tests": [
     "tests/ci_lab/test_lint_landing.py::test_changed_rule_import_and_allowlist_are_detected_but_source_is_unasked",
@@ -32,6 +32,7 @@
     "tests/ci_lab/test_lint_landing_publication.py::test_true_red_or_unproven_outcomes_keep_refusing",
     "tests/ci_lab/test_lint_landing_publication.py::test_unserved_grade_is_requested_twice_then_refused_by_name",
     "tests/ci_lab/test_lint_landing_publication.py::test_scheduler_summary_carries_only_the_lint_units_outcomes",
-    "tests/ci_lab/test_lint_landing_publication.py::test_a_numbered_lint_request_actually_regrades_unserved_units"
+    "tests/ci_lab/test_lint_landing_publication.py::test_a_numbered_lint_request_actually_regrades_unserved_units",
+    "tests/ci_lab/test_lint_landing_publication.py::test_registered_fresh_check_detects_missing_publication_and_unserved_regression"
   ]
 }
