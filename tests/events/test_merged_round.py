@@ -91,6 +91,22 @@ def test_log_order_and_acknowledgements_survive_batch_rotation() -> None:
 
 
 @pytest.mark.feature("event-fetch-visits-every-log")
+def test_a_log_that_replaces_a_freed_one_gets_a_reader_of_its_own() -> None:
+    fresh = cast(Delivery, object())
+    logs = [Log(lambda batch, timeout_ms: [])]
+    consumer = reader(logs)
+    assert consumer.fetch(1, 20) == []
+    freed = id(logs.pop())
+    others: list[Log] = []
+    while len(others) < 1000:
+        others.append(Log(lambda batch, timeout_ms: [fresh]))
+        if id(others[-1]) == freed:
+            break
+    logs.append(others[-1])
+    assert consumer.fetch(1, 20) == [fresh]
+
+
+@pytest.mark.feature("event-fetch-visits-every-log")
 def test_fresh_check_is_registered_and_refuses_a_lost_ready_visit(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import event_fetch_visits_every_log
     from scripts.swarm import fresh_proof
