@@ -1,6 +1,7 @@
 """Tell whether a file reads a name of a module that a landing changed."""
 
 import ast
+import re
 from collections.abc import Collection, Iterator
 
 from scripts import type_gate
@@ -120,4 +121,4 @@ def _words(part: ast.stmt) -> Iterator[str]:
         if isinstance(node, ast.Name):
             yield node.id
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            yield from node.value.replace("[", " ").replace("]", " ").replace(",", " ").replace(".", " ").split()
+            yield from re.findall(r"\w+", node.value)

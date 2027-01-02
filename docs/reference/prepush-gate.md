@@ -353,7 +353,7 @@ A gained file that imports a landed module reads what changed when it takes a na
 uses such a name, or that comes from another landed module. So a new test that only reads the unchanged `CHECKS` of
 `scripts/swarm/fresh_proof.py` asks for nothing when a landing changed another part of that file. A function that
 declares what it returns counts without its body. When the reads cannot be told, as with `from module import *`,
-`import pkg.module` without `as`, or a module handed on whole, the file touches the landed one.
+`import pkg.module` without `as`, a module handed on whole or one imported and never read, the file touches the landed one.
 
 `uv.lock`, `.github/workflows/proofs.yml` and the `[tool.basedpyright]` table of `pyproject.toml` decide every type
 proof, so a change of one on `dev` asks again whenever the landing holds Python: `uv.lock touches every type proof`.

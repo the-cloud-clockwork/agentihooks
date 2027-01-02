@@ -67,7 +67,7 @@ def test_a_test_dev_gained_that_can_read_what_the_landing_changed_asks_for_a_pro
     ("before", "after", "asks"),
     [
         ("class Row:\n    a: int\n\n\ndef read() -> list[Row]: ...\n", "a: int", True),
-        ("class Row:\n    a: int\n\n\ndef read() -> 'list[Row]': ...\n", "a: int", True),
+        ("class Row:\n    a: int\n\n\ndef read() -> 'Row|None': ...\n", "a: int", True),
         ("def read():\n    return 1\n", "1", True),
         ("def read() -> object:\n    return 1\n", "1", False),
     ],
