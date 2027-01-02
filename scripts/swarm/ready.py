@@ -107,6 +107,7 @@ NOT_GREEN = "GitHub does not read every required check green on its head"
 IN_QUEUE = "it waits in the merge queue"
 BACKOFF = "it queues again after its backoff"
 WORD = "it is held for the word of {seat}"
+WINDOW = "it is held for the UTC window {earliest} to {latest}"
 RESTACK = "its owner was told to restack it: {problem}"
 CLEARED = "its merge problem cleared on a fresh read"
 OWNED = "a live agent still owns it"
@@ -532,15 +533,27 @@ def _redraft(run: Pass, row: dict[str, Any]) -> list[str]:
     return [f"put {url} of held task {row['id']} back into draft"]
 
 
-def _held(run: Pass, row: dict[str, Any], found: dict[str, Any], pull: Any, reason: str = "") -> list[str]:
-    """Keep a handed over task until the word of its seat: red checks still reopen it, green ones queue nothing."""
+def _withheld(run: Pass, row: dict[str, Any], url: str) -> bool:
+    return bool(merge_hold.seat(row) or merge_hold.window_refusal(row, url, run.now_ms))
+
+
+def _awaited(row: dict[str, Any]) -> str:
+    if seat := merge_hold.seat(row):
+        return WORD.format(seat=seat)
+    release = row[merge_hold.RELEASE]
+    return WINDOW.format(earliest=release["earliest"], latest=release["latest"])
+
+
+def _held(run: Pass, row: dict[str, Any], found: dict[str, Any], pull: Any) -> list[str]:
+    """Keep a handed over task until the word of its seat and its release window: red checks still reopen it, green
+    ones queue nothing."""
     found.pop("green_since", None)
     if found["on"]["kind"] != "checks":
         found["on"] = {"kind": "checks", "target": found["url"], "head": pull.head}
     if pull.red:
         return _checks(run, row, found, pull)
     save(run.store, run.slug, row["id"], found)
-    return _hold(run, row, found["url"], reason or WORD.format(seat=merge_hold.seat(row)))
+    return _hold(run, row, found["url"], _awaited(row))
 
 
 def _undraft(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> tuple[list[str], bool]:
@@ -806,10 +819,8 @@ def _advance(
         return _hold(run, row, url, DEPENDS.format(target=found["dependency"].get("target")))
     if pull.merge_problem:
         return _unmergeable(run, row, found, pull)
-    if merge_hold.seat(row):
+    if _withheld(run, row, url):
         return _held(run, row, found, pull)
-    if reason := merge_hold.window_refusal(row, url, run.now_ms):
-        return _held(run, row, found, pull, reason)
     marked, ready_now = _undraft(run, row, found) if pull.draft else ([], True)
     return marked + _pursue(run, rows, row, found, closed, pull) if ready_now else marked
 
@@ -942,10 +953,8 @@ def _priority(run: Pass, url: str) -> Callable[[], dict[str, Any] | None]:
 
 def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
     task_id, url = row["id"], found["url"]
-    if merge_hold.seat(row):
-        return _hold(run, row, url, WORD.format(seat=merge_hold.seat(row)))
-    if reason := merge_hold.window_refusal(row, url, run.now_ms):
-        return _hold(run, row, url, reason)
+    if _withheld(run, row, url):
+        return _hold(run, row, url, _awaited(row))
     if _roomless(run, row, found):
         return []
     try:

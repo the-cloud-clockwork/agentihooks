@@ -5544,7 +5544,7 @@ example: merge pass holds task t31 https://github.com/o/r/pull/812: its required
 
 A hold line changes nothing. The task stays as it was, and the next tick judges it again, so a wait that lasts several ticks writes the same line once per tick. The merge pass runs as the tick step `merge pass` in every pass: its declared 60 second interval is not above one cron minute, so it never rests (see the [tick step catalogue](../reference/tick-step-catalogue.md)). Nothing reads the line back; it is there so an operator or an agent can see why a released pull request has not moved.
 
-The reasons, in the order of the pass stages that write them: the pull request read, a merged split task, a dependency wait, an unmergeable pull request, a hold for the word of a seat, a `recover` wait, a checks wait, a merge wait, and the release a reopen or proof release performs:
+The reasons, in the order of the pass stages that write them: the pull request read, a merged split task, a dependency wait, an unmergeable pull request, a hold for the word of a seat or for its release window, a `recover` wait, a checks wait, a merge wait, and the release a reopen or proof release performs:
 
 | Reason | Written when | What to do |
 |---|---|---|
@@ -5554,6 +5554,7 @@ The reasons, in the order of the pass stages that write them: the pull request r
 | `its owner was told to restack it: <cause>` | GitHub marks the pull request unmergeable while an agent of the task is still running. That agent gets the restack inbox item. | The owner restacks and publishes. |
 | `its merge problem cleared on a fresh read` | The tick's snapshot read the pull request as unmergeable, and the fresh read shows no cause. | Nothing. The next tick judges the pull request as mergeable. |
 | `it is held for the word of <seat>` | The task's `merge_hold` names a seat whose word its pull request waits for. The pass queues nothing and keeps the pull request in draft. See [Held for the word of a seat](#held-for-the-word-of-a-seat). | That seat, a master or the operator runs `agentihooks swarm <id> merge release <url>`. |
+| `it is held for the UTC window <earliest> to <latest>` | The seat released the pull request with `--earliest` and `--latest`, and the pass runs before or after that window. The pass queues nothing. See [Held for the word of a seat](#held-for-the-word-of-a-seat). | Before the window, nothing: the pass queues the pull request once the window opens and its checks are green. After it, the window does not open again. |
 | `it queues again after its backoff` | A `recover` wait whose `retry_at` has not come yet. | Expected. Read `retry_at` and `recoveries` in the ready record, as [Unmergeable entries](#unmergeable-entries) shows. |
 | `its head moved, so its checks are read again on the new head` | The head differs from the one the checks wait recorded, after a push or between the pass's two reads. The pass records the new head and holds for that tick. | Expected once per push. Only the new head's checks count from then on. |
 | `its required checks have not all finished` | A checks wait: a required check on the head is still queued, pending, expected or running. | Expected while checks run. Read `gh pr checks <url>`. |
