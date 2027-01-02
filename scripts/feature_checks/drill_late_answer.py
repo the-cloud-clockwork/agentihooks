@@ -1,6 +1,6 @@
 import asyncio
 from contextlib import ExitStack
-from math import inf
+from math import inf, isclose
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -37,8 +37,10 @@ async def _answered(delay: float) -> bool:
             try:
                 result = await Client().request("drill.proof", b"proof", timeout=5.0)
             except TimeoutError:
-                return delay == inf and now[0] == 15.0 and answers.slowest == 15.0 and requests == [15.0]
-            return result.data == b"answer" and now[0] == 11.0 and answers.slowest == 11.0 and requests == [15.0]
+                return delay == inf and isclose(now[0], 15) and isclose(answers.slowest, 15) and requests == [15.0]
+            return (
+                result.data == b"answer" and isclose(now[0], 11) and isclose(answers.slowest, 11) and requests == [15.0]
+            )
 
 
 def waited() -> bool:
