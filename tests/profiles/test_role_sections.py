@@ -77,6 +77,25 @@ def test_a_disclosed_home_names_each_section_and_serves_it_whole(split: dict[str
 
 
 @pytest.mark.feature("role-texts-fit")
+@pytest.mark.parametrize("name", ["role.engineer.1", "doctrine://role.engineer/1", "doctrine://role.engineer.1"])
+@pytest.mark.parametrize("depth", [None, 1])
+def test_the_read_command_answers_a_section_as_the_tool_does(
+    split: dict[str, Path], capsys: pytest.CaptureFixture[str], name: str, depth: int | None
+) -> None:
+    from hooks.mcp._library import LIBRARY
+    from scripts.doctrine import cli
+    from scripts.mcp_serving import doctrine as serving
+
+    disclose(split["profiles"])
+    home = _render()
+    assert LIBRARY.home(home).source_texts is not None
+    capsys.readouterr()
+
+    assert cli.main(["read", name, "--home", str(home), *([] if depth is None else ["--depth", str(depth)])]) == 0
+    assert capsys.readouterr().out == serving.render(LIBRARY.home(home), name, depth=depth or 0)[0]
+
+
+@pytest.mark.feature("role-texts-fit")
 def test_a_later_layer_replaces_a_section_of_the_same_id(split: dict[str, Path]) -> None:
     from scripts.profiles import doctrine
 
