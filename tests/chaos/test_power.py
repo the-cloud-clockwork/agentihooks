@@ -154,7 +154,7 @@ def test_the_swarms_starters_wait_out_that_cut_and_are_at_work_behind_the_open_g
     assert starters["exits"] == [] and starters["exits_before_the_cut"] == []
     assert sorted(starters["at_work_after_s"]) == ["controller", "endpoint", "hub", "tasks", "worker"]
     on_records = [after for name, after in starters["at_work_after_s"].items() if name != "hub"]
-    assert min(on_records) > power.KEEPER_HELD_S
+    assert min(on_records) > 20.0
     held = report["tasks"]
     assert len(held) == 3, told
     assert all(one["interrupted"] and one["successors_after_the_cut"] == 1 for one in held.values()), told
