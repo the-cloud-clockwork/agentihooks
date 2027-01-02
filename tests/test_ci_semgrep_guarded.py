@@ -128,7 +128,7 @@ def test_workflow_joins_the_scans_and_always_retains_the_thread_report() -> None
     assert joined["run"] == "exec bash .github/scripts/semgrep-guarded.sh parallel"
     assert not any(step.get("name") == "Outage rules for tests hold on every test file" for step in steps)
     report = next(step for step in steps if step.get("name") == "Retain every shared Thread patch identity")
-    assert report["if"] == "always()"
+    assert report["if"] == "${{ always() && steps.guarded.outputs.late != 'true' }}"
     assert report["with"]["if-no-files-found"] == "error"
     assert steps.index(report) == steps.index(joined) + 1
 
