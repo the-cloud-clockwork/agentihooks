@@ -679,13 +679,18 @@ def _persona(
     text = lapsed.drop(quarantine.passages(whole))
     ending = f"\n\n{FOOTER}\n"
     text = binding.persona(text.removesuffix(ending)) + ending
-    ceiling = CEILING if start is None else START_CEILING
+    _hold(root.parent.name, text, start is not None)
+    return text
+
+
+def _hold(name: str, text: str, switched: bool) -> None:
+    """Refuse a start text above its limit."""
+    ceiling = START_CEILING if switched else CEILING
     if len(text) > ceiling:
         raise ValueError(
-            f"Profile {root.parent.name} compiled to {len(text)} characters; "
-            f"{'Claude Code limit' if start is None else 'the limit of a compiled start text'} is {ceiling}"
+            f"Profile {name} compiled to {len(text)} characters; "
+            f"{'the limit of a compiled start text' if switched else 'Claude Code limit'} is {ceiling}"
         )
-    return text
 
 
 def persona(name: str, scratch: Path, overlays: Sequence[str] = ()) -> str:
@@ -950,7 +955,7 @@ def _codex_agents(claude_agents: Path, out: Path) -> None:
             _atomic_write(out / f"{src.stem}.toml", tomlkit.dumps(doc))
 
 
-def _codex_persona(out: Path, claude: Path, master: bool, push: bool) -> None:
+def _codex_persona(out: Path, claude: Path, master: bool, push: bool, switched: bool) -> None:
     from hooks.connectors.metadata import FILE
 
     if (claude / FILE).is_file():
@@ -958,8 +963,10 @@ def _codex_persona(out: Path, claude: Path, master: bool, push: bool) -> None:
     if master:
         from scripts.profiles import codex_master
 
-        text = (claude / "CLAUDE.md").read_text()
-        _atomic_write(out / "AGENTS.md", codex_master.persona(text, push))
+        text = codex_master.persona((claude / "CLAUDE.md").read_text(), push)
+        if switched:
+            _hold("master", text, switched)
+        _atomic_write(out / "AGENTS.md", text)
     else:
         _link(out / "AGENTS.md", claude / "CLAUDE.md")
 
@@ -1044,7 +1051,7 @@ def render_codex(
     manifest = sources.path(root.name, "codex", root.parent)
     claude = root / "claude"
     out.mkdir()
-    _codex_persona(out, claude, master, push)
+    _codex_persona(out, claude, master, push, compiled.KEY in stamp)
     real = _real_skills(claude, below, above, stamp)
     _target_skills(out, claude, real, stamp)
     current[SKILL_DIGESTS] = _skill_digests(out, real)
