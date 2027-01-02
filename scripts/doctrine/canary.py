@@ -176,7 +176,7 @@ def _servers(box: Sandbox, case: Case, ports: Mapping[str, int]) -> None:
         kept[name] = {**held[name], "url": url.geturl()}
     for name in case.servers:
         if name not in ports:
-            stub = {"command": sys.executable, "args": [str(CASES / BROWSER)]}
+            stub = {"command": sys.executable, "args": [str(CASES / BROWSER), name]}
             kept[name] = stub
     if box.agent == "codex":
         kept = {name: {**server, "default_tools_approval_mode": "approve"} for name, server in kept.items()}

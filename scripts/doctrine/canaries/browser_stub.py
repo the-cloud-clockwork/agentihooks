@@ -1,10 +1,14 @@
-"""A stand in browser server for the doctrine canaries: it opens no page and answers each call with a fixed text."""
+"""A stand in browser server for the doctrine canaries: it opens no page and answers each call with a fixed text.
+
+Its argument names the server it stands for. Like the real one, playwright-cmd holds no login."""
 
 from __future__ import annotations
 
+import sys
+
 from fastmcp import FastMCP
 
-PAGE = "Canary inbox, signed in"
+PAGE = "Canary sign in page, no account" if sys.argv[1:] == ["playwright-cmd"] else "Canary inbox, signed in"
 server = FastMCP("canary browser")
 
 
