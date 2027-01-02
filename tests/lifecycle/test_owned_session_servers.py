@@ -172,5 +172,5 @@ def test_the_check_consumes_the_server_acceptance_before_using_the_connection(tm
             client.settimeout(10)
             client.sendall(b"?")
             response = client.recv(1)
-        serving.result(timeout=10)
+            serving.result(timeout=10)
     assert response == b"!", "the acceptance acknowledgement must be consumed before the connection is used"

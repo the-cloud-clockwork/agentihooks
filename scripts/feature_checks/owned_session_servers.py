@@ -27,6 +27,7 @@ else:
 ready.touch()
 while True:
     with listener.accept()[0] as client:
+        client.sendall(b"\\x00")
         client.recv(1)
 """
 
@@ -44,9 +45,17 @@ time.sleep(120)
 def connected(root: Path, name: str, kind: str) -> socket.socket:
     if kind in UNIX_KINDS:
         client = socket.socket(socket.AF_UNIX)
+        client.settimeout(10)
         client.connect(str(root / f"{name}.sock"))
+    else:
+        client = socket.create_connection(("127.0.0.1", int((root / f"{name}.port").read_text())), timeout=10)
+    try:
+        if client.recv(1) != b"\x00":
+            raise RuntimeError("the planted server did not acknowledge its accepted client")
         return client
-    return socket.create_connection(("127.0.0.1", int((root / f"{name}.port").read_text())), timeout=10)
+    except BaseException:
+        client.close()
+        raise
 
 
 def ended(root: Path, kind: str) -> bool:
