@@ -207,3 +207,73 @@ def test_git_failure_is_logged_outside_the_parent_hook_process(home: Path, monke
     record = json.loads((home / "refusals" / f"{SID}.jsonl").read_text())
     assert record["step"] == "allowed"
     assert record["text"] == "master shell decision failed open: OSError"
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "printf x > tracked.txt",
+        "echo a > /tmp/a-note; sed -i s/one/two/ tracked.txt",
+        "sed -i s/one/two/ tracked.txt 2>/dev/null",
+        "sed -i s/one/two/ tracked.txt > /dev/null 2>&1",
+        "echo a > ~/note.txt && sed -i s/one/two/ tracked.txt",
+        "echo a > /nope/x; sed -i s/one/two/ tracked.txt",
+        "echo a > $SOMEWHERE; sed -i s/one/two/ tracked.txt",
+        "echo x | tee tracked.txt",
+        "cd src && sed -i s/one/two/ a.py",
+        "printf x > {home}/repo/tracked.txt",
+        "printf x > {home}/scratchpad/link",
+        "rm tracked.txt",
+        "rm -r src",
+        "mv tracked.txt ../gone.txt",
+        "cp /etc/hostname tracked.txt",
+        "ls\nsed -i s/one/two/ tracked.txt",
+        "F=tracked.txt; echo y | tee $F",
+    ],
+)
+def test_front_door_tracked_write_cases(home: Path, command: str) -> None:
+    source = home / "repo/src"
+    source.mkdir()
+    (source / "a.py").write_text("one\n")
+    subprocess.run(["git", "-C", str(home / "repo"), "add", "src/a.py"], check=True)
+    scratch = home / "scratchpad"
+    scratch.mkdir()
+    (scratch / "link").symlink_to(home / "repo/tracked.txt")
+    assert no_code_edits.deny_reason(payload(home, command.format(home=home)), "master", home)
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat tracked.txt && git diff",
+        "echo a > ~/scratchpad/n.md",
+        "ls > /dev/null 2>&1",
+        "echo a > /tmp/a-note",
+        "mkdir -p src",
+        "echo a > new.txt",
+        "echo a > tracked.txt 'broken quote",
+    ],
+)
+def test_front_door_open_shell_cases(home: Path, command: str) -> None:
+    source = home / "repo/src"
+    source.mkdir()
+    (source / "a.py").write_text("one\n")
+    subprocess.run(["git", "-C", str(home / "repo"), "add", "src/a.py"], check=True)
+    assert no_code_edits.deny_reason(payload(home, command), "master", home) == ""
+
+
+@pytest.mark.feature("master-and-slave-refuse-shell-writes")
+@pytest.mark.parametrize("error", [OSError("git unavailable"), subprocess.TimeoutExpired("git", 2)])
+def test_a_failed_target_does_not_skip_the_next_target(
+    home: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def judged(path: Path) -> bool:
+        if path.name == "outside.txt":
+            raise error
+        return path.name == "tracked.txt"
+
+    monkeypatch.setattr(no_code_edits, "_tracked", judged)
+    reason = no_code_edits.deny_reason(payload(home, "echo a > ../outside.txt; echo b > tracked.txt"), "master", home)
+    assert "tracked repository path" in reason

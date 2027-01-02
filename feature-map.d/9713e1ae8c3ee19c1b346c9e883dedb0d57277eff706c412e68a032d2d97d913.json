@@ -18,6 +18,9 @@
     "tests/profiles/test_master_shell_writes.py::test_git_errors_leave_reads_and_writes_open",
     "tests/profiles/test_master_shell_writes.py::test_making_an_existing_folder_does_not_count_as_writing_its_tracked_files",
     "tests/profiles/test_master_shell_writes.py::test_the_master_profile_holds_for_slave_and_standalone_sessions",
-    "tests/profiles/test_master_shell_writes.py::test_git_failure_is_logged_outside_the_parent_hook_process"
+    "tests/profiles/test_master_shell_writes.py::test_git_failure_is_logged_outside_the_parent_hook_process",
+    "tests/profiles/test_master_shell_writes.py::test_front_door_tracked_write_cases",
+    "tests/profiles/test_master_shell_writes.py::test_front_door_open_shell_cases",
+    "tests/profiles/test_master_shell_writes.py::test_a_failed_target_does_not_skip_the_next_target"
   ]
 }
