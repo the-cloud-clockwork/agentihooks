@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import socket
 import subprocess
 import sys
@@ -13,13 +14,15 @@ from scripts.feature_checks.owned_leftover import ROOT, drained, logged, plant, 
 UNIX_KINDS = ("codex-app-server", "herdr-session")
 CHECKED = ("tool-server", "codex-app-server")
 SERVER = """
-import ctypes, pathlib, socket, sys
+import ctypes, os, pathlib, socket, sys
 ready, name = pathlib.Path(sys.argv[1]), sys.argv[2]
 if name.startswith("codex"):
     ctypes.CDLL(None).prctl(15, b"codex", 0, 0, 0)
 if name.startswith(("codex", "herdr")):
     listener = socket.socket(socket.AF_UNIX)
-    listener.bind(str(ready.with_suffix(".sock")))
+    folder = os.open(ready.parent, os.O_DIRECTORY)
+    listener.bind(f"/proc/{os.getpid()}/fd/{folder}/{ready.stem}.sock")
+    os.close(folder)
     listener.listen()
 else:
     listener = socket.create_server(("127.0.0.1", 0))
@@ -46,7 +49,11 @@ def connected(root: Path, name: str, kind: str) -> socket.socket:
     if kind in UNIX_KINDS:
         client = socket.socket(socket.AF_UNIX)
         client.settimeout(10)
-        client.connect(str(root / f"{name}.sock"))
+        folder = os.open(root, os.O_DIRECTORY)
+        try:
+            client.connect(f"/proc/self/fd/{folder}/{name}.sock")
+        finally:
+            os.close(folder)
     else:
         client = socket.create_connection(("127.0.0.1", int((root / f"{name}.port").read_text())), timeout=10)
     try:

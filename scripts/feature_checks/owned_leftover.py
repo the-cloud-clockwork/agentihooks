@@ -7,12 +7,12 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from hooks.lifecycle import owned
+from hooks.lifecycle import owned, owned_unix
 from hooks.lifecycle.liveness import take_snapshot
 from hooks.lifecycle.owned_records import record_process
 from hooks.proc import find
@@ -71,9 +71,29 @@ def running(pid: int) -> bool:
     return row is not None and row.state != "Z"
 
 
+def readable(view: Path, pids: Iterable[int]) -> Path:
+    """Fill view with the processes whose descriptors the kernel shows this check. A CI lab worker runs several test
+    runs at once under one user, and their hidden processes would answer for the planted ones too."""
+    (view / "sys").symlink_to("/proc/sys")
+    for pid in pids:
+        process = Path("/proc") / str(pid)
+        try:
+            owned_unix.descriptor_links(process / "fd")
+        except PermissionError:
+            continue
+        except OSError:
+            pass
+        (view / str(pid)).symlink_to(process)
+    return view
+
+
 def swept(root: Path, later: float) -> dict[int, dict[str, Any]]:
     snap = take_snapshot()
-    report = owned.sweep_owned(replace(snap, uptime=snap.uptime + later), root, act=True)
+    with tempfile.TemporaryDirectory() as folder:
+        view = readable(Path(folder), snap.table)
+        table = {pid: process for pid, process in snap.table.items() if (view / str(pid)).is_symlink()}
+        seen = replace(snap, uptime=snap.uptime + later, table=table)
+        report = owned.sweep_owned(seen, root, act=True, proc=view)
     return {row["identity"]["pid"]: row for row in report["records"]}
 
 
