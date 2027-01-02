@@ -1171,7 +1171,9 @@ def test_feature_tests_and_charts_have_runner_classes():
         "semgrep.yml/charts",
         "semgrep.yml/feature-tests",
         "semgrep.yml/gates",
+        "semgrep.yml/gates-again",
         "semgrep.yml/scan",
+        "semgrep.yml/scan-again",
     }
 
 
@@ -1184,7 +1186,9 @@ def test_exactly_one_step_per_ratchet_grades_against_the_base():
     ]
     assert [(job, step["name"]) for job, step in ratchets] == [
         ("scan", PARALLEL),
+        ("scan-again", PARALLEL),
         ("gates", "New test waits keep a bound of ten seconds or more"),
+        ("gates-again", "New test waits keep a bound of ten seconds or more"),
         ("charts", "Guard rules hold on their fixtures and at their computed floors"),
     ]
     assert all(not {"if", "continue-on-error"} & set(step) for _, step in ratchets)
