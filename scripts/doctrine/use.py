@@ -21,6 +21,8 @@ from typing import Any, cast
 import tree_sitter_javascript
 from tree_sitter import Language, Node, Parser
 
+from hooks.observability.transcript import record_id
+
 SERVER = "agentihooks"
 OWN_READER = re.compile(r"doctrine_(?!reload$)\w+|resource_(?:list|read)|prompt_get")
 OWN_COMMAND = re.compile(r"\bagentihooks\s+doctrine\s+(read|index|lookup)\b")
@@ -38,6 +40,7 @@ PATTERNS = (
     "projects/*/*/subagents/*.jsonl",
     "sessions/*/*/*/rollout-*.jsonl",
     "accounts/*/sessions/*/*/*/rollout-*.jsonl",
+    "archived_sessions/rollout-*.jsonl",
 )
 UNREAD = "_unread"
 Call = tuple[str, dict[str, Any]]
@@ -299,7 +302,6 @@ def transcripts(roots: Iterable[Path], since: datetime) -> list[Path]:
             continue
         try:
             found.update(path.resolve() for pattern in PATTERNS for path in root.glob(f"**/{pattern}"))
-            found.update(path.resolve() for path in root.glob("archived_sessions/rollout-*.jsonl"))
         except OSError:
             found.add(root.resolve())
     return sorted(found)
@@ -309,9 +311,45 @@ def _unknown_start(path: Path) -> bool:
     return any(True for row in _rows(path) for _ in _calls(row))
 
 
+def _session(path: Path) -> str:
+    for row in _rows(path):
+        if row.get("type") == "session_meta" and (native := _mapping(row.get("payload")).get("id")):
+            return f"codex:{native}"
+        if native := row.get("sessionId"):
+            return f"claude:{native}"
+    return str(path)
+
+
+def _file_calls(path: Path, stream: str, seen: set[tuple[str, str, int]]) -> Iterator[tuple[int, list[Call]]]:
+    occurrences: Counter[str] = Counter()
+    for line, row in enumerate(_rows(path), 1):
+        calls = list(_calls(row))
+        if not calls:
+            continue
+        identity = record_id(row)
+        occurrences[identity] += 1
+        key = (stream, identity, occurrences[identity])
+        if key in seen:
+            continue
+        seen.add(key)
+        yield line, calls
+
+
+def _tally(calls: dict[str, Counter[str]], parsed: list[Call]) -> set[str]:
+    reasons: set[str] = set()
+    for name, arguments in parsed:
+        if name == UNREAD:
+            reasons.add(str(arguments.get("reason", "invalid record")))
+        else:
+            for component, tool in _components(name, arguments):
+                calls[component][tool] += 1
+    return reasons
+
+
 def count(paths: Iterable[Path], since: datetime) -> dict[str, Any]:
     calls: dict[str, Counter[str]] = {key: Counter() for key in ("old", "resources", "templates", "prompts")}
-    sessions = 0
+    sessions: set[str] = set()
+    seen: set[tuple[str, str, int]] = set()
     unread: list[dict[str, Any]] = []
     for path in paths:
         started = _started(path)
@@ -321,15 +359,13 @@ def count(paths: Iterable[Path], since: datetime) -> dict[str, Any]:
             continue
         if started < since:
             continue
-        sessions += path.parent.name != SUBAGENTS
-        for line, row in enumerate(_rows(path), 1):
-            reasons: set[str] = set()
-            for name, arguments in _calls(row):
-                if name == UNREAD:
-                    reasons.add(str(arguments.get("reason", "invalid record")))
-                else:
-                    for component, tool in _components(name, arguments):
-                        calls[component][tool] += 1
+        session = _session(path)
+        sidechain = path.parent.name == SUBAGENTS
+        if not sidechain:
+            sessions.add(session)
+        stream = f"{session}:{path.stem}" if sidechain else session
+        for line, parsed in _file_calls(path, stream, seen):
+            reasons = _tally(calls, parsed)
             if reasons:
                 unread.append({"file": str(path), "row": line, "reason": ", ".join(sorted(reasons))})
     totals = {key: sum(counter.values()) for key, counter in calls.items()}
@@ -337,7 +373,7 @@ def count(paths: Iterable[Path], since: datetime) -> dict[str, Any]:
     share = {key: round(100 * total / every, 1) if every else 0.0 for key, total in totals.items()}
     return {
         "since": since.isoformat(),
-        "sessions": sessions,
+        "sessions": len(sessions),
         "unread": len(unread),
         "unread_rows": unread,
         "calls": {key: dict(sorted(counter.items())) for key, counter in calls.items()},
