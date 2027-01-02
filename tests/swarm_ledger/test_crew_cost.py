@@ -1,3 +1,5 @@
+import pytest
+
 from scripts.swarm import naming
 from scripts.swarm_ledger import ledger_gate
 
@@ -18,11 +20,11 @@ def test_unhandled_for_resolves_the_name_once_however_many_events(monkeypatch):
     assert len(calls) == 2
 
 
-def test_crew_finds_each_event_owner_once_for_every_member(monkeypatch):
+def test_crew_finds_each_event_owner_once_for_every_member(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(naming, "resolve_names", lambda names: {name: name for name in names})
     looked = []
     owner = ledger_gate.owner
-    monkeypatch.setattr(ledger_gate, "owner", lambda event, *args: looked.append(event["rev"]) or owner(event, *args))
+    monkeypatch.setattr(ledger_gate, "owner", lambda event, *args, **kwargs: looked.append(event["rev"]) or owner(event, *args, **kwargs))
     members = {f"eng{n}": {"handled_rev": 0} for n in range(5)}
     members["eng4"]["handled_rev"] = 2
     events = [

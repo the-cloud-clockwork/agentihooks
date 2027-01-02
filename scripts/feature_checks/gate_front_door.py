@@ -1,6 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 
@@ -33,9 +33,9 @@ def _matches(folder: Path, names: tuple[str, ...], occupant: str, client: Mock) 
             )
             if state is None:
                 return False
-            found = [event["rev"] for event in ledger_gate.unhandled_for(state["_meta"], name)]
+            found = [event["rev"] for event in cast(Any, ledger_gate).unhandled_for(state["_meta"], name)]
             if found != expected or client.hgetall.call_args_list != [
-                ((SeatRegistry(client).key(front_door.seat("front-door-proof")),), {})
+                ((cast(Any, SeatRegistry(client)).key(front_door.seat("front-door-proof")),), {})
             ]:
                 return False
     return True
@@ -44,7 +44,6 @@ def _matches(folder: Path, names: tuple[str, ...], occupant: str, client: Mock) 
 def holds() -> bool:
     from scripts.swarm import naming, store
     from scripts.swarm_ledger import composition, storage
-    from scripts.swarm_ledger.repository import sqlite
 
     composition.wire()
     names = tuple(naming.build("master", "abcdef", number) for number in (1, 2, 3)) + (
@@ -57,9 +56,9 @@ def holds() -> bool:
     with (
         TemporaryDirectory(prefix="agentihooks-front-door-proof-") as temporary,
         patch.object(storage, "shared", return_value=None),
-        patch.object(storage, "store", side_effect=lambda directory: directory),
         patch.object(store, "shared_client", return_value=client),
     ):
         folder = Path(temporary)
-        sqlite.SQLiteLedgerRepository(folder / sqlite.DATABASE).import_document("front-door-proof", _document(names))
+        repository = cast(Any, storage.build(folder / storage.DATABASE))
+        repository.import_document("front-door-proof", _document(names))
         return all(_matches(folder, names, occupant, client) for occupant in (names[2], "", names[1], names[4]))
