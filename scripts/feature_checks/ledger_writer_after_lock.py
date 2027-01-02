@@ -23,7 +23,8 @@ def probe() -> bool:
         repo, other = (cast(Any, storage.build(path)) for _ in range(2))
         repo.create(SLUG, {"title": "Probe", "phases": [{"title": "Proof", "description": "d"}]}, size="swarm")
         repo._prepare(SLUG)
-        binding, seen, base = tracked.bound, [], other.generation(SLUG)
+        binding, base = tracked.bound, other.generation(SLUG)
+        seen: list[tuple[bool, bool]] = []
 
         def observed(fragment: Any) -> object:
             seen.append((repo.domain.LOCK.locked(), other.generation(SLUG) > base))
