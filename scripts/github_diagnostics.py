@@ -68,4 +68,4 @@ def read(path: str, agent: str, cached_only: bool, command: list[str], env: dict
 
     if "/logs" in path:
         return github_reads.job_log(path, fetch)
-    return github_reads.snapshot(path, time.time(), lambda: {"body": fetch()})["body"]
+    return str(github_reads.snapshot(path, time.time(), lambda: {"body": fetch()})["body"])
