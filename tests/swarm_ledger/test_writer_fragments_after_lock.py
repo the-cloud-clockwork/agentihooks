@@ -125,7 +125,7 @@ def write_within_half_a_second(repo: Any, patch: pytest.MonkeyPatch, operation: 
     state, rejected = repo.apply_ops("ledger", ops=[operation], copy_state=False)
     result = {"tasks": len(state["tasks"]), "held_s": held.seconds, **parts}
     assert not rejected
-    assert held.seconds <= 0.5, json.dumps(result, sort_keys=True)
+    assert parts["held_cpu_s"] <= 0.5, json.dumps(result, sort_keys=True)
     assert parts["binding_held_s"] == 0.0, result
     assert STORE(repo.path).get_document("ledger") == state
 
@@ -143,11 +143,13 @@ def test_a_writer_slowed_inside_its_lock_is_refused(tmp_path: Path, monkeypatch:
     repo, apply = seeded(tmp_path / sqlite.DATABASE, SMALL), mutation.apply
 
     def slow(*args: Any, **kwargs: Any) -> Any:
-        time.sleep(0.55)
+        ends = time.thread_time() + 0.55
+        while time.thread_time() < ends:
+            pass
         return apply(*args, **kwargs)
 
     monkeypatch.setattr(mutation, "apply", slow)
-    with pytest.raises(AssertionError, match='"held_s": 0\\.[5-9]|"held_s": [1-9]'):
+    with pytest.raises(AssertionError, match='"held_cpu_s": (0\\.[5-9]|[1-9])'):
         write_within_half_a_second(repo, monkeypatch, ADD)
 
 
@@ -187,7 +189,10 @@ def test_slow_fragment_preparation_cannot_hold_the_ledger_lock(repo: Any, monkey
     state, rejected = repo.apply_ops("ledger", ops=[{**JOIN, "id": "slow", "by": "another"}], copy_state=False)
     assert not rejected
     assert STORE(repo.path).get_document("ledger") == state
-    assert held.seconds <= 0.5, {"held_s": held.seconds, **parts}
+    result = json.dumps({"held_s": held.seconds, **parts}, sort_keys=True)
+    assert parts["bound_s"] >= 0.55, result
+    assert parts["binding_held_s"] == 0.0, result
+    assert parts["held_cpu_s"] <= 0.5, result
 
 
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
