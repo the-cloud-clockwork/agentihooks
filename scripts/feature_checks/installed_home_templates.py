@@ -23,36 +23,41 @@ async def inspect(root: Path) -> bool:
     from hooks.mcp import build_server
     from hooks.mcp._session import set_env_fallback_allowed
 
+    state = profile_chain.state_path()
+    if state.parent.resolve() != root.parent.resolve():
+        return False
     bundle = root.parent / "bundle"
     os.environ["AGENTIHOOKS_BUNDLE_PATH"] = str(bundle)
-    for profile in ("installed", "other"):
+    homes = {"first": root, "second": root.parent / "other"}
+    for profile, folder in homes.items():
         templates = bundle / "profiles" / profile / "templates" / "ci"
         templates.mkdir(parents=True)
         (templates / f"{profile}.md").write_text(f"content for {profile}\n")
-    (home(root, "installed") / profile_chain.RENDER_STAMP).unlink()
-    record = {"path": str(root), "profile": "installed"}
-    profile_chain.state_path().write_text(json.dumps({"targets": {"global": {"claude": record}}}))
+        (home(folder, profile) / profile_chain.RENDER_STAMP).unlink()
+    records = {
+        target: {"path": str(folder), "profile": profile}
+        for target, (profile, folder) in zip(("claude", "codex"), homes.items())
+    }
+    state.write_text(json.dumps({"targets": {"global": records}}))
     set_env_fallback_allowed(False)
-    connection = cast(
-        AbstractAsyncContextManager[Client[Any]],
-        asgi_client(
-            build_server(["doctrine", "disclosure"]),
-            headers={"x-agentihooks-claude-config-dir": str(root)},
-            cache=False,
-        ),
-    )
-    async with connection as client:
-        listed = {str(row.uri) for row in await client.list_resources()}
-        if not {"template://index", "template://ci/installed"} <= listed or "template://ci/other" in listed:
-            return False
-        index = await client.read_resource("template://index")
-        names = {row["id"] for row in json.loads("".join(getattr(row, "text", "") for row in index))}
-        own = await client.read_resource("template://ci/installed")
-        return (
-            "ci/installed" in names
-            and "ci/other" not in names
-            and "".join(getattr(row, "text", "") for row in own) == "content for installed\n"
+    server = build_server(["doctrine", "disclosure"])
+    for profile, other in (("first", "second"), ("second", "first")):
+        connection = cast(
+            AbstractAsyncContextManager[Client[Any]],
+            asgi_client(server, headers={"x-agentihooks-claude-config-dir": str(homes[profile])}, cache=False),
         )
+        async with connection as client:
+            listed = {str(row.uri) for row in await client.list_resources()}
+            if not {"template://index", f"template://ci/{profile}"} <= listed or f"template://ci/{other}" in listed:
+                return False
+            index = await client.read_resource("template://index")
+            names = {row["id"] for row in json.loads("".join(getattr(row, "text", "") for row in index))}
+            if f"ci/{profile}" not in names or f"ci/{other}" in names:
+                return False
+            own = await client.read_resource(f"template://ci/{profile}")
+            if "".join(getattr(row, "text", "") for row in own) != f"content for {profile}\n":
+                return False
+    return True
 
 
 def probe(root: Path) -> bool:
