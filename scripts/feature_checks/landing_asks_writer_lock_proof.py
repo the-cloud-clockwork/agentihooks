@@ -63,7 +63,7 @@ def _scenario(folder: Path) -> bool:
     _commit(root, "scripts/input.txt", "base\n")
     _git(root, "push", "-q", "origin", "HEAD:dev")
     session = {**os.environ, "CLAUDE_CODE_SESSION_ID": str(uuid4())}
-    branch, slug = naming.worktree(session), naming.small_slug(session)
+    branch = slug = naming.session_base(session)
     _git(root, "checkout", "-qb", branch)
     with (
         patch.object(landing, "_asked", return_value=None),

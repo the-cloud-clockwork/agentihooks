@@ -51,7 +51,8 @@ def _proof(
 
 def require(root: Path, base: str) -> None:
     existed = (
-        subprocess.run(["git", "cat-file", "-e", f"{base}:{REGISTRY}"], cwd=root, capture_output=True).returncode == 0
+        subprocess.run(["git", "-C", str(root), "cat-file", "-e", f"{base}:{REGISTRY}"], capture_output=True).returncode
+        == 0
     )
     if not existed and not (root / REGISTRY).is_file():
         return
