@@ -355,15 +355,18 @@ def discover(
     """Return one StaticGate per gate step of the static jobs of a workflow, in job and step order.
 
     reusable maps a workflow file name to its parsed workflow, as scripts.ci_wiring.load returns it. A job of a
-    called workflow that calls another workflow has no steps of its own here; ci_only names it.
+    called workflow that calls another workflow has no steps of its own here; ci_only names it. A job whose steps
+    equal those of an earlier job of its workflow is that job run once more and lists no gate.
     """
     jobs: dict[str, Any] = yaml.safe_load(workflow_text)["jobs"]
     gates: dict[str, StaticGate] = {}
     for job in (job for job in STATIC_JOBS if job in jobs):
+        listed: list[Any] = []
         for label, body in _jobs(job, jobs[job], reusable or {}):
-            if "uses" in body:
+            if "uses" in body or body.get("steps", ()) in listed:
                 continue
             steps, held = body.get("steps", ()), _matrix(body)
+            listed.append(steps)
             for index, step in enumerate(steps):
                 found = _workers(label, step, registry or {}, steps[:index], held)
                 single = None if found else _gate(label, step, registry or {}, steps[:index], held)

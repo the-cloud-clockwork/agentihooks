@@ -26,7 +26,11 @@ jobs:
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
-    steps:
+      RUN_AGAIN: "true"
+    outputs:
+      own: ${{ steps.scans.outputs.own }}
+      baseline: ${{ steps.scans.outputs.baseline }}
+    steps: &scan-steps
       - uses: actions/checkout@v4
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
@@ -82,6 +86,7 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Scan own rules and new findings in parallel
+        id: scans
         timeout-minutes: 9
         env:
           MODES: ${{ matrix.scan }}
@@ -94,6 +99,24 @@ jobs:
           WORKER_GRACE: "5"
         run: exec bash .github/scripts/semgrep-parallel.sh parallel
 
+  scan-again:
+    needs: [scan]
+    if: ${{ needs.scan.outputs.own == 'true' || needs.scan.outputs.baseline == 'true' }}
+    concurrency:
+      group: ${{ github.workflow == 'Semgrep' && format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') || format('semgrep-scan-again-{0}', github.run_id) }}
+      queue: ${{ github.workflow == 'Semgrep' && 'max' || 'single' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        scan: ${{ fromJSON(needs.scan.outputs.own != 'true' && '["baseline"]' || needs.scan.outputs.baseline != 'true' && '["own"]' || '["own", "baseline"]') }}
+    env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
+    steps: *scan-steps
+
   gates:
     concurrency:
       group: ${{ github.workflow == 'Semgrep' && format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') || format('semgrep-gates-{0}', github.run_id) }}
@@ -104,7 +127,10 @@ jobs:
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
-    steps:
+      RUN_AGAIN: "true"
+    outputs:
+      late: ${{ steps.guarded.outputs.late }}
+    steps: &gates-steps
       - uses: actions/checkout@v4
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
@@ -152,13 +178,16 @@ jobs:
         run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"
 
       - name: Shared Thread and outage scans run concurrently
+        id: guarded
         env:
+          WORKER_SECONDS: "420"
+          WORKER_GRACE: "5"
           BASE: ${{ inputs.base }}
           RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-server-close-leaves-request-threads.yml .semgrep-incidents/package-copy-takes-the-python-cache.yml .semgrep-incidents/module-constant-assigned-twice.yml .semgrep-incidents/terminal-size-stub-refuses-fallback.yml .semgrep-incidents/supervision-clock-replaced-process-wide.yml
         run: exec bash .github/scripts/semgrep-guarded.sh parallel
 
       - name: Retain every shared Thread patch identity
-        if: always()
+        if: ${{ always() && steps.guarded.outputs.late != 'true' }}
         uses: ./.github/actions/retry-upload
         with:
           name: shared-thread-patches
@@ -268,6 +297,20 @@ jobs:
           if grown:
               sys.exit("\n".join(grown))
           PY
+
+  gates-again:
+    needs: [gates]
+    if: ${{ needs.gates.outputs.late == 'true' }}
+    concurrency:
+      group: ${{ github.workflow == 'Semgrep' && format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') || format('semgrep-gates-again-{0}', github.run_id) }}
+      queue: ${{ github.workflow == 'Semgrep' && 'max' || 'single' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
+    timeout-minutes: 9
+    env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
+    steps: *gates-steps
 
   feature-tests:
     concurrency:

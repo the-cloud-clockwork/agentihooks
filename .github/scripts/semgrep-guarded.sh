@@ -21,12 +21,28 @@ outage() {
   semgrep scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files "${args[@]}" tests
 }
 
+bounded() {
+  local code=0
+  timeout --kill-after="${WORKER_GRACE:-5}" "${WORKER_SECONDS:-420}" bash "$1" "$2" || code=$?
+  echo "$code" > "$RUNNER_TEMP/guarded-$2.code"
+  return "$code"
+}
+
+only_out_of_time() {
+  local mode code outcome=1
+  for mode in thread outage; do
+    code="$(cat "$RUNNER_TEMP/guarded-$mode.code")"
+    if [[ "$code" == 124 ]]; then outcome=0; elif [[ "$code" != 0 ]]; then return 1; fi
+  done
+  return "$outcome"
+}
+
 parallel() {
   local mode pid status=0 started="$SECONDS" script
   local -a pids=()
   script="$(realpath "${BASH_SOURCE[0]}")"
   for mode in thread outage; do
-    bash "$script" "$mode" > "$RUNNER_TEMP/guarded-$mode.log" 2>&1 &
+    bounded "$script" "$mode" > "$RUNNER_TEMP/guarded-$mode.log" 2>&1 &
     pids+=("$!")
   done
   for pid in "${pids[@]}"; do
@@ -38,6 +54,11 @@ parallel() {
     echo "::endgroup::"
   done
   echo "guarded scans wall time: $((SECONDS - started)) s"
+  if [[ "$status" != 0 && "${RUN_AGAIN:-}" == true ]] && only_out_of_time; then
+    echo "::warning::A guarded scan ran out of time without a finding; it runs once more"
+    echo "late=true" >> "$GITHUB_OUTPUT"
+    status=0
+  fi
   return "$status"
 }
 
