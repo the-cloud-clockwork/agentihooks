@@ -138,9 +138,16 @@ def chain_layers(chain: str) -> list[Layer]:
     return layers + [Layer(name, path) for name, path in profile_chain.unlayered(dirs, [root for _, root in roots])]
 
 
-def home_layers(home: Path) -> list[Layer]:
+def home_chain(home: Path) -> list[str]:
+    """The chain a home was rendered for, else the one the installer recorded for it."""
+    if rendered := profile_chain.rendered_chain(home):
+        return rendered
     state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
-    return chain_layers(",".join(profile_chain.rendered_chain(home)) or _installed_chain(home, state))
+    return [name.strip() for name in _installed_chain(home, state).split(",") if name.strip()]
+
+
+def home_layers(home: Path) -> list[Layer]:
+    return chain_layers(",".join(home_chain(home)))
 
 
 def _prose(text: str) -> str:
