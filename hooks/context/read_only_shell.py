@@ -1004,10 +1004,9 @@ def _known_word(word: str, values: dict[str, str]) -> str:
 
 def _known_command(command: str) -> str:
     tokens = list(_tokens(command))
-    if any(operator and any(char in text for char in "|&()") for operator, text in tokens):
-        return command
     values: dict[str, str] = {}
-    result = []
+    result: list[str] = []
+    certain = True
     words: list[str] = []
     for operator, text in [*tokens, (True, "")]:
         if not operator:
@@ -1018,10 +1017,12 @@ def _known_command(command: str) -> str:
         if literals and all(_assignment(word) for word in literals):
             for word in literals:
                 name, _, value = word.partition("=")
-                if _dynamic(value):
+                if not certain or _dynamic(value):
                     values.pop(name, None)
                 else:
                     values[name] = value
+        if any(char in text for char in "|&()"):
+            certain = False
         words.clear()
     return " ".join(result)
 
@@ -1030,6 +1031,8 @@ def _affected_files(words: list[str], base: Path | None) -> Iterator[tuple[str, 
     head = _name(words)
     operands = [word for word in words[1:] if not word.startswith("-")]
     for value in _write_targets(words):
+        if value in DEVICES:
+            continue
         target = _located(value, base)
         if target is None or not target.is_dir():
             yield value, target
@@ -1045,8 +1048,11 @@ def _affected_files(words: list[str], base: Path | None) -> Iterator[tuple[str, 
 
 
 def file_writes(command: str, cwd: Path | None) -> Iterator[tuple[str, Path | None]]:
+    shlex.split(strip_heredocs(command))
     for simple, words, base in _commands(_known_command(command), cwd):
         for value in simple.targets:
+            if value in DEVICES:
+                continue
             target = _located(value, base)
             if target is None or not target.is_dir():
                 yield value, target
