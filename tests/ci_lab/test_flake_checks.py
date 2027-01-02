@@ -11,7 +11,10 @@ import pytest
 from scripts.ci_lab import checks, flakes
 from scripts.ci_lab.objects import LocalObjects
 from tests import flake_budget
+from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_flakes import FIRST, NOW_S, SECOND, rows, stored
+
+lab = fixtures.lab
 
 
 def row(run: str = FIRST, at: float = NOW_S - 60) -> dict[str, str]:
@@ -120,10 +123,64 @@ def test_no_snapshot_is_a_plain_failure_without_a_report(tmp_path: Path) -> None
 
 
 @pytest.mark.feature("lab-flakes-check-transport")
+def test_reader_pages_checks_and_ignores_pending_or_old_carriers(tmp_path: Path) -> None:
+    paths: list[str] = []
+
+    def fetch(path: str) -> Any:
+        paths.append(path)
+        if "/check-runs?" not in path:
+            return [{"sha": "a" * 40}]
+        if path.endswith("page=1"):
+            return {"check_runs": [carrier([row(SECOND)], status="in_progress")] * 100}
+        return {"check_runs": [carrier([row()])]}
+
+    target = flakes.checks_export("owner/repo", "lab-app", NOW_S, tmp_path, fetch)
+    assert json.loads(target.read_text())["run"] == FIRST
+    assert len(paths) == 3
+
+
+@pytest.mark.feature("lab-flakes-check-transport")
+def test_reader_rejects_private_fields_and_naive_time_without_writing_a_report(tmp_path: Path) -> None:
+    for record in ({**row(), "tracebacks": "PRIVATE"}, {**row(), "at": "2027-01-02T00:00:00"}):
+        with pytest.raises(ValueError):
+            flakes.checks_export("owner/repo", "lab-app", NOW_S, tmp_path, fetcher({"a" * 40: [carrier([record])]}))
+        assert not list(tmp_path.glob("*.jsonl"))
+
+
+@pytest.mark.feature("lab-flakes-check-transport")
+def test_snapshot_read_failure_does_not_expose_provider_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail(*args: object) -> list[dict[str, str]]:
+        raise OSError("PRIVATE provider address and credential")
+
+    monkeypatch.setattr(flakes, "week", fail)
+    assert flakes.snapshot(LocalObjects(tmp_path)) is None
+    assert "PRIVATE" not in capsys.readouterr().out
+
+
+@pytest.mark.feature("lab-flakes-check-transport")
+def test_scheduler_attaches_snapshot_only_to_completed_required_output(
+    lab: Callable[..., fixtures.Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = fixtures.unit(1)
+    run = lab({fixtures.HEAD_A: fixtures.pull_plan({"lint": (item,)})})
+    run.push(fixtures.HEAD_A)
+    run.tick(0)
+    state = run.grade(fixtures.HEAD_A)
+    monkeypatch.setattr(flakes, "snapshot", lambda _: (row(),))
+    assert run.engine._output(state, "lint", "completed").flakes is None
+    assert run.engine._output(state, fixtures.scheduler.REQUIRED, "queued").flakes is None
+    assert run.engine._output(state, fixtures.scheduler.REQUIRED, "completed").flakes == (row(),)
+
+
+@pytest.mark.feature("lab-flakes-check-transport")
 def test_check_and_store_transport_count_one_run_and_do_not_renew_its_time(tmp_path: Path) -> None:
     reports = tmp_path / "reports" / "lab"
     reports.mkdir(parents=True)
-    (reports / "lab-flakes.jsonl").write_text(json.dumps({key: row()[key] for key in ("test", "run", "outcome")}) + "\n")
+    (reports / "lab-flakes.jsonl").write_text(
+        json.dumps({key: row()[key] for key in ("test", "run", "outcome")}) + "\n"
+    )
     flakes.checks_export("owner/repo", "lab-app", NOW_S, reports, fetcher({"a" * 40: [carrier([row()])]}))
     history, budget = tmp_path / "history", tmp_path / "budget"
     args = ["--history", str(history), "--reports", str(reports.parent), "--out", str(budget), "--now", str(NOW_S)]

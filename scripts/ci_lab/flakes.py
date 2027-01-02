@@ -53,7 +53,7 @@ def week(objects: Objects, clock_ms: Callable[[], int]) -> list[dict[str, str]]:
 def snapshot(objects: Objects, clock_ms: Callable[[], int] | None = None) -> tuple[dict[str, str], ...] | None:
     from time import time
 
-    from botocore.exceptions import BotoCoreError, ClientError
+    from botocore.exceptions import BotoCoreError, ClientError  # pyright: ignore[reportMissingTypeStubs]
 
     try:
         rows = week(objects, clock_ms or (lambda: int(time() * 1000)))
@@ -179,7 +179,7 @@ def declare(parser: argparse.ArgumentParser) -> None:
 
 
 def command(arguments: argparse.Namespace, environ: Mapping[str, str], now_s: float) -> int:
-    from botocore.exceptions import BotoCoreError, ClientError
+    from botocore.exceptions import BotoCoreError, ClientError  # pyright: ignore[reportMissingTypeStubs]
 
     if getattr(arguments, "github_repository", None):
         try:

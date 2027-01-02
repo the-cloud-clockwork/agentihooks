@@ -8530,6 +8530,10 @@
         "tests/ci_lab/test_flake_checks.py::test_reader_chooses_newest_trusted_snapshot_and_keeps_source_time",
         "tests/ci_lab/test_flake_checks.py::test_reader_uses_newest_check_not_listing_order_and_empty_snapshot_stops_fallback",
         "tests/ci_lab/test_flake_checks.py::test_no_snapshot_is_a_plain_failure_without_a_report",
+        "tests/ci_lab/test_flake_checks.py::test_reader_pages_checks_and_ignores_pending_or_old_carriers",
+        "tests/ci_lab/test_flake_checks.py::test_reader_rejects_private_fields_and_naive_time_without_writing_a_report",
+        "tests/ci_lab/test_flake_checks.py::test_snapshot_read_failure_does_not_expose_provider_text",
+        "tests/ci_lab/test_flake_checks.py::test_scheduler_attaches_snapshot_only_to_completed_required_output",
         "tests/ci_lab/test_flake_checks.py::test_check_and_store_transport_count_one_run_and_do_not_renew_its_time",
         "tests/test_flake_budget.py::test_the_job_reads_lab_checks_with_its_own_token_after_the_unchanged_store_export"
       ]
