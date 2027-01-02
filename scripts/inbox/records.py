@@ -31,6 +31,7 @@ from scripts.events.nats import publishes
 from scripts.events.nats_names import allows, publish_rights
 from scripts.events.record_names import CHECKS, token
 from scripts.inbox import record_waits, store_calls
+from scripts.swarm import hook_process
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
@@ -484,7 +485,7 @@ class Records:
                         "outcome": outcome,
                     }
                     logger = logging.getLogger(__name__)
-                    if logger.hasHandlers():
+                    if not hook_process.active and logger.hasHandlers():
                         logger.warning("record-listing-answer %s", json.dumps(report, separators=(",", ":")))
                     else:
                         from hooks.common import log

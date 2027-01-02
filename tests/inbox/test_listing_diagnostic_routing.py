@@ -12,6 +12,7 @@ from nats.errors import TimeoutError as BusTimeout
 from hooks import common
 from scripts.inbox import records
 from scripts.inbox.records import Record
+from scripts.swarm import hook_process
 from tests.inbox.test_records_wait import NEWEST, Clock, Connection, frozen, read
 
 pytestmark = pytest.mark.feature("record-listing-command-silence")
@@ -19,6 +20,7 @@ pytestmark = pytest.mark.feature("record-listing-command-silence")
 
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    monkeypatch.setattr(hook_process, "active", False)
     return frozen(monkeypatch)
 
 
@@ -154,7 +156,6 @@ def test_listing_diagnostic_stays_in_hook_log_during_guard_refusal(
     from hooks import hook_manager
     from hooks.context import claim_fence, swarm_pin
     from hooks.observability import token_monitor
-    from scripts.swarm import hook_process
 
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     monkeypatch.setattr(hook_process, "active", False)
