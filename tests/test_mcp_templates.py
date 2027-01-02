@@ -341,7 +341,8 @@ async def test_an_installed_home_lists_the_templates_of_its_recorded_chain_and_n
     installed = write_home(tmp_path / "installed", {"rule/one": "# One rule\n"})
     unknown = write_home(tmp_path / "unknown", {"rule/one": "# One rule\n"})
     record = {"path": str(installed), "profile": f"{callers[0].name}, {callers[1].name}"}
-    state = {"bundle": {"path": str(layers[1])}, "targets": {"global": {"claude": record}}}
+    rendered = {"path": str(role), "profile": callers[0].name}
+    state = {"bundle": {"path": str(layers[1])}, "targets": {"global": {"claude": record, "codex": rendered}}}
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     server = _production()
 
@@ -359,6 +360,8 @@ async def test_an_installed_home_lists_the_templates_of_its_recorded_chain_and_n
 
     async with caller(server, role) as client:
         assert _text(await client.read_resource("template://ci/engineer-only")) == "for the role\n"
+        with pytest.raises(Exception):
+            await client.read_resource(f"template://ci/{callers[0].name}")
 
     async with caller(server, unknown) as client:
         assert not any(str(row.uri).startswith("template://") for row in await client.list_resources())
