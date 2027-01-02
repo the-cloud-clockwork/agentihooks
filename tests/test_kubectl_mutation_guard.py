@@ -529,7 +529,11 @@ def test_an_unreadable_helm_command_without_a_deployment_passes(command: str) ->
 @pytest.mark.wall_clock
 @pytest.mark.feature("deploy-guard-reads-heredoc-text")
 def test_a_long_unreadable_helm_line_is_read_in_linear_time() -> None:
-    command = "helm x " * 8_000 + "'"
-    started = time.process_time()
-    assert guard._helm_deploys(command) is False
-    assert time.process_time() - started < 1
+    def taken(repeats: int) -> int:
+        command = "helm x " * repeats + "'"
+        started = time.thread_time_ns()
+        assert guard._helm_deploys(command) is False
+        return time.thread_time_ns() - started
+
+    pairs = [(taken(2_000), taken(8_000)) for _ in range(5)]
+    assert min(longer for _, longer in pairs) < 8 * min(shorter for shorter, _ in pairs)
