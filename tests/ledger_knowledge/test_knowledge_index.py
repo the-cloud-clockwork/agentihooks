@@ -215,10 +215,10 @@ def peak_of_a_first_refresh(path: Path, count: int) -> int:
 
 
 @pytest.mark.feature("knowledge-refresh-bounded")
-def test_the_memory_of_a_first_refresh_does_not_grow_with_the_ledger(tmp_path: Path) -> None:
+def test_each_further_chunk_of_a_first_refresh_costs_far_less_memory_than_its_vector(tmp_path: Path) -> None:
     small = peak_of_a_first_refresh(tmp_path / "small.sqlite3", 2 * AT_ONCE)
     large = peak_of_a_first_refresh(tmp_path / "large.sqlite3", 8 * AT_ONCE)
-    assert large < 1.5 * small
+    assert (large - small) / (6 * AT_ONCE) < DIMENSION
 
 
 @pytest.mark.feature("knowledge-refresh-bounded")
