@@ -33,6 +33,12 @@ def large(tmp_path_factory: pytest.TempPathFactory) -> Path:
     tasks = [{**CONTENT["tasks"][0], "title": f"task {index}"} for index in range(TASKS)]
     repo = STORE(path)
     assert repo.create("ledger", {**CONTENT, "tasks": tasks}, "swarm")
+    state = repo.get_document("ledger")
+    member = {"role": "member", "joined_at": 1, "last_seen": 1, "claims": [], "handled_rev": 1}
+    state["_meta"]["members"] = {f"agent-{index}": dict(member) for index in range(13000)}
+    state["_meta"]["join_history"] = {f"agent-{index}": [index + 1] for index in range(24000)}
+    state["_meta"]["stamps"] = {f"tasks/old-{index}": {"rev": 1, "at": 1, "by": "swarm"} for index in range(65000)}
+    repo.import_document("ledger", state, replace=True)
     repo.apply_ops("ledger", ops=[JOIN], copy_state=False)
     return path
 
