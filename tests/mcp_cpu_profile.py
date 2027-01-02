@@ -192,14 +192,12 @@ async def _client(url: str, home: str, session: str, warm: bool) -> None:
     headers = {"x-agentihooks-claude-config-dir": home, "x-agentihooks-session": session}
     async with Client(StreamableHttpTransport(url, headers=headers), cache=False) as client:
         if warm:
-            reply = await client.call_tool("doctrine_read", {"id": "rule/probe"})
-            assert not reply.is_error, reply
+            assert await client.read_resource("doctrine://docs/rule/probe")
             return
         started = time.monotonic()
         for index in range(60):
             await asyncio.sleep(max(0, started + index - time.monotonic()))
-            reply = await client.call_tool("doctrine_read", {"id": "rule/probe"})
-            assert not reply.is_error, reply
+            assert await client.read_resource("doctrine://docs/rule/probe")
     os.write(sys.stdout.fileno(), (json.dumps({"session": session, "calls": 60}) + "\n").encode())
 
 
@@ -469,7 +467,7 @@ def measure(folder: Path) -> dict[str, Any]:
         platform=platform.platform(),
         runner=os.environ.get("RUNNER_NAME", "unknown"),
         source=os.environ.get("GITHUB_SHA", "unknown"),
-        workload="Ten distinct homes and caller processes forked after shared SDK imports, one doctrine_read per session per second for sixty calls. Warm all homes before idle. Fresh transports per phase; client CPU excluded.",
+        workload="Ten distinct homes and caller processes forked after shared SDK imports, one read of a doctrine resource per session per second for sixty calls. Warm all homes before idle. Fresh transports per phase; client CPU excluded.",
         claims={
             "Real production serving entry measured with isolated homes": "confirmed",
             "Ten callers each completed sixty successful rule requests per run": "confirmed",
