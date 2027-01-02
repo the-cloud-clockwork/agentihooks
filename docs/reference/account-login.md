@@ -992,7 +992,8 @@ after a lost rotation response requires a fresh Codex login.
 A login that expired more than seven days ago is signed out by the same run, as
 `agentihooks codex logout` does it, once its renewal is refused with status 400
 or 401 or nothing can renew it, and the run prints a line that says so. An
-unreachable login server, a forced renewal or a newer copy in OpenBao removes
+unreachable login server, a forced renewal, a newer copy under any spelling of the
+name or a renewal key in OpenBao that nobody tried removes
 nothing. A machine that is not the refresh authority removes only its own
 copies, when it looks for newer logins in OpenBao.
 

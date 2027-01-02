@@ -68,5 +68,13 @@ def test_nothing_is_judged_while_no_hive_is_live(store: RedisStore) -> None:
 
 
 @pytest.mark.feature("balance-drift-finding")
-def test_status_asks_this_detector() -> None:
-    assert status.counted_leftovers is counted_leftovers
+def test_swarm_status_carries_the_finding(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm.store import SwarmConfig
+
+    store.create(SwarmConfig(SLUG, ".", 1, 0))
+    add(store, "one", account="ghost")
+    monkeypatch.setattr(status, "now_ms", lambda: NOW)
+
+    rows = status.findings(store, SLUG, store.config(SLUG), [], [])
+
+    assert [row["subject"] for row in rows if row["kind"] == counted_leftovers.KIND] == ["ghost"]

@@ -9,6 +9,6 @@
     "tests/swarm/test_health_counted_leftovers.py::test_a_record_the_sweep_left_on_a_gone_machine_is_reported",
     "tests/swarm/test_health_counted_leftovers.py::test_a_counted_account_without_a_login_in_any_live_hive_is_reported",
     "tests/swarm/test_health_counted_leftovers.py::test_nothing_is_judged_while_no_hive_is_live",
-    "tests/swarm/test_health_counted_leftovers.py::test_status_asks_this_detector"
+    "tests/swarm/test_health_counted_leftovers.py::test_swarm_status_carries_the_finding"
   ]
 }

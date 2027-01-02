@@ -15,6 +15,13 @@
     "tests/test_balance_living_logins.py::test_the_openbao_store_removes_its_refused_login_too",
     "tests/test_balance_living_logins.py::test_an_exported_token_nothing_can_renew_is_removed_after_seven_days",
     "tests/test_balance_living_logins.py::test_a_machine_that_renews_nothing_removes_its_own_copies_only",
-    "tests/test_balance_living_logins.py::test_a_machine_that_renews_nothing_keeps_a_login_inside_the_seven_days"
+    "tests/test_balance_living_logins.py::test_a_machine_that_renews_nothing_keeps_a_login_inside_the_seven_days",
+    "tests/test_codex_login_removal.py::test_an_expired_spelling_never_takes_the_living_one_along",
+    "tests/test_codex_login_removal.py::test_every_expired_spelling_leaves_together",
+    "tests/test_codex_login_removal.py::test_a_login_stays_while_openbao_holds_a_newer_one_or_cannot_be_read",
+    "tests/test_codex_login_removal.py::test_a_renewal_key_nobody_tried_keeps_the_login",
+    "tests/test_codex_login_removal.py::test_an_unauthorized_renewal_is_a_refusal_too",
+    "tests/test_codex_login_removal.py::test_the_slots_of_a_removed_login_empty_once_the_renewal_lock_is_free",
+    "tests/test_codex_login_removal.py::test_a_long_expired_duplicate_leaves_the_table_too"
   ]
 }

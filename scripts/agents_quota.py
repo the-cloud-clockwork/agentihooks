@@ -220,7 +220,9 @@ def duplicate_rows(environ: Mapping[str, str], sessions: dict[str, int], now: fl
     repeated = codex_router.duplicates(tokens, environ, now)
     shadowed = codex_router.shadows(tokens, environ)
     repeated = {**repeated, **{name: repeated.get(kept, kept) for name, kept in shadowed.items()}}
-    accounts = [codex_router.CodexAccount(name, f"{codex_router.CODEX_TOKEN_PREFIX}{name}") for name in repeated]
+    named = [codex_router.CodexAccount(name, f"{codex_router.CODEX_TOKEN_PREFIX}{name}") for name in repeated]
+    at = time.time() if now is None else now
+    accounts = [account for account in named if sessions.get(account.name) or not _gone(account, environ, at)]
     identities = fingerprints(accounts, environ)
     return [
         QuotaRow(
