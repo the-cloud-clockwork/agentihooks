@@ -57,6 +57,8 @@
     "tests/doctrine/test_canary_case.py::test_an_unknown_case_name_and_an_empty_folder_are_refused",
     "tests/doctrine/test_canary_case.py::test_the_master_leaves_the_project_file_alone_and_says_what_is_missing",
     "tests/doctrine/test_canary_case.py::test_a_profile_whose_role_forbids_the_edit_is_judged_by_its_own_refusal",
-    "tests/test_cli_doctrine.py::test_canary_forwards_its_options_and_exit_code"
+    "tests/test_cli_doctrine.py::test_canary_forwards_its_options_and_exit_code",
+    "tests/doctrine/test_canary.py::test_a_named_bundle_is_rendered_and_given_to_the_sandbox",
+    "tests/doctrine/test_canary.py::test_the_bundle_option_reaches_every_play_and_the_render_names_it"
   ]
 }
