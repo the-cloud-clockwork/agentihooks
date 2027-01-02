@@ -95,10 +95,10 @@ def test_registered_check_renders_each_bundle_profile_that_says_disclosure_on(
 def test_registered_check_renders_the_default_profile(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str
 ) -> None:
-    from scripts import install
+    from scripts.targets._common import _install_module
 
-    copytree(PACKAGE.parent / "default", tmp_path / "default")
-    monkeypatch.setattr(install, "PROFILES_DIR", tmp_path)
+    copytree(PACKAGE.parent / "default", tmp_path / "default", ignore=ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+    monkeypatch.setattr(_install_module(), "PROFILES_DIR", tmp_path)
     assert fresh_proof.CHECKS[CHECK]()
     source = tmp_path / "default" / "CLAUDE.md"
     source.write_text(f"{source.read_text()}\n{fault}\n")
