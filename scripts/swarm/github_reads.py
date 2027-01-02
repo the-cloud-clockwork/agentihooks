@@ -255,7 +255,12 @@ def _signed(command: list[str], options: dict[str, Any]) -> tuple[list[str], dic
 
 
 def rest(
-    caller: str, args: list[str], run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run, **options: Any
+    caller: str,
+    args: list[str],
+    run: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run,
+    *,
+    on_admitted: Callable[[], None] | None = None,
+    **options: Any,
 ) -> subprocess.CompletedProcess[Any]:
     from scripts import gh_audit, github_response
 
@@ -266,6 +271,8 @@ def rest(
     path = gh_audit.endpoint(_github.command(args)) if args[0] == "api" else None
     if path is None:
         with pool.limit("github"):
+            if on_admitted is not None:
+                on_admitted()
             signed, settings = _signed(_github.command(args), options)
             return run(signed, **settings)
     endpoint = next(word for word in args[1:] if word.split("?")[0].removeprefix("/") == path)
@@ -275,6 +282,8 @@ def rest(
     command = _github.command([*args, "--include"] if injected else args)
     try:
         with gh_audit.uncharged(), pool.limit("github"):
+            if on_admitted is not None:
+                on_admitted()
             signed, settings = _signed(command, options)
             result = run(signed, **settings)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
