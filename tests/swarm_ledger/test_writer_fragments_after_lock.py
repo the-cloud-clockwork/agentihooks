@@ -3,12 +3,14 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from scripts.swarm_ledger import request_metrics
 from scripts.swarm_ledger.repository import sqlite, tracked, writer_copy
 from tests.swarm_ledger.test_copy_before_lock import Held
 from tests.swarm_ledger.test_repository_outbox import CONTENT
@@ -50,8 +52,41 @@ def repo(large: Path) -> Iterator[Any]:
     yield STORE(large)
 
 
-def measured(patch: pytest.MonkeyPatch, target: Any, delay: float = 0.0) -> dict[str, float]:
+def phase_times(patch: pytest.MonkeyPatch, target: Any, repo: Any, result: dict[str, float]) -> None:
+    lock = type(repo.domain.LOCK.ledger("ledger"))
+    acquire, release, step = lock.acquire, lock.release, request_metrics.step
+    started_cpu = 0.0
+
+    def acquired(value: Any) -> bool:
+        nonlocal started_cpu
+        granted = acquire(value)
+        started_cpu = time.thread_time()
+        return bool(granted)
+
+    def released(value: Any) -> None:
+        result["held_cpu_s"] = time.thread_time() - started_cpu
+        release(value)
+
+    patch.setattr(lock, "acquire", acquired)
+    patch.setattr(lock, "release", released)
+
+    @contextmanager
+    def timed(name: str) -> Iterator[None]:
+        wall, cpu = time.perf_counter(), time.thread_time()
+        try:
+            with step(name):
+                yield
+        finally:
+            if target.holder == threading.get_ident():
+                result[f"{name}_wall_s"] = result.get(f"{name}_wall_s", 0.0) + time.perf_counter() - wall
+                result[f"{name}_cpu_s"] = result.get(f"{name}_cpu_s", 0.0) + time.thread_time() - cpu
+
+    patch.setattr(request_metrics, "step", timed)
+
+
+def measured(patch: pytest.MonkeyPatch, target: Any, repo: Any, delay: float = 0.0) -> dict[str, float]:
     result = {"document_s": 0.0, "detach_s": 0.0, "bound_s": 0.0, "binding_held_s": 0.0}
+    phase_times(patch, target, repo, result)
     for name in ("document", "detached", "bound"):
         module = tracked if name == "bound" else writer_copy
         original = getattr(module, name)
@@ -90,12 +125,12 @@ def test_current_size_writer_holds_under_half_a_second(
 ) -> None:
     repo._prepare("ledger")
     held = Held(monkeypatch, repo)
-    parts = measured(monkeypatch, held)
+    parts = measured(monkeypatch, held, repo)
     state, rejected = repo.apply_ops("ledger", ops=[operation], copy_state=False)
     result = {"tasks": TASKS, "held_s": held.seconds, **parts}
     assert not rejected
     assert STORE(repo.path).get_document("ledger") == state
-    assert held.seconds <= 0.5, result
+    assert held.seconds <= 0.5, json.dumps(result, sort_keys=True)
     assert parts["binding_held_s"] == 0.0, result
 
 
@@ -103,7 +138,7 @@ def test_current_size_writer_holds_under_half_a_second(
 def test_slow_fragment_preparation_cannot_hold_the_ledger_lock(repo: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     repo._prepare("ledger")
     held = Held(monkeypatch, repo)
-    parts = measured(monkeypatch, held, delay=0.55)
+    parts = measured(monkeypatch, held, repo, delay=0.55)
     state, rejected = repo.apply_ops("ledger", ops=[{**JOIN, "id": "slow", "by": "another"}], copy_state=False)
     assert not rejected
     assert STORE(repo.path).get_document("ledger") == state
