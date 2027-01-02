@@ -6,7 +6,6 @@ from typing import Any, cast
 import yaml
 
 from hooks.doctrine import layers, loader
-from hooks.doctrine.schema import DoctrineError
 from scripts.doctrine import compile as compiler
 from scripts.profiles.compiled import build, start_text
 from scripts.profiles.doctrine import KEY, switch
@@ -38,17 +37,22 @@ def _package_homes() -> Iterator[compiler.Compiled]:
 
 
 def _profile_homes() -> Iterator[compiler.Compiled]:
-    """The start of the default profile and of each profile of the linked bundle whose own file says disclosure on."""
+    """The start of the default profile and of each profile of the linked bundle whose own file says disclosure on.
+    A finished start above the renderer's limit raises ValueError."""
+    from scripts.instruction_register import operator_rules
     from scripts.profiles import render
 
     private = cast(Any, render)
     bundle = cast(Path | None, private._bundle())
+    lapsed = operator_rules.lapsed(bundle)
     cards = [private._install_module().PROFILES_DIR / "default" / "profile.yml"]
     cards += sorted((bundle / "profiles").glob("*/profile.yml")) if bundle else []
     for card in cards:
         if switch(cast(dict[str, object], yaml.safe_load(card.read_text()) or {}).get(KEY)):
             chain = private._chain(card.parent.name)
-            yield build(private._origins(bundle, chain), chain)
+            home = build(private._origins(bundle, chain), chain)
+            render.finished(card.parent.name, start_text(home, (render.HEADER, render.FOOTER)), lapsed, switched=True)
+            yield home
 
 
 def holds() -> bool:
@@ -56,5 +60,5 @@ def holds() -> bool:
         return False
     try:
         return all(_once(home) for home in (*_package_homes(), *_profile_homes()))
-    except (DoctrineError, OSError):
+    except (ValueError, OSError):
         return False

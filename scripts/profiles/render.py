@@ -676,10 +676,15 @@ def _persona(
                 _warn(f"profile {name}: a list of start and skills does not compile the home; write disclosure: on")
     markers = (HEADER, FOOTER)
     whole = compiled.start_text(start, markers) if start else build_persona(dirs, chain, bundle, rules, markers, later)
+    return finished(root.parent.name, whole, lapsed, start is not None)
+
+
+def finished(name: str, whole: str, lapsed: operator_rules.Lapsed, switched: bool) -> str:
+    """The start text as a home holds it, from the *whole* one between the markers; one above its limit raises."""
     text = lapsed.drop(quarantine.passages(whole))
     ending = f"\n\n{FOOTER}\n"
     text = binding.persona(text.removesuffix(ending)) + ending
-    _hold(root.parent.name, text, start is not None)
+    _hold(name, text, switched)
     return text
 
 
