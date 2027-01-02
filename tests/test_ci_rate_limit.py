@@ -12,11 +12,10 @@ LIMITED = b"gh: API rate limit exceeded for installation ID 169395104. (HTTP 403
 def _gh(responses, commands):
     def run(command, **kwargs):
         commands.append(command)
-        if command == ["gh", "api", "rate_limit"]:
-            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"resources": {"core": {"reset": 1120}}}))
         response = next(responses)
         if "rate limit" in str(response) or "Not Found" in str(response):
-            raise subprocess.CalledProcessError(1, command, stderr=response)
+            headers = "HTTP/2.0 403 Forbidden\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1120\r\n\r\n{}"
+            raise subprocess.CalledProcessError(1, command, output=headers, stderr=response)
         return subprocess.CompletedProcess(command, 0, stdout=response)
 
     return run
@@ -53,7 +52,7 @@ def test_a_rate_limited_call_waits_for_the_reset_and_retries(monkeypatch, clock)
     monkeypatch.setattr(rate_limit.subprocess, "run", _gh(iter([LIMITED, b"{}"]), commands))
     assert rate_limit.gh_api(["repos/x"], timeout=60).stdout == b"{}"
     assert clock == [121]
-    assert commands == [["gh", "api", "repos/x"], ["gh", "api", "rate_limit"], ["gh", "api", "repos/x"]]
+    assert commands == [["gh", "api", "repos/x", "--include"], ["gh", "api", "repos/x", "--include"]]
     assert rate_limit.calls == 2
 
 
@@ -94,7 +93,7 @@ def test_a_limit_that_never_clears_raises_after_bounded_waits(monkeypatch, clock
     with pytest.raises(subprocess.CalledProcessError):
         rate_limit.gh_api(["repos/x"], timeout=60)
     assert clock == [121] * rate_limit.WAITS
-    assert commands.count(["gh", "api", "repos/x"]) == rate_limit.WAITS + 1
+    assert commands.count(["gh", "api", "repos/x", "--include"]) == rate_limit.WAITS + 1
 
 
 def test_the_last_attempt_keeps_the_caller_timeout_and_text(monkeypatch, clock):
@@ -106,7 +105,12 @@ def test_the_last_attempt_keeps_the_caller_timeout_and_text(monkeypatch, clock):
             return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"resources": {"core": {"reset": 1120}}}))
         seen.append(kwargs)
         if len(seen) <= rate_limit.WAITS:
-            raise subprocess.CalledProcessError(1, command, stderr=limited)
+            raise subprocess.CalledProcessError(
+                1,
+                command,
+                output="HTTP/2.0 403 Forbidden\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1120\r\n\r\n{}",
+                stderr=limited,
+            )
         return subprocess.CompletedProcess(command, 0, stdout="{}")
 
     monkeypatch.setattr(rate_limit.subprocess, "run", run)
@@ -149,8 +153,6 @@ def test_both_calls_capture_checked_output_with_their_timeouts(monkeypatch, cloc
 
     def run(command, **kwargs):
         seen.append((command, kwargs))
-        if command == ["gh", "api", "rate_limit"]:
-            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"resources": {"core": {"reset": 1120}}}))
         if len(seen) == 1:
             raise subprocess.CalledProcessError(1, command, stderr=LIMITED)
         return subprocess.CompletedProcess(command, 0, stdout=b"{}")
@@ -158,11 +160,7 @@ def test_both_calls_capture_checked_output_with_their_timeouts(monkeypatch, cloc
     monkeypatch.setattr(rate_limit.subprocess, "run", run)
     rate_limit.gh_api(["repos/x"], timeout=45)
     call = {"capture_output": True, "check": True, "timeout": 45, "text": False}
-    assert seen == [
-        (["gh", "api", "repos/x"], call),
-        (["gh", "api", "rate_limit"], {"capture_output": True, "check": True, "timeout": 30, "text": True}),
-        (["gh", "api", "repos/x"], call),
-    ]
+    assert seen == [(["gh", "api", "repos/x", "--include"], call)] * 2
 
 
 def test_a_past_reset_waits_one_second(monkeypatch, clock):
@@ -222,7 +220,10 @@ def test_budget_prints_the_remaining_calls_and_reset_from_the_headers(monkeypatc
     commands = _budget(monkeypatch)
     rate_limit.budget("Queue verification", "start")
     assert commands == [
-        (["gh", "api", "--include", "rate_limit"], {"capture_output": True, "check": True, "timeout": 30, "text": True})
+        (
+            ["gh", "api", "installation/repositories?per_page=1", "--include"],
+            {"capture_output": True, "timeout": 30, "text": True},
+        )
     ]
     assert capsys.readouterr() == (
         "",

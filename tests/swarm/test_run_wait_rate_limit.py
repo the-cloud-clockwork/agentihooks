@@ -28,7 +28,10 @@ GRAPHQL_RESET = RESET + 600
 
 @pytest.fixture
 def github(monkeypatch, tmp_path):
+    from scripts import github_response
+
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    github_response.LAST.set(None)
     state = SimpleNamespace(
         now=NOW,
         limited=True,
@@ -44,24 +47,23 @@ def github(monkeypatch, tmp_path):
 
     def api(args, **kwargs):
         assert args[:2] == ["gh", "api"]
-        port = args[2] != PULL
-        assert kwargs.pop("text", False) == (args[2] in ("graphql", PULL, "rate_limit"))
+        endpoint = args[2]
+        probe = endpoint == "installation/repositories?per_page=1" or (
+            endpoint == "graphql" and any("rateLimit" in word for word in args)
+        )
+        port = endpoint != PULL
+        assert kwargs.pop("text", False) == (probe or endpoint in ("graphql", PULL))
         check = kwargs.pop("check", False)
-        assert check == (args[2] in ("graphql", "rate_limit"))
+        assert check == (probe or endpoint == "graphql")
         assert kwargs.pop("cwd", None) == (Path.cwd() if port else None)
         state.timeouts.append(kwargs.pop("timeout"))
         assert 0 < state.timeouts[-1] <= 20
         assert kwargs == {"capture_output": True}
-        endpoint = args[2]
-        state.asked.append(endpoint)
-        if endpoint == "rate_limit":
-            body = {
-                "resources": {
-                    name: {"used": 5000 - quota["remaining"], **quota}
-                    for name, quota in (("core", state.core), ("graphql", state.graphql))
-                }
-            }
-            return completed(args, 0, json.dumps(body), "")
+        state.asked.append("quota" if probe else endpoint)
+        if probe:
+            quota = state.graphql if endpoint == "graphql" else state.core
+            out = f"HTTP/2.0 200 OK\r\nx-ratelimit-used: {5000 - quota['remaining']}\r\nx-ratelimit-remaining: {quota['remaining']}\r\nx-ratelimit-reset: {quota['reset']}\r\n\r\n{{}}"
+            return subprocess.CompletedProcess(args, 0, out, "")
         if (state.limited or (state.jobs_limited and "/jobs?" in endpoint)) and check:
             raise subprocess.CalledProcessError(1, args, "", LIMITED.decode())
         if state.limited or (state.jobs_limited and "/jobs?" in endpoint):
@@ -87,8 +89,8 @@ def test_an_unreadable_quota_endpoint_backs_off_one_minute(github, monkeypatch):
     real = subprocess.run
 
     def api(args, **kwargs):
-        if args[2] == "rate_limit":
-            github.asked.append("rate_limit")
+        if args[2] == "installation/repositories?per_page=1":
+            github.asked.append("quota")
             return subprocess.CompletedProcess(args, 1, b"", b"HTTP 502")
         return real(args, **kwargs)
 
@@ -99,11 +101,11 @@ def test_an_unreadable_quota_endpoint_backs_off_one_minute(github, monkeypatch):
 
 def test_reads_back_off_until_the_core_quota_reset(github):
     assert run_wait.run_resolution(URL) == ""
-    assert github.asked == [RUN, "rate_limit"]
+    assert github.asked == [RUN, "quota"]
     github.limited = False
     github.now = RESET - 1
     assert run_wait.run_resolution(URL) == ""
-    assert github.asked == [RUN, "rate_limit"]
+    assert github.asked == [RUN, "quota"]
     github.now = RESET + 1
     github.run.update(status="completed", conclusion="success")
     assert run_wait.run_resolution(URL) == f"checks on {URL}, now green"
@@ -116,10 +118,10 @@ def test_a_secondary_limit_backs_off_one_minute_while_core_reports_quota(github)
     github.limited = False
     github.now = NOW + 59
     assert run_wait.run_resolution(URL) == ""
-    assert github.asked == [RUN, "rate_limit"]
+    assert github.asked == [RUN, "quota"]
     github.now = NOW + 61
     assert run_wait.run_resolution(URL) == ""
-    assert github.asked == [RUN, "rate_limit", RUN]
+    assert github.asked == [RUN, "quota", RUN]
 
 
 @pytest.mark.feature("github-pause-keeps-longer")
@@ -130,7 +132,7 @@ def test_a_secondary_limit_never_shortens_a_longer_core_backoff(github):
     github.limited = False
     github.now = NOW + 61
     assert run_wait.run_resolution(URL) == ""
-    assert github.asked == [RUN, "rate_limit", "rate_limit"]
+    assert github.asked == [RUN, "quota", "quota"]
 
 
 def test_an_unwritable_backoff_home_still_holds_and_admits_pending(github, monkeypatch):
@@ -139,7 +141,7 @@ def test_an_unwritable_backoff_home_still_holds_and_admits_pending(github, monke
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(blocked))
     assert run_wait.run_resolution(URL) == ""
     run_wait.admitted_pending(URL)
-    assert github.asked == [RUN, "rate_limit"]
+    assert github.asked == [RUN, "quota"]
 
 
 def test_every_rate_limited_read_is_logged_with_its_backoff(github):
@@ -170,7 +172,7 @@ def test_a_rate_limited_pull_request_head_admits_the_checks_wait_pending(env, gi
     assert cli.main(["sw", "--as", ME, "wait", "--on", "checks", PR]) == 0
     held = idle.wait(store.redis, "sw", ME)
     assert held and held["on"] == {"kind": "checks", "target": PR, "head": None}
-    assert github.asked == [PULL, "rate_limit"]
+    assert github.asked == [PULL, "quota"]
     lines = (github.home / "github-backoff.jsonl").read_text().splitlines()
     assert [json.loads(line) for line in lines] == [
         {"at": NOW, "endpoint": PULL, "until": RESET},
@@ -184,7 +186,7 @@ def test_pull_request_reads_back_off_until_the_quota_reset(github):
     github.now = RESET - 1
     assert pull_head(PR, subprocess.run) is None
     assert pull_view(PR) is None
-    assert github.asked == [PULL, "rate_limit"]
+    assert github.asked == [PULL, "quota"]
     github.now = RESET + 1
     assert pull_head(PR, subprocess.run) == "first"
 
@@ -197,17 +199,17 @@ def test_rest_reads_are_refused_locally_while_the_backoff_holds(github):
     github.limited = False
     with pytest.raises(SwarmError, match="rate limit backoff holds repos/org/repo/pulls/7"):
         merge_queue.rest(PULL, subprocess.run)
-    assert github.asked == [RUN, "rate_limit"]
+    assert github.asked == [RUN, "quota"]
 
 
 def test_a_rate_limited_checks_view_holds_the_shared_backoff(github):
     assert pull_view(PR) is None
-    assert github.asked == ["graphql", "rate_limit"]
+    assert github.asked == ["graphql", "quota"]
     lines = (github.home / "github-backoff.jsonl").read_text().splitlines()
     assert [json.loads(line) for line in lines] == [{"at": NOW, "endpoint": "graphql", "until": RESET}]
     github.limited = False
     assert run_wait.run_resolution(URL) == ""
-    assert github.asked == ["graphql", "rate_limit"]
+    assert github.asked == ["graphql", "quota"]
 
 
 def test_a_pending_checks_wait_binds_the_head_on_its_first_readable_view(github):
@@ -234,7 +236,7 @@ def test_a_rate_limited_read_names_the_utc_reset_in_its_error(github, kolkata):
     with pytest.raises(run_wait.RateLimited) as held:
         run_wait._api(RUN, "waits.checks")
     assert str(held.value) == message
-    assert github.asked == [RUN, "rate_limit"]
+    assert github.asked == [RUN, "quota"]
 
 
 @pytest.mark.feature("github-pause-keeps-longer")
@@ -265,13 +267,13 @@ def test_a_hold_ends_at_the_reset_of_the_bucket_that_refused(github, core, graph
     github.core = {"remaining": core, "reset": RESET}
     github.graphql = {"remaining": graphql, "reset": GRAPHQL_RESET}
     assert run_wait.hold(endpoint) == until
-    assert github.asked == ["rate_limit"]
+    assert github.asked == ["quota"]
 
 
 def test_a_hold_reads_the_reset_within_the_callers_deadline(github):
     github.graphql = {"remaining": 0, "reset": GRAPHQL_RESET}
     assert run_wait.hold("graphql", Deadline.after(0.5)) == GRAPHQL_RESET
-    assert github.asked == ["rate_limit"]
+    assert github.asked == ["quota"]
     assert 0 < github.timeouts[0] <= 0.5
 
 
@@ -280,7 +282,7 @@ def test_the_source_control_hold_reads_the_exhausted_graphql_reset_within_a_near
     github.graphql = {"remaining": 0, "reset": GRAPHQL_RESET}
     GitHubSourceControl("org/repo", Path.cwd(), "dev").hold("graphql", deadline=Deadline.after(0.5))
     assert run_wait._held_until() == GRAPHQL_RESET
-    assert github.asked == ["rate_limit"]
+    assert github.asked == ["quota"]
     assert 0 < github.timeouts[0] <= 0.5
 
 
