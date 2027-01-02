@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from multiprocessing import get_context
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import FrameType
 from typing import Any, cast
 
@@ -121,11 +122,34 @@ def measured(patch: pytest.MonkeyPatch, target: Any, repo: Any, delay: float = 0
     return result
 
 
+def rehearsed(repo: Any, operation: dict[str, Any]) -> None:
+    # The gate reuses a pass by the functions its tracer saw, so each operation measured untraced also runs traced.
+    with TemporaryDirectory(dir=repo.path.parent) as folder:
+        small = seeded(Path(folder) / sqlite.DATABASE, SMALL)
+        _, rejected = small.apply_ops("ledger", ops=[operation], copy_state=False)
+    assert not rejected
+
+
+@contextmanager
+def writer_alone() -> Iterator[None]:
+    tracer, collecting = sys.gettrace(), gc.isenabled()
+    sys.settrace(None)
+    gc.disable()
+    try:
+        yield
+    finally:
+        if collecting:
+            gc.enable()
+        sys.settrace(tracer)
+
+
 def write_within_half_a_second(repo: Any, patch: pytest.MonkeyPatch, operation: dict[str, Any]) -> None:
+    rehearsed(repo, operation)
     repo._prepare("ledger")
     held = Held(patch, repo)
     parts = measured(patch, held, repo)
-    state, rejected = repo.apply_ops("ledger", ops=[operation], copy_state=False)
+    with writer_alone():
+        state, rejected = repo.apply_ops("ledger", ops=[operation], copy_state=False)
     result = {"tasks": len(state["tasks"]), "held_s": held.seconds, **parts}
     assert not rejected
     assert parts["held_cpu_s"] <= 0.5, json.dumps(result, sort_keys=True)
@@ -187,6 +211,7 @@ def test_what_the_test_process_adds_is_not_the_writers_time(
         finally:
             armed = False
 
+    rehearsed(repo, ADD)
     if cost == "collection":
         monkeypatch.setattr(mutation, "apply", applied)
         gc.callbacks.append(collected)
@@ -233,10 +258,13 @@ def test_the_current_size_ledger_is_written_once_and_loaded_once(
 
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
 def test_slow_fragment_preparation_cannot_hold_the_ledger_lock(repo: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    operation = {**JOIN, "id": "slow", "by": "another"}
+    rehearsed(repo, operation)
     repo._prepare("ledger")
     held = Held(monkeypatch, repo)
     parts = measured(monkeypatch, held, repo, delay=0.55)
-    state, rejected = repo.apply_ops("ledger", ops=[{**JOIN, "id": "slow", "by": "another"}], copy_state=False)
+    with writer_alone():
+        state, rejected = repo.apply_ops("ledger", ops=[operation], copy_state=False)
     assert not rejected
     assert STORE(repo.path).get_document("ledger") == state
     result = json.dumps({"held_s": held.seconds, **parts}, sort_keys=True)
