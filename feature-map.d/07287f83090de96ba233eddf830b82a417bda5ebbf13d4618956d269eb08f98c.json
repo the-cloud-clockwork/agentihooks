@@ -7,6 +7,6 @@
   "tests": [
     "tests/doctrine/test_reading_orders.py::test_a_compiled_start_keeps_every_recorded_reading_order",
     "tests/doctrine/test_reading_orders.py::test_the_loss_of_any_one_reading_order_is_named",
-    "tests/doctrine/test_reading_orders.py::test_a_changed_sentence_is_lost_and_read_only_is_no_order"
+    "tests/doctrine/test_reading_orders.py::test_every_way_to_speak_of_reading_counts_and_a_reworded_one_is_lost"
   ]
 }

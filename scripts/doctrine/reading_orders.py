@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterable
 
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
-READ = re.compile(r"\bread\b(?![- ]only)", re.IGNORECASE)
+READ = re.compile(r"\bread(?:s|ing)?\b(?!-only)", re.IGNORECASE)
 
 
 def orders(text: str) -> list[str]:
