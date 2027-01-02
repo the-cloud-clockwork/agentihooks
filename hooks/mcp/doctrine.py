@@ -17,11 +17,15 @@ def _home(home: str) -> Path | None:
     return Path(home) if home else _library.caller_root()
 
 
+def unnamed() -> str:
+    """Why a caller that names no home with doctrine is refused."""
+    return "this session's home keeps no doctrine" if env_fallback_allowed() else NETWORK
+
+
 def answer(home: str, read: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:
     root = _home(home)
     if root is None:
-        unnamed = "this session's home keeps no doctrine" if env_fallback_allowed() else NETWORK
-        return {"success": False, "error": unnamed}
+        return {"success": False, "error": unnamed()}
     try:
         return {"success": True, "home": str(root), **read(root), **LIBRARY.notice(root)}
     except (OSError, ValueError) as exc:

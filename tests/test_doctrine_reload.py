@@ -272,4 +272,4 @@ def test_a_home_whose_index_cannot_be_read_gets_the_notice_without_ids(
     assert rules_refresh.home_index(disclosed) is None
     assert cli.main(["reload"]) == 0
     told = heard("s1")
-    assert BANNER in told and "doctrine://" not in told
+    assert BANNER in told and "Changed:" not in told and "doctrine://anton-core-ci" not in told

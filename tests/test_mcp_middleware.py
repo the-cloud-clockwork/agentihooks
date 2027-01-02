@@ -143,8 +143,15 @@ async def test_the_log_names_the_tool_or_the_document_read_and_no_other_argument
 async def test_the_log_names_the_document_of_a_real_doctrine_resource_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    from collections import OrderedDict
+
+    from hooks.mcp import _library, _session
     from tests.mcp_homes import caller, write_home
 
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
+    monkeypatch.setattr(_library.LIBRARY, "_homes", OrderedDict())
+    monkeypatch.setattr(_library.LIBRARY, "_changed", set())
+    monkeypatch.setattr(_library.LIBRARY, "_left", {})
     monkeypatch.setenv("AGENTIHOOKS_MCP_LOG", "1")
     home = write_home(tmp_path / "home", {"rule/one": "# One rule\nRULE\n"})
     server = build_server(["doctrine", "disclosure"])

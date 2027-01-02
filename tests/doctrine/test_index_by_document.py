@@ -17,6 +17,7 @@ from scripts.doctrine.compile import Compiled, compile
 from scripts.profiles import compiled, doctrine
 from tests.doctrine import master_world
 from tests.doctrine.master_world import EXPECTED, body, named
+from tests.mcp_homes import read_text
 
 ADDRESSES = {address: label for label, addresses in EXPECTED.items() for address in addresses}
 EXCLUDED = ["delivery-requirements-manifesto", "anton-platform-setup"]
@@ -133,8 +134,7 @@ async def test_short_section_names_keep_one_exact_answer_through_command_and_res
             text = capsys.readouterr().out
             assert text.count(body(marker)) == 1
             assert text.count("BODY OF ") == 1
-            resource = (await client.read_resource(addresses[name]))[0]
-            assert resource.text == text
+            assert await read_text(client, addresses[name]) == text
 
 
 @pytest.mark.feature("doctrine-command-addresses")
@@ -177,10 +177,8 @@ async def test_every_indexed_manifesto_reads_by_its_written_citation(
                 if actual != expected:
                     failures.append((citation, actual))
             else:
-                baseline = (await client.read_resource(f"doctrine://docs/{quote(f'{owner}.{number}', safe='')}"))[
-                    0
-                ].text
-                actual = (await client.read_resource(f"doctrine://docs/{quote(citation, safe='')}"))[0].text
+                baseline = await read_text(client, f"doctrine://docs/{quote(f'{owner}.{number}', safe='')}")
+                actual = await read_text(client, f"doctrine://docs/{quote(citation, safe='')}")
                 if actual != baseline:
                     failures.append((citation, actual))
     assert set(built.manifestos) <= visited
@@ -310,12 +308,12 @@ async def test_every_id_the_server_lists_and_both_rule_spellings_stay_readable(s
             resource = (await client.read_resource(row["uri"]))[0]
             assert getattr(resource, "text", None), row["id"]
         for slash, dotted in pairs:
-            texts = [(await client.read_resource(_docs(name)))[0].text for name in (slash, dotted)]
+            texts = [await read_text(client, _docs(name)) for name in (slash, dotted)]
             assert texts[0] == texts[1] and body(slash) in texts[0]
-        fastmcp_text = (await client.read_resource(_docs("FASTMCP-MANIFESTO#0")))[0].text
+        fastmcp_text = await read_text(client, _docs("FASTMCP-MANIFESTO#0"))
         assert body("fastmcp/0") in fastmcp_text
         for name in ("dev.4.2", "dev/4.2", "doctrine://dev/4.2", "DEVELOPMENT-MANIFESTO#4.2", "development.4.2"):
-            text = (await client.read_resource(_docs(name)))[0].text
+            text = await read_text(client, _docs(name))
             assert body("dev/4.2") in text, name
 
 
@@ -348,7 +346,7 @@ async def test_a_document_declared_under_another_name_than_its_file_is_read_by_t
     async with caller(_server(), served) as client:
         for name in ("dev.4.2", "doctrine://dev/4.2", "development.4.2"):
             address = name if name.startswith("doctrine://") else f"doctrine://docs/{quote(name, safe='')}"
-            text = (await client.read_resource(address))[0].text
+            text = await read_text(client, address)
             assert "CHANGES" in text, name
         assert (uri in {str(resource.uri) for resource in await client.list_resources()}) is listed
         assert "CHANGES" in getattr((await client.read_resource(uri))[0], "text", "")

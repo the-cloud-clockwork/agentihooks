@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from hooks.mcp import _session
-from tests.mcp_homes import caller, write_home
+from tests.mcp_homes import caller, read_text, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -179,7 +179,7 @@ async def test_no_answer_of_the_server_holds_what_opens_the_gateway(
                 await client.read_resource("doctrine://brief?q=landing")
             brief = str(failure.value)
         else:
-            brief = (await client.read_resource("doctrine://brief?q=landing"))[0].text
+            brief = await read_text(client, "doctrine://brief?q=landing")
         tools = str(await client.list_tools())
     assert PLANTED not in brief and PLANTED not in tools
     captured = capsys.readouterr()
@@ -214,7 +214,7 @@ async def test_the_brief_prompt_answers_for_the_caller_kind_and_is_absent_otherw
     async with caller(caller_server, home) as client:
         assert "brief" in {prompt.name for prompt in await client.list_prompts()}
         filled = await client.get_prompt("brief", {"q": "landing"})
-    text = filled.messages[0].content.text
+    text = getattr(filled.messages[0].content, "text", "")
     assert "at most 400 characters" in text and text.count("<section") == 3
 
     monkeypatch.delenv(SETTING, raising=False)

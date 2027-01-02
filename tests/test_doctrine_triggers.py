@@ -137,7 +137,8 @@ def test_codex_gets_the_digest_after_the_call(tmp_path: Path, monkeypatch: pytes
     doctrine_triggers.claim_told(payload, "s1", "Bash", "")
     hook_manager.on_post_tool_use(payload)
     told = [text for text in recorded if "=== DOCTRINE ===" in text]
-    assert len(told) == 1 and "The Codex home says so." in told[0] and str(root) in told[0]
+    assert len(told) == 1 and "The Codex home says so." in told[0]
+    assert "read resource doctrine://ci/2.1" in told[0] and "agentihooks doctrine" not in told[0]
     recorded.clear()
     hook_manager.on_post_tool_use(payload)
     assert not any("=== DOCTRINE ===" in text for text in recorded)
@@ -213,7 +214,8 @@ def test_codex_private_home_delivers_profile_doctrine_after_the_tool(
     emitter.flush("PostToolUse")
     output = capsys.readouterr().out
     assert "=== DOCTRINE ===" in output and SECTION in output
-    assert "Brain tool rules." in output and private.codex_home in output
+    assert "Brain tool rules." in output and "read resource doctrine://ci/2.1" in output
+    assert "agentihooks doctrine" not in output
     assert len(traces) == 1 and traces[0][:3] == ("private-home", "doctrine", SECTION)
     hook_manager.on_post_tool_use(payload)
     emitter.flush("PostToolUse")

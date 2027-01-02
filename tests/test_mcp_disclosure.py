@@ -18,7 +18,7 @@ import pytest
 from hooks.mcp import _session
 from hooks.mcp._library import LIBRARY, OWN_HOME
 from scripts import mcp_client
-from tests.mcp_homes import caller, reply, skill, text_of, typed, write_home
+from tests.mcp_homes import caller, read_text, reply, skill, text_of, typed, write_home
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_native_install import TARGETS, _install, _persona, _skills
@@ -357,8 +357,8 @@ async def test_the_index_search_ranks_the_callers_documents(home: Path, monkeypa
     async with caller(_server(), home) as client:
         tools = {tool.name: tool.meta or {} for tool in await client.list_tools()}
         templates = {item.uri_template: item for item in await client.list_resource_templates()}
-        answer = json.loads((await client.read_resource("doctrine://index?q=second&limit=1"))[0].text)
-        nothing = json.loads((await client.read_resource("doctrine://index?q=zebra"))[0].text)
+        answer = json.loads(await read_text(client, "doctrine://index?q=second&limit=1"))
+        nothing = json.loads(await read_text(client, "doctrine://index?q=zebra"))
 
     matches = answer["matches"]
     assert [(row["id"], row["description"]) for row in matches] == [("MANIFESTO#2", "about MANIFESTO#2")]
@@ -495,7 +495,7 @@ async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
 
         monkeypatch.setattr(server, f"notify_{kind}_changed", tell)
     async with caller(server, home) as client:
-        before = (await client.read_resource("doctrine://docs/rule/one"))[0]
+        before = await _read(client, "doctrine://docs/rule/one")
         assert await refresh(server) is False
         write_home(home, {"rule/one": "new text", "rule/two": "added"}, instructions="Greeting three.")
         listed = [
@@ -503,7 +503,7 @@ async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
         ]
         assert await refresh(server) is True
         assert await refresh(server) is False
-        after = (await client.read_resource("doctrine://docs/rule/one"))[0]
+        after = await _read(client, "doctrine://docs/rule/one")
     assert "agentihooks/notice" not in (before.meta or {})
     notice = after.meta["agentihooks/notice"]
     assert "changed on disk at" in notice
@@ -561,8 +561,8 @@ async def test_one_watcher_runs_while_the_server_serves_and_none_when_it_is_only
         index.write_text(whole)
         (home / "doctrine" / "docs" / "000.md").write_text("changed under the watcher")
         await asyncio.wait_for(heard.wait(), timeout=10)
-        resource = (await first.read_resource("doctrine://docs/rule/one"))[0]
-        assert resource.text == "changed under the watcher"
+        text = await read_text(first, "doctrine://docs/rule/one")
+        assert text.startswith("changed under the watcher\n\n[this home changed on disk at ")
     assert _watchers() == 0
 
 

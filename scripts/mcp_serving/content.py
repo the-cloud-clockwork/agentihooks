@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import SplitResult, parse_qs, quote, urlsplit
 
 import mcp.types as mt
 from fastmcp.exceptions import PromptError, ResourceError
@@ -27,10 +27,10 @@ from fastmcp.utilities.versions import VersionSpec
 from pydantic import AnyUrl, Field
 
 from hooks.mcp import prompts as workflows
-from hooks.mcp._library import LIBRARY, Document, Home, caller_home, etag
+from hooks.mcp._library import LIBRARY, UNREADABLE, Document, Home, caller_home, etag
 from hooks.mcp._tags import DOCTRINE, ROLE, SAMPLING
 from hooks.mcp._tags import TEMPLATE as TEMPLATE_FILE
-from hooks.mcp.doctrine import NETWORK
+from hooks.mcp.doctrine import NETWORK, unnamed
 from scripts.mcp_serving import doctrine as disclosure
 from scripts.mcp_serving.limits import RESPONSE_LIMIT
 from scripts.profiles.sidecar import DoctrineError
@@ -116,9 +116,12 @@ def _piece(text: str, mime_type: str, offset: int = 0, limit: int = RESPONSE_LIM
 
 
 async def _home() -> Home:
-    home = await caller_home()
+    try:
+        home = await caller_home()
+    except UNREADABLE as exc:
+        raise ResourceError(str(exc)) from exc
     if home is None:
-        raise ResourceError(NETWORK)
+        raise ResourceError(unnamed())
     return home
 
 
@@ -253,6 +256,19 @@ def _prompt(composition: Composition) -> Prompt:
     return prompt.model_copy(update={"arguments": [*(prompt.arguments or []), *workflows.words()]})
 
 
+class Refused(Resource):
+    """An address that answers a read with the reason it is refused: a provider that raises is passed over unheard."""
+
+    reason: str = Field(exclude=True)
+
+    async def read(self) -> ResourceResult:
+        raise ResourceError(self.reason)
+
+
+def _refused(uri: str, reason: str) -> Refused:
+    return Refused(uri=AnyUrl(uri), name="refused", mime_type=MARKDOWN, tags={DOCTRINE}, reason=reason)
+
+
 class DoctrineResource(Resource):
     document: str = Field(exclude=True)
     format: str = Field(default="md", exclude=True)
@@ -359,6 +375,28 @@ def _brief_prompt() -> Prompt:
     )
 
 
+def _query(query: str, allowed: set[str]) -> dict[str, str]:
+    """The one value of each parameter of an address; refuses a parameter the address does not take."""
+    found = parse_qs(query, keep_blank_values=True, strict_parsing=True)
+    if set(found) - allowed or any(len(values) != 1 for values in found.values()):
+        raise ValueError("unknown or repeated doctrine query parameter")
+    return {name: values[0] for name, values in found.items()}
+
+
+def _section_view(parsed: SplitResult) -> tuple[str, int]:
+    """The format and depth a section address asks for; refuses an unsafe name and a value it does not take."""
+    params = {"doc": parsed.netloc, "section": parsed.path.lstrip("/")}
+    if ResourceSecurity().validate(params):
+        raise ValueError("unsafe doctrine identifier")
+    for value in params.values():
+        disclosure.identifier(value)
+    query = _query(parsed.query, {"format", "depth"})
+    format, depth = query.get("format", "md"), int(query.get("depth", "1"))
+    if format not in disclosure.FORMATS or depth < 0:
+        raise ValueError("invalid doctrine format or depth")
+    return format, depth
+
+
 class DoctrineProvider(Provider):
     """The documents, template assets and prompts of the calling session's home."""
 
@@ -411,14 +449,14 @@ class DoctrineProvider(Provider):
                 tags={DOCTRINE},
             ),
         ]
-        if isinstance(sampler.configured(os.environ), sampler.GatewaySampler):
+        if not isinstance(sampler.configured(os.environ), sampler.NoSampler | sampler.CallerSampler):
             templates.append(
                 ResourceTemplate.from_function(
                     read_brief,
                     BRIEF_TEMPLATE,
                     name="doctrine-brief",
                     mime_type="application/json",
-                    tags={DOCTRINE},
+                    tags={DOCTRINE, SAMPLING},
                 )
             )
         return templates
@@ -427,31 +465,22 @@ class DoctrineProvider(Provider):
         parsed = urlsplit(uri)
         if parsed.scheme != "doctrine" or parsed.netloc in ("docs", "assets"):
             return await super()._get_resource(uri, version)
-        if not parsed.path and parsed.netloc in ("index", "brief"):
-            allowed = {"q", "limit"} if parsed.netloc == "index" else {"q"}
-            try:
-                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
-                if set(query) - allowed or any(len(values) != 1 for values in query.values()):
-                    raise ValueError("unknown or repeated doctrine query parameter")
-            except ValueError as exc:
-                raise ResourceError(str(exc)) from exc
-            return await super()._get_resource(uri, version)
-        params = {"doc": parsed.netloc, "section": parsed.path.lstrip("/")}
-        reason = ResourceSecurity().validate(params)
-        if reason:
-            raise ResourceError(reason)
         try:
-            for value in params.values():
-                disclosure.identifier(value)
-            query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
-            if set(query) - {"format", "depth"} or any(len(values) != 1 for values in query.values()):
-                raise ValueError("unknown or repeated doctrine query parameter")
-            format = query.get("format", ["md"])[0]
-            depth = int(query.get("depth", ["1"])[0])
-            if format not in disclosure.FORMATS or depth < 0:
-                raise ValueError("invalid doctrine format or depth")
+            if await caller_home() is None:
+                return _refused(uri, unnamed())
+        except UNREADABLE as exc:
+            return _refused(uri, str(exc))
+        whole = not parsed.path and parsed.netloc in ("index", "brief")
+        format, depth = "md", 1
+        try:
+            if whole:
+                _query(parsed.query, {"q", "limit"} if parsed.netloc == "index" else {"q"})
+            else:
+                format, depth = _section_view(parsed)
         except ValueError as exc:
-            raise ResourceError(str(exc)) from exc
+            return _refused(uri, str(exc))
+        if whole:
+            return await super()._get_resource(uri, version)
         base = f"doctrine://{parsed.netloc}{parsed.path}"
         resource = await super()._get_resource(base, version)
         if isinstance(resource, DoctrineResource):

@@ -38,5 +38,4 @@ rules:
       exclude:
         - /scripts/doctrine/cli.py
         - /scripts/doctrine/use.py
-        - /docs/reference/cli-commands.md
     pattern-regex: '\bagentihooks\s+doctrine\s+(?:read|index|lookup)\b'
