@@ -64,6 +64,8 @@ def _holds(component: FastMCPComponent, held: frozenset[str]) -> bool:
 
 async def allowed(component: FastMCPComponent) -> bool:
     """Whether the current caller may see the component; one that holds no tag sees those that ask for none."""
+    from fastmcp.tools import Tool
+
     tags = await session_tags()
     if (
         isinstance(component, Tool)
