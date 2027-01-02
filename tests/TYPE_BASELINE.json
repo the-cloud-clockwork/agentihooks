@@ -89,7 +89,7 @@
   "hooks/filters/extract.py": 84,
   "hooks/filters/finders/explanation_tail.py": 9,
   "hooks/filters/finders/scripts.py": 34,
-  "hooks/filters/finders/string_literals.py": 21,
+  "hooks/filters/finders/string_literals.py": 19,
   "hooks/filters/rounds.py": 25,
   "hooks/filters/runner.py": 193,
   "hooks/filters/schema.py": 49,

@@ -1,0 +1,19 @@
+{
+  "id": "quota-probe-blocks-no-reader",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-start-steps-over-eight-seconds",
+  "behaviour": "While a refresh asks the providers for the Claude quota it holds only a lock of the refreshers, so an agent start that reads the kept readings never waits for the probe. Two refreshers still exclude each other, one that waited uses what the other wrote, and a reading written during a probe outlives it.",
+  "seam": "scripts.claude_quota_balancer.collect_results, cached_observations and record_model_refusal",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.start_quota_unblocked"
+  ],
+  "tests": [
+    "tests/test_claude_quota_balancer.py::test_a_refresh_holds_only_the_lock_of_the_refreshers_while_it_probes",
+    "tests/test_claude_quota_balancer.py::test_a_reading_written_during_a_probe_outlives_it",
+    "tests/test_claude_quota_balancer.py::test_a_refresher_that_waited_for_another_uses_what_it_wrote",
+    "tests/test_start_quota_unblocked.py::test_the_fresh_session_check_holds_on_the_installed_code",
+    "tests/test_start_quota_unblocked.py::test_the_check_fails_once_a_reader_waits_for_the_probe"
+  ]
+}

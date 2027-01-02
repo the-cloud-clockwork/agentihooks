@@ -12,6 +12,9 @@
     "tests/deployment/test_worker_hive_herdr.py::test_herdr_network_opens_only_the_computer_its_workers_dns_and_one_store",
     "tests/deployment/test_worker_hive_herdr.py::test_herdr_refuses_missing_identity_shared_credentials_or_broad_network",
     "tests/deployment/test_worker_hive_herdr.py::test_each_additional_hive_has_its_own_helper_targets_and_keys",
+    "tests/deployment/test_worker_hive_herdr.py::test_herdr_memory_grows_with_the_most_agents_its_hive_may_hold",
+    "tests/deployment/test_worker_hive_herdr.py::test_herdr_memory_is_sized_by_the_values_of_each_hive",
+    "tests/deployment/test_worker_hive_herdr.py::test_herdr_refuses_memory_that_cannot_hold_its_agents",
     "tests/deployment/test_hive_herdr_k3s.py::test_one_worker_and_herdr_start_in_k3s_with_stable_ssh"
   ]
 }

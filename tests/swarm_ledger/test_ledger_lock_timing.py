@@ -129,10 +129,11 @@ def test_slow_hold_starts_after_grant_and_ends_after_commit_before_callbacks(
 
 @pytest.mark.feature("ledger-lock-holder-timing")
 def test_normal_holds_emit_nothing_even_after_slow_acquisition_and_retry(
-    measured: tuple[Clock, list[dict[str, Any]]],
+    measured: tuple[Clock, list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock, records = measured
     raw = Raw(clock)
+    monkeypatch.setattr(raw, "commit", lambda: clock.advance(0.2, 0.05, 0.1))
     raw.fail_lock = True
     found = connection(raw)
     found.lock_ledger("test-ledger")

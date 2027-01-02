@@ -1,13 +1,15 @@
 import json
 import re
+from functools import cache
 from pathlib import Path
+from typing import Any
 
 import pytest
-import yaml
 
 from scripts.ci_executor import CARRIERS, is_candidate
 from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_CALL, EXECUTOR_FILE
 from tests.carried_jobs import context
+from tests.helpers.workflow_yaml import load_yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
@@ -231,8 +233,10 @@ CONSOLIDATED = {
 }
 
 
-def workflows():
-    return {path.name: yaml.safe_load(path.read_text()) for path in sorted(WORKFLOWS.glob("*.yml"))}
+@cache
+def workflows() -> dict[str, Any]:
+    """Every workflow of the checkout by file name, read once for all tests here, which only read it."""
+    return {path.name: load_yaml(path) for path in sorted(WORKFLOWS.glob("*.yml"))}
 
 
 if "install-smoke" in workflows()["test.yml"]["jobs"]:

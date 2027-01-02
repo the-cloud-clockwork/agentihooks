@@ -204,6 +204,37 @@ def test_room_reports_a_failed_slot_request_as_unavailable(monkeypatch: pytest.M
         account_slots.room("one", "execution", "claude", "a")
 
 
+@pytest.mark.feature("hive-launch-step-timing")
+def test_room_names_the_reading_and_the_hub_answer_in_the_times_of_a_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events import factory
+    from scripts.hive import account_slots, launch_steps
+
+    now = [1_000]
+
+    def reading(hive: str) -> dict[str, object]:
+        now[0] += 200
+        return {"hive": hive}
+
+    def asker(*_: object) -> object:
+        def ask(request: dict[str, object]) -> object:
+            now[0] += 6_000
+            return request["preferred"]
+
+        return ask
+
+    monkeypatch.setattr(launch_steps, "clock", lambda: now[0])
+    monkeypatch.setattr(BusConfig, "from_environ", lambda: BusConfig(backend="nats"))
+    monkeypatch.setattr(factory, "open_bus", lambda config: open_bus(BusConfig()))
+    monkeypatch.setattr(account_slots, "asker", asker)
+    monkeypatch.setattr(account_slots, "_reading", reading)
+    steps = launch_steps.Steps()
+
+    with launch_steps.on(steps):
+        assert account_slots.room("one", "execution", "claude", "a") is True
+
+    assert steps.marks == {"bus": 0, "reading": 200, "slot": 6_000}
+
+
 @pytest.mark.feature("hive-saved-account-slot-preference")
 def test_room_asks_the_hub_of_the_bound_swarm_for_the_hive_slot(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.events import factory

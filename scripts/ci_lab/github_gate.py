@@ -11,12 +11,14 @@ from scripts.ci_lab.delivery import DELIVERY, authoritative_gates, lab_block, ne
 from scripts.ci_lab.grade_state import Flags, Plan, State
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifests import Actions, FetchRefused
+from scripts.ci_lab.outcomes import PASSED, UNSERVED
 from scripts.ci_lab.units import Priority
 
 OUTPUT = "github-gate-results"
 WHOLE = "lab-whole-grade"
 WHOLE_EVERY_MS = 10_000
 WHOLE_RANKS = {"success": 0, "pending": 1}
+VERDICTS = frozenset({"success", "failure"})
 RECOVERY = frozenset({"unit-lost", "unit-rerun"})
 MUTATION_JOBS = frozenset({"mutation", "mutation-plan", "mutation-stats"})
 NOT_DUE = ("kind-due", "helm-kind")
@@ -118,7 +120,7 @@ def whole(grades: Iterable[Mapping[str, Any]]) -> dict[str, str]:
         if grade.get("class") != "promotion" or grade.get("lane") != "dev" or grade.get("error"):
             continue
         result = _whole_result(grade)
-        if result == "success" or not grade.get("superseded"):
+        if result in VERDICTS or not grade.get("superseded"):
             ranked.setdefault(WHOLE_RANKS.get(result, 2), {WHOLE: result, "_run": str(grade["run"])})
     return ranked[min(ranked)] if ranked else {WHOLE: "pending"}
 
@@ -174,6 +176,13 @@ def refresh(
             state.outputs[OUTPUT] = results
 
 
+def _unserved_lint(state: State) -> bool:
+    outcomes = {state.units[ref].outcome for ref in state.gates.get("lint", [])}
+    return (
+        state.posted.get("lint") == ["completed", "failure"] and UNSERVED in outcomes and outcomes <= {PASSED, UNSERVED}
+    )
+
+
 def matching(
     request: GradeRequest,
     run: str,
@@ -186,7 +195,12 @@ def matching(
         if candidate is None or not (candidate == run or candidate.startswith(f"{run}-")):
             continue
         state = grade(candidate)
-        if state is not None and not state.superseded and state.required == list(required):
+        if (
+            state is not None
+            and not state.superseded
+            and state.required == list(required)
+            and not _unserved_lint(state)
+        ):
             if enabled and (request.gate or request.promotion):
                 if OUTPUT not in state.outputs or request.asked_ms > state.asked_ms:
                     continue

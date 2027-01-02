@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 from collections.abc import Callable, Iterator
 from itertools import dropwhile, islice, takewhile
@@ -974,8 +975,7 @@ def _command_reason(simple: Simple, words: list[str], base: Path | None, roots: 
     )
 
 
-def write_reason(command: str, cwd: Path | None, roots: list[Path]) -> str:
-    """What *command* writes outside *roots* or which repository write it runs, as a phrase, or empty."""
+def _commands(command: str, cwd: Path | None) -> Iterator[tuple[Simple, list[str], Path | None]]:
     bases: list[Path | None] = [cwd]
     for simple in _simple_commands(command):
         del bases[simple.depth + 1 :]
@@ -983,7 +983,90 @@ def write_reason(command: str, cwd: Path | None, roots: list[Path]) -> str:
         words = _unwrapped(simple.words)
         if words[:1] and words[0] in FOLDER_CHANGES and not simple.isolated:
             bases[-1] = _moved(words, bases[-1])
-        found = _command_reason(simple, words, bases[-1], roots)
+        yield simple, words, bases[-1]
+
+
+def _known_word(word: str, values: dict[str, str]) -> str:
+    pattern = r"\$(?:\{([A-Za-z_][A-Za-z_0-9]*)\}|([A-Za-z_][A-Za-z_0-9]*))"
+    if "\\" in word or word.startswith("'") or ("'" in word and not word.startswith('"')):
+        return word
+    if "$(" in word or "`" in word:
+        return word
+    quoted = word.startswith('"') and word.endswith('"')
+    value = word[1:-1] if quoted else word
+    if not quoted and '"' in value:
+        return word
+    expanded = re.sub(pattern, lambda match: values.get(match[1] or match[2], match[0]), value)
+    if expanded == value:
+        return word
+    return shlex.quote(expanded) if quoted else expanded
+
+
+def _known_command(command: str) -> str:
+    tokens = list(_tokens(command))
+    values: dict[str, str] = {}
+    result: list[str] = []
+    certain = True
+    words: list[str] = []
+    for operator, text in [*tokens, (True, "")]:
+        if not operator:
+            words.append(_known_word(text, values))
+            continue
+        result.extend([*words, text])
+        literals = [_unquoted(word) for word in words]
+        if literals and all(_assignment(word) for word in literals):
+            for word in literals:
+                name, _, value = word.partition("=")
+                if not certain or _dynamic(value):
+                    values.pop(name, None)
+                else:
+                    values[name] = value
+        if any(char in text for char in "|&()"):
+            certain = False
+        words.clear()
+    return " ".join(result)
+
+
+def _affected_files(words: list[str], base: Path | None) -> Iterator[tuple[str, Path | None]]:
+    head = _name(words)
+    operands = [word for word in words[1:] if not word.startswith("-")]
+    for value in _write_targets(words):
+        if value in DEVICES:
+            continue
+        target = _located(value, base)
+        if target is None or not target.is_dir():
+            yield value, target
+        elif head in COPIES or head == "mv":
+            sources = [word for word in operands if word != value]
+            for source in sources:
+                path = target / Path(source).name
+                yield str(path), path.resolve()
+            if head == "mv" and value != operands[-1]:
+                yield value, target
+        elif head in {"rm", "rmdir"}:
+            yield value, target
+
+
+def file_writes(command: str, cwd: Path | None) -> Iterator[tuple[str, Path | None]]:
+    shlex.split(strip_heredocs(command))
+    for simple, words, base in _commands(_known_command(command), cwd):
+        for value in simple.targets:
+            if value in DEVICES:
+                continue
+            target = _located(value, base)
+            if target is None or not target.is_dir():
+                yield value, target
+        yield from _affected_files(words, base)
+        for script in _nested(words) + simple.scripts:
+            yield from file_writes(script, base)
+    for script in _heredoc_scripts(command):
+        yield from file_writes(script, cwd)
+
+
+def write_reason(command: str, cwd: Path | None, roots: list[Path]) -> str:
+    """What *command* writes outside *roots* or which repository write it runs, as a phrase, or empty."""
+    for simple, words, base in _commands(command, cwd):
+        found = _command_reason(simple, words, base, roots)
         if found:
             return found
     return _first(_heredoc_scripts(command), cwd, roots)

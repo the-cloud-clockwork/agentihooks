@@ -123,9 +123,14 @@ def _checkout(folder: Path, git_dir: Path | None) -> Path | None:
     return git_dir.parent if git_dir.name == ".git" else git_dir
 
 
+def _command(payload: dict[str, Any]) -> str:
+    tool_input = payload["tool_input"]
+    return tool_input.get("command") or tool_input.get("cmd") or ""
+
+
 def _pushes(payload: dict) -> Iterator[tuple[Path, list[str]]]:
     tool_input = payload["tool_input"]
-    command = tool_input.get("command") or tool_input.get("cmd")
+    command = _command(payload)
     if not command:
         return
     cwd = Path(payload.get("cwd") or os.getcwd(), _path(tool_input.get("workdir") or ""))
@@ -201,9 +206,21 @@ def _refspecs(root: Path, args: list[str]) -> tuple[str, list[tuple[str, str]]]:
     return (words[0] if words else "origin"), refs
 
 
-def _branches(root: Path, args: list[str]) -> tuple[str, list[str]]:
-    remote, refs = _refspecs(root, args)
-    return remote, [branch for _, branch in refs]
+def _settled(payload: dict[str, Any]) -> bool:
+    words = [tokens for tokens, _ in located_readings(_command(payload)) if tokens]
+    last = max((end for end, tokens in enumerate(words, 1) if _push(tokens)), default=0)
+    return all(_push(tokens) or tokens[0] == "cd" for tokens in words[:last])
+
+
+def _forced(args: list[str]) -> bool:
+    short = "".join(arg for arg in args if arg.startswith("-") and not arg.startswith("--"))
+    return "f" in short or any(arg in ("--force", "--mirror") or arg.startswith("+") for arg in args)
+
+
+def _held(root: Path, remote: str, source: str, branch: str) -> bool:
+    commits = [f"{source}^{{commit}}", f"refs/remotes/{remote}/{branch}^{{commit}}"]
+    read = subprocess.run(["git", "-C", str(root), "rev-parse", *commits], capture_output=True, text=True)
+    return read.returncode == 0 and len(set(read.stdout.split())) == 1
 
 
 def _last_push(root: Path, remote: str, branch: str) -> float | None:
@@ -222,15 +239,21 @@ def _last_push(root: Path, remote: str, branch: str) -> float | None:
     return stamps[-1] if stamps else None
 
 
-def _crowded(pushes: list[tuple[Path, list[str]]], now: float) -> str | None:
-    spacing = int(os.getenv("AGENTIHOOKS_PUSH_SPACING_S", "300"))
+def push_spacing() -> int:
+    return int(os.getenv("AGENTIHOOKS_PUSH_SPACING_S", "300"))
+
+
+def _crowded(pushes: list[tuple[Path, list[str]]], now: float, settled: bool = False) -> str | None:
+    spacing = push_spacing()
     for root, args in pushes:
-        remote, branches = _branches(root, args)
-        for branch in branches:
+        remote, refs = _refspecs(root, args)
+        for source, branch in refs:
             if branch == "dev":
                 continue
             last = _last_push(root, remote, branch)
             if last is not None and 0 <= now - last < spacing:
+                if settled and not _forced(args) and _held(root, remote, source, branch):
+                    continue
                 wait = int(last + spacing - now) + 1
                 after = time.strftime("%H:%M:%S", time.gmtime(last + spacing))
                 return (
@@ -247,7 +270,7 @@ def check_prepush(payload: dict[str, Any]) -> None:
     try:
         pushes: list[tuple[Path, list[str]]] = []
         root = _unpassed(_pushes(payload), pushes)
-        refused = None if root else _crowded(pushes, time.time())
+        refused = None if root else _crowded(pushes, time.time(), _settled(payload))
         if not root and not refused:
             refused = _check_landings(pushes, payload)
     except BlockAction:

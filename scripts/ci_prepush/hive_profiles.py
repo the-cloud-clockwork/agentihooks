@@ -45,11 +45,24 @@ def runs_of(root: Path, tree: str) -> list[int]:
     ]
 
 
+def request(branch: str, inputs: dict[str, Any], stale: tuple[int, int, dict[str, Any]] | None) -> str:
+    if stale is None:
+        return f"gh workflow run tests.yml --repo {REPO} --ref {branch}"
+    run, job_id, previous = stale
+    for name in sorted(previous.keys() | inputs.keys()):
+        if previous.get(name) != inputs.get(name):
+            before = json.dumps(previous.get(name, "added"), sort_keys=True)
+            after = json.dumps(inputs.get(name, "removed"), sort_keys=True)
+            print(f"Hive {name} moved: {before} -> {after}")
+    return f"gh run rerun {run} --job {job_id} --repo {REPO}"
+
+
 def verify(root: Path) -> bool:
     tree = command(root, "git", "rev-parse", "HEAD^{tree}")
     branch = command(root, "git", "branch", "--show-current")
     core = command(root, "gh", "api", f"repos/{CORE}/commits/main", "--jq", ".sha")
     inputs = hive_pins.current(root, core)
+    stale: tuple[int, int, dict[str, Any]] | None = None
     for run in runs_of(root, tree):
         jobs = json.loads(command(root, "gh", "api", f"repos/{REPO}/actions/runs/{run}/jobs", "--paginate"))
         for job in jobs.get("jobs", []):
@@ -63,12 +76,23 @@ def verify(root: Path) -> bool:
                     receipt = json.loads(line.split(MARKER, 1)[1])
                 except json.JSONDecodeError:
                     continue
-                if isinstance(receipt, dict) and matches(cast(dict[str, Any], receipt), tree, inputs):
+                if not isinstance(receipt, dict):
+                    continue
+                receipt = cast(dict[str, Any], receipt)
+                if matches(receipt, tree, inputs):
                     names = cast(dict[str, object], receipt["hives"])
                     print(f"Pinned hive profiles passed: {', '.join(sorted(names))}")
                     return True
+                previous = receipt.get("inputs")
+                if (
+                    stale is None
+                    and isinstance(previous, dict)
+                    and matches(receipt, tree, cast(dict[str, Any], previous))
+                ):
+                    stale = (run, job["id"], cast(dict[str, Any], previous))
+    refresh = request(branch, inputs, stale)
     print(
-        f"Bundle landing refused: no successful hive-profiles receipt for this tree and current hive pins. Run gh workflow run tests.yml --repo {REPO} --ref {branch}; read the named hive refusal and roll that hive first."
+        f"Bundle landing refused: no successful hive-profiles receipt for this tree and current hive pins. Run {refresh}; read the named hive refusal if it fails."
     )
     return False
 

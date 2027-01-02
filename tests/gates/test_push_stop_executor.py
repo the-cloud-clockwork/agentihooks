@@ -190,7 +190,11 @@ def test_unpushed_commits_reach_origin_and_the_task_until_the_agent_records_prog
         ("swarm", f"The stop hook pushed the task branch {BRANCH} to origin")
     ]
     inbox = rig.redis.zrange(f"{KEY_ROOT}:inbox:address:{ME}", 0, -1)
-    assert [rig.redis.hget(f"{KEY_ROOT}:inbox:item:{item}", "text") for item in inbox] == [progress]
+    told, asked = sorted(
+        (rig.redis.hget(f"{KEY_ROOT}:inbox:item:{item}", "text") for item in inbox), key=progress.__eq__
+    )
+    assert asked == progress
+    assert told.startswith(f"The stop hook pushed commit {head[:10]} to {BRANCH}. ")
     rig.cli("comment", f"tasks/{rig.task}", "Pushed the first slice of the work.")
     second = rig.stop()
     assert second.returncode == 0, (second.stderr, rig.rows())

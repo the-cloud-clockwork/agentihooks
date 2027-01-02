@@ -1,0 +1,10 @@
+{
+  "id": "lab-unit-names-worker-memory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-memory-peak",
+  "behaviour": "The report of a lab unit names the worker process and the memory that process held beside the unit's own peak, and a unit that ran nothing has a peak of zero. A fresh session check fails when the worker is not named or the unit takes its memory.",
+  "seam": "scripts.ci_lab.executors._report and scripts.ci_lab.worker_memory through scripts.feature_checks.lab_worker_memory.named",
+  "tests": [
+    "tests/swarm/test_waiting_fix_checks.py::test_the_lab_check_fails_once_a_unit_hides_or_takes_the_memory_of_its_worker"
+  ]
+}

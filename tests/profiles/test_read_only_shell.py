@@ -88,7 +88,7 @@ def test_a_read_only_seat_writes_its_scratchpad_and_task_folder(tmp_path: Path, 
 def test_only_the_read_only_roles_carry_the_shell_guard() -> None:
     carried = sorted(role.name for role in ROLES.iterdir() if (role / ".claude" / "conditions" / SHELL_GUARD).exists())
 
-    assert carried == sorted(READ_ONLY)
+    assert carried == sorted((*READ_ONLY, "master"))
 
 
 @pytest.mark.feature("read-only-roles-refuse-shell-writes")

@@ -614,7 +614,8 @@ def _pushed(root, branch, *entries, remote="origin"):
 
 
 def _spacing(root, command, now):
-    return prepush_guard._crowded(prepush_guard._pushes(_bash(command, root)), now)
+    payload = _bash(command, root)
+    return prepush_guard._crowded(prepush_guard._pushes(payload), now, prepush_guard._settled(payload))
 
 
 def test_a_push_inside_the_spacing_names_when_it_may_go(repo):
@@ -747,6 +748,7 @@ def test_a_bare_push_reads_the_remote_and_branch_it_pushes_to(repo):
     _pushed(repo, "feature/x", (1000, "update by push"), remote="upstream")
     _git(repo, "config", "remote.pushDefault", "upstream")
     _git(repo, "update-ref", "refs/remotes/upstream/feature/x", "HEAD")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "next")
     assert "the last push to feature/x was 10 s ago" in _spacing(repo, "git push", 1010)
     assert _spacing(repo, "git push origin", 1010) is None
 
@@ -771,6 +773,76 @@ def test_a_push_to_a_path_rather_than_a_named_remote_is_not_spaced(repo, tmp_pat
     (target / "work").write_text(f"{zero} {zero} t <t@example.com> 1000 +0000\tupdate by push\n")
     assert _spacing(repo, f"git push {target} HEAD", 1010) is None
     assert _spacing(repo, "git push origin HEAD", 1010) is not None
+
+
+@pytest.fixture
+def published(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    remote = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    _git(repo, "remote", "add", "origin", str(remote))
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "@1000 +0000")
+    _git(repo, "push", "-q", "origin", "HEAD:work")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "fix")
+    return repo
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+def test_a_refused_push_leaves_the_allowed_second_where_it_was(published: Path) -> None:
+    refusals = [str(_spacing(published, "git push origin HEAD", now)) for now in (1120, 1180)]
+
+    assert all("push work after 00:21:40 UTC" in refusal for refusal in refusals)
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+def test_a_commit_the_stop_hook_already_pushed_passes_and_the_next_one_waits_from_that_push(
+    published: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.gates import push_stop
+
+    assert _spacing(published, "git push origin HEAD", 1267) is not None
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "@1292 +0000")
+    assert push_stop.push(push_stop.Tree(published, "work", False, 1, 1), "work", 30)
+
+    assert _spacing(published, "git push origin HEAD", 1380) is None
+    assert _spacing(published, "git push origin work", 1380) is None
+
+    _git(published, "commit", "-q", "--allow-empty", "-m", "next")
+    assert "push work after 00:26:32 UTC" in str(_spacing(published, "git push origin HEAD", 1380))
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+def test_a_held_commit_does_not_carry_a_new_one_to_another_branch_past_the_pause(published: Path) -> None:
+    _git(published, "push", "-q", "origin", "HEAD~1:refs/heads/other")
+
+    assert _spacing(published, "git push origin HEAD~1:other", 1010) is None
+    assert "the last push to other was 10 s ago" in str(
+        _spacing(published, "git push origin HEAD~1:work HEAD:other", 1010)
+    )
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+@pytest.mark.parametrize("form", ["--force origin HEAD", "-uf origin HEAD", "origin +HEAD:work"])
+def test_a_forced_push_of_a_held_commit_still_waits(published: Path, form: str) -> None:
+    _git(published, "push", "-q", "origin", "HEAD:work")
+
+    assert _spacing(published, "git push -u origin HEAD", 1010) is None
+    assert _spacing(published, f"git push {form}", 1010) is not None
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+def test_a_command_that_commits_before_its_push_still_waits(published: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
+    _git(published, "push", "-q", "origin", "HEAD:work")
+    _stamp(published)
+
+    for command in ("git push origin HEAD", f"cd {published} && git push origin HEAD 2>&1 | tail -3"):
+        check_prepush(_bash(command, published))
+    for command in (
+        "git commit --allow-empty -m next && git push origin HEAD",
+        "git push origin HEAD; git commit --allow-empty -m next; git push origin HEAD",
+    ):
+        with pytest.raises(BlockAction, match="the last push to work was "):
+            check_prepush(_bash(command, published))
 
 
 @pytest.mark.feature("guards-read-set-variables")

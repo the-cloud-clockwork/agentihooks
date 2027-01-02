@@ -24,6 +24,7 @@ from scripts.profiles.sidecar import DoctrineError
 
 KEY = "disclosure"
 FIELDS = ("start", "skills", "bare", "described", "demand")
+SWITCH = "switch"
 DIR = "doctrine"
 INDEX = "index.json"
 HOMES = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")
@@ -175,7 +176,16 @@ def _profile_yml(path: Path) -> dict[str, Any]:
 
 
 def switch(value: object) -> bool | None:
-    """The on or off a ``disclosure:`` value holds, or None when it is neither."""
+    """The on or off a ``disclosure:`` value holds, itself or under ``switch`` in its list of names, or None when it
+    holds neither."""
+    if isinstance(value, dict):
+        keys = cast(dict[str, object], value)
+        if SWITCH not in keys:
+            return None
+        found = switch(keys[SWITCH])
+        if found is None:
+            raise DoctrineError(f"{KEY} {SWITCH} must be on or off, not {keys[SWITCH]!r}")
+        return found
     if isinstance(value, bool):
         return value
     return {"on": True, "off": False}.get(value) if isinstance(value, str) else None
@@ -204,12 +214,12 @@ def declared(dirs: Sequence[tuple[str, Path]], compiled: bool = False, *, strict
         if KEY not in manifest:
             continue
         raw: object = manifest[KEY]
-        if switch(raw) is not None:
+        if switch(raw) is not None and not isinstance(raw, dict):
             continue
         if not isinstance(raw, dict):
             raise DoctrineError(f"profile {profile}: {KEY} must be a mapping of {', '.join(FIELDS)}, or on or off")
         keys = cast(dict[str, object], raw)
-        if unknown := sorted(str(key) for key in keys if key not in FIELDS):
+        if unknown := sorted(str(key) for key in keys if key not in (*FIELDS, SWITCH)):
             if strict:
                 raise DoctrineError(f"profile {profile}: {KEY} key {unknown[0]} is unknown; known: {', '.join(FIELDS)}")
             try:
@@ -400,7 +410,12 @@ def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, Sequence[st
         raise AmbiguousCitation(f"ambiguous citation {doc_id}: {', '.join(found)}; name one of these ids")
     if found:
         return found[0]
-    near = difflib.get_close_matches(doc_id, sorted(ids), n=5, cutoff=0.4)
+    candidates = (
+        {candidate for candidate in ids if any(candidate.startswith((f"{stem}#", f"{stem}.")) for stem in stems)}
+        if stems
+        else ids
+    )
+    near = difflib.get_close_matches(wanted if stems else doc_id, sorted(candidates), n=5, cutoff=0.4)
     raise DoctrineError(
         f"unknown doctrine id {doc_id}; nearest: {', '.join(near) or 'none'}; list them with agentihooks doctrine index"
     )

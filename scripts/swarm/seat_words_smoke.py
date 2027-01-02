@@ -35,6 +35,7 @@ from hooks.context.account_sessions import CODEX_TOKEN_PREFIX, TOKEN_PREFIX
 from scripts import aicode_tokens, openbao_kv, owned_launches
 from scripts import master_claude_login as login
 from scripts.herdr_host import CLEAR_INPUT
+from scripts.platform_compat import file_lock
 from scripts.quick import member, paths, registry
 from scripts.quick.layout import MASTER
 from scripts.swarm import idle, operator_grace
@@ -160,6 +161,14 @@ class Red(Exception):
     """A stage of the live run that did not come, or came when it must not."""
 
 
+class Unready(Red):
+    """The throwaway computer did not come up; ``logs`` is what its servers showed last."""
+
+    def __init__(self, why: str, logs: dict[str, str]) -> None:
+        super().__init__(why)
+        self.logs = logs
+
+
 class Refused(Exception):
     """Why no live run may start now."""
 
@@ -234,6 +243,13 @@ class Rig:
         for pid in self.leftovers():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGKILL)
+
+    def remove(self) -> None:
+        """End every process of this computer and remove its folder, the seeded login with it."""
+        try:
+            self.end()
+        finally:
+            shutil.rmtree(self.folder, ignore_errors=True)
 
     def leftovers(self) -> list[int]:
         """The live processes whose home is this computer's."""
@@ -447,33 +463,60 @@ def sign_in(rig: Rig, seeded: Mapping[str, dict[str, Any]]) -> None:
         config.write_text(json.dumps({**held, login.ACCOUNT: seeded[login.ACCOUNT]}))
 
 
+def _start(rig: Rig, seeded: Mapping[str, dict[str, Any]] | None) -> None:
+    """Furnish the computer, sign it in with ``seeded`` and bring up its herdr server with one pane."""
+    _furnish(rig)
+    if seeded:
+        sign_in(rig, seeded)
+    rig.serve("herdr", "herdr", "server")
+    listing = ["herdr", "workspace", "list"]
+    wait(
+        "a herdr server",
+        START_S,
+        lambda: subprocess.run(listing, env=rig.environ, capture_output=True, check=False).returncode == 0,
+    )
+    made = rig.run("herdr", "workspace", "create", "--label", "project", "--cwd", str(rig.folder / "project"))
+    rig.pane = json.loads(made)["result"]["root_pane"]["pane_id"]
+
+
+PLAYING = "playing"
+RIGS: list[Rig] = []
+
+
 @contextlib.contextmanager
 def computer(kind: str, base: Mapping[str, str], seeded: Mapping[str, dict[str, Any]] | None = None) -> Generator[Rig]:
     """A throwaway computer with a herdr server and one pane, signed in with ``seeded``, ended and removed at the
     end."""
-    parent = Path(base.get("HOME") or Path.home()) / "scratchpad"
+    parent = _scratchpad(base)
     parent.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=f"words-{kind[0]}-", dir=parent))
     rig = Rig(folder, _environ(folder, base, kind))
-    try:
-        _furnish(rig)
-        if seeded:
-            sign_in(rig, seeded)
-        rig.serve("herdr", "herdr", "server")
-        listing = ["herdr", "workspace", "list"]
-        wait(
-            "a herdr server",
-            START_S,
-            lambda: subprocess.run(listing, env=rig.environ, capture_output=True, check=False).returncode == 0,
-        )
-        made = rig.run("herdr", "workspace", "create", "--label", "project", "--cwd", str(folder / "project"))
-        rig.pane = json.loads(made)["result"]["root_pane"]["pane_id"]
-        yield rig
-    finally:
+    with file_lock(folder / PLAYING):
+        RIGS.append(rig)
         try:
-            rig.end()
+            try:
+                _start(rig, seeded)
+            except BROKEN as error:
+                raise Unready(str(error), _logs(rig)) from error
+            yield rig
         finally:
-            shutil.rmtree(folder, ignore_errors=True)
+            try:
+                rig.remove()
+            finally:
+                RIGS.remove(rig)
+
+
+def _scratchpad(base: Mapping[str, str]) -> Path:
+    """The folder the throwaway computers stand in."""
+    return Path(base.get("HOME") or Path.home()) / "scratchpad"
+
+
+def forget_killed(parent: Path) -> None:
+    """Remove the homes below ``parent``, the seeded login with them, whose run was killed before it could; a run that
+    still plays holds the lock of its folder."""
+    for lock in parent.glob(f"words-?-*/{PLAYING}"):
+        with contextlib.suppress(OSError), file_lock(lock, blocking=False):
+            shutil.rmtree(lock.parent / "home")
 
 
 class Master(ABC):
@@ -733,19 +776,28 @@ def play(
                 record |= {"why": str(error)[:900], **_scene(rig)}
                 say(f"{kind:6} red at {run.stage}: {str(error)[:300]}")
             record |= {"stage": run.stage, "times": run.times}
+    except Unready as error:
+        record |= {"why": str(error)[:900], "logs": error.logs}
     except BROKEN as error:
         record["why"] = str(error)[:900]
     return record
+
+
+def _logs(rig: Rig) -> dict[str, str]:
+    """The end of each server log of this computer."""
+    from hooks.secrets import redact
+
+    return {
+        log.name: redact(log.read_text(errors="replace"), mode="strict")[-600:]
+        for log in sorted(rig.folder.glob("*.log"))
+    }
 
 
 def _scene(rig: Rig) -> dict[str, Any]:
     """What the pane and the servers of a red run showed last."""
     from hooks.secrets import redact
 
-    logs = {
-        log.name: redact(log.read_text(errors="replace"), mode="strict")[-600:]
-        for log in sorted(rig.folder.glob("*.log"))
-    }
+    logs = _logs(rig)
     try:
         screen = redact(rig.screen(), mode="strict")
         shown = "\n".join(line for line in screen.splitlines() if line.strip())[-1500:]
@@ -765,7 +817,13 @@ def played(kinds: Sequence[str], seeded: Mapping[str, dict[str, Any]]) -> dict[s
 
     proved = digest()
     with ThreadPoolExecutor(len(kinds)) as pool:
-        runs = list(pool.map(one, kinds))
+        try:
+            runs = list(pool.map(one, kinds))
+        except BaseException:
+            for rig in tuple(RIGS):
+                with contextlib.suppress(OSError):
+                    rig.remove()
+            raise
     return {"code": proved, "at": int(time.time() * 1000), "passed": all(run["passed"] for run in runs), "runs": runs}
 
 
@@ -842,6 +900,7 @@ def after_update(redis: Any, now: float) -> bool:
     if now - checked_at < CHECK_S:
         return False
     checked_at = now
+    forget_killed(_scratchpad(os.environ))
     here = image()
     if not here or not all(shutil.which(program) for program in ("claude", "herdr")):
         return False

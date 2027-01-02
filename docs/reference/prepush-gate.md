@@ -7,7 +7,8 @@ nav_order: 44
 # Pre push gate
 
 `python -m scripts.ci_prepush` runs the cheap CI gates on the committed `HEAD`
-before a push, in this order: `ruff check`, `ruff format --check`, the size
+before a push, in this order: `ruff check`, `ruff format --check`, the FastMCP source rules
+and the test memory room rule (both only where `pyproject.toml` names the project `agentihooks`), the size
 and complexity grader, the Python comment gate, the changelog fragment
 check, the gate lint stage, for a push that adds a Python file the
 [untested modules stage](#untested-modules-stage), for a push that adds or removes a
@@ -132,8 +133,10 @@ rebase, a 13 second check and a 3 second push, while `dev` took a push every 50 
 The push guard also refuses a passed `git push` to a branch whose last push
 from this clone is younger than `AGENTIHOOKS_PUSH_SPACING_S` seconds (default
 300; `0` turns it off), in every repository it guards. A push to `dev` is never
-spaced: it cancels no run, and the next push always goes. The time comes from the
-`update by push` entries in the remote tracking reflog of the remote the push
+spaced: it cancels no run, and the next push always goes. A push without force
+whose commit the remote branch already holds, as after the stop hook pushed it,
+is not spaced either, unless its command runs something else before it. The time
+comes from the `update by push` entries in the remote tracking reflog of the remote the push
 names, or of `@{push}` for a bare `git push`, so the check costs no GitHub
 call. Over the 24 hours to 2026-10-24T23:28Z measured on issue 6909, successful
 pull request Tests runs took 4.6 minutes at the tenth percentile and failed

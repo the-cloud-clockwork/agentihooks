@@ -908,6 +908,7 @@ class HerdrRuntime:
         relaunch = live_binding.complete(task.get("launch_assignment"))
         saved = relaunch or profile_choice.transfer(task)
         self._quota_refresh(environ, bool(task.get("admitted_execution_id")) and not saved)
+        launch_steps.mark("quota")
         decision = self._profile_decision(config, lane, task, saved, relaunch, environ)
         launch_steps.mark("profile")
         profile = decision.profile

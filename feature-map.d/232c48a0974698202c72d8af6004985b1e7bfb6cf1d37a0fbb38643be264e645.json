@@ -1,0 +1,11 @@
+{
+  "id": "profile-character-breakdown",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t10-6",
+  "behaviour": "Profile measure accepts breakdown with chars, counts rendered character and byte categories for Claude and Codex without starting a harness, and rejects live ablation options in character mode.",
+  "seam": "profile measure command parser and static rendered-file measurement",
+  "tests": [
+    "tests/profiles/test_measure_static.py::test_character_breakdown_reads_rendered_files_without_a_harness",
+    "tests/profiles/test_measure_static.py::test_character_breakdown_refuses_live_ablation"
+  ]
+}

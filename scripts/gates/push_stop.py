@@ -182,6 +182,15 @@ def record_text(remote, branch, head):
     return f"The stop hook pushed the task branch {web}/tree/{branch} with its head at {web}/commit/{head}"
 
 
+def told(path: Path, branch: str, head: str, now: int) -> str:
+    """The line that tells an agent of a push it did not type, with the second its next one is let through."""
+    from hooks.context.prepush_guard import push_spacing
+
+    pushed = (pushed_at(path, branch) or now) // 1000
+    after = time.strftime("%H:%M:%S", time.gmtime(pushed + push_spacing()))
+    return f"The stop hook pushed commit {head[:10]} to {branch}. The next new commit may be pushed from {after} UTC."
+
+
 def own_pull(tree, task):
     """Whether the task's pull request sits in the worktree's own repository; any counts for an origin off GitHub."""
     url = (task.get("pr_url") or "").lower()
@@ -384,13 +393,15 @@ class PushStop:
             at = newest + 999
         return not spoke_since(doc.get("_meta", {}).get("events", []), who.name, at)
 
-    def record(self, store, ledger, who, tree, branch):
+    def record(self, store: Any, ledger: Any, who: Who, tree: Tree, branch: str) -> None:
         from scripts.gates.progress import Progress
+        from scripts.inbox.store import InboxStore
         from scripts.swarm.store import SwarmError
 
         remote = git(tree.path, "remote", "get-url", "origin").stdout.strip()
         head = git(tree.path, "rev-parse", "HEAD").stdout.strip()
         Progress(store.redis, who.swarm).outcome(who.name, PUSHED, self.now())
+        InboxStore(store.redis).send(SENDER, who.name, told(tree.path, branch, head, self.now()), fyi=True)
         try:
             ledger.comment(who.swarm, who.task, record_text(remote, branch, head), by=SENDER)
         except SwarmError:

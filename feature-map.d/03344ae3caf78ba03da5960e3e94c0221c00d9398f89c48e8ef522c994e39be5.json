@@ -1,0 +1,10 @@
+{
+  "id": "live-proof-kept-through-handoff",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-declared-no-code-wait-kept",
+  "behaviour": "A landed task declared as having no code left keeps that mark and its closing seat through a first and a later handoff, and a task whose check failed still goes back to a builder. A fresh session check fails when a handoff loses the mark or hides the repair.",
+  "seam": "scripts.swarm.live_proof.declare and scripts.swarm.fresh_proof.reason through scripts.feature_checks.live_proof_handoff.kept",
+  "tests": [
+    "tests/swarm/test_waiting_fix_checks.py::test_the_live_proof_check_fails_once_a_handoff_loses_the_mark_or_hides_a_repair"
+  ]
+}

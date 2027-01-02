@@ -32,7 +32,7 @@ PULL_GUARD = (
     "+mcp__github__create_pull_request-no_dev_pull_request.py"
 )
 LIMIT_GUARD = "pre-agent+task+bash.agentihooks-order_limit.py"
-SHELL_GUARDED = ("qa", "reviewer")
+SHELL_GUARDED = ("master", "qa", "reviewer")
 SHELL_GUARD = "pre-bash-no_shell_writes.py"
 
 

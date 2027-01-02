@@ -143,3 +143,40 @@ def test_static_load_rejects_live_options(extra: list[str], capsys: pytest.Captu
     measure.add_arguments(parser)
     assert measure.main(parser.parse_args(["--static", "engineer", *extra])) == 1
     assert "--static cannot be combined with --breakdown or --without" in capsys.readouterr().err
+
+
+@pytest.mark.feature("profile-character-breakdown")
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("flags", [["--chars"], ["--breakdown", "--chars"], ["--static", "--breakdown", "--chars"]])
+def test_character_breakdown_reads_rendered_files_without_a_harness(
+    agent: str,
+    flags: list[str],
+    disclosed: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    parser = argparse.ArgumentParser()
+    measure.add_arguments(parser)
+    renderer = Mock(return_value=disclosed)
+    monkeypatch.setattr(measure, "render_scratch", renderer)
+    monkeypatch.setattr(measure, "measure", Mock(side_effect=AssertionError("live harness")))
+    monkeypatch.setattr(measure, "_breakdown", Mock(side_effect=AssertionError("live breakdown")))
+    assert measure.main(parser.parse_args(["engineer", "--agent", agent, *flags])) == 0
+    renderer.assert_called_once()
+    assert renderer.call_args.args[:2] == ("engineer", agent)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == f"engineer ({agent}) static start load"
+    _check_disclosed(lines, disclosed / "CLAUDE.md")
+
+
+@pytest.mark.feature("profile-character-breakdown")
+def test_character_breakdown_refuses_live_ablation(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    parser = argparse.ArgumentParser()
+    measure.add_arguments(parser)
+    monkeypatch.setattr(measure, "static_load", Mock(side_effect=AssertionError("rendered despite invalid options")))
+    monkeypatch.setattr(measure, "measure", Mock(side_effect=AssertionError("live harness")))
+    args = parser.parse_args(["engineer", "--breakdown", "--chars", "--without", "hooks"])
+    assert measure.main(args) == 1
+    assert "--chars cannot be combined with --without" in capsys.readouterr().err
