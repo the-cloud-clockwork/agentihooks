@@ -81,7 +81,7 @@ def disclosed(home: Path) -> bool:
 def reload_notice(home: Path, changes: Sequence[str] = ()) -> str:
     address = shlex.quote(str(home))
     if units(address) > NOTICE_LIMIT // 2:
-        address = "the current profile home shown by agentihooks doctrine index"
+        address = "the current profile home shown by reading resource doctrine://index"
     return "\n".join(
         [
             "=== PROFILE RELOADED ===",
@@ -89,14 +89,14 @@ def reload_notice(home: Path, changes: Sequence[str] = ()) -> str:
             f"The rules and skills of this profile changed on disk. The newest are in this home: {address}",
             *changes,
             "Read CLAUDE.md of that home again before the next change: it supersedes the instructions loaded at the start.",
-            "Read one document again when a step needs it: agentihooks doctrine read <id> --home <that home>",
-            "List them: agentihooks doctrine index --home <that home>",
+            "Read one document again when a step needs it: read resource doctrine://<id>",
+            "List them: read resource doctrine://index",
             "=== END PROFILE RELOADED ===",
         ]
     )
 
 
-def doctrine_index(home: Path) -> DoctrineIndex | None:
+def home_index(home: Path) -> DoctrineIndex | None:
     """The served id of each document a home keeps, with its address and the digest of its text; None for a home that
     keeps none or cannot be read."""
     if not disclosed(home):
@@ -123,7 +123,7 @@ def kept_indexes(home: Path) -> list[DoctrineIndex]:
     kept = sorted(latest.resolve().parent.parent.glob("*/claude")) if seat else []
     older = [path for path in kept if home_profile(path) == seat]
     homes = dict.fromkeys(path.resolve() for path in (latest, *older))
-    return [index for path in homes if (index := doctrine_index(path)) is not None]
+    return [index for path in homes if (index := home_index(path)) is not None]
 
 
 def _heard(known: Sequence[DoctrineIndex], after: DoctrineIndex) -> DoctrineIndex:
@@ -306,7 +306,7 @@ def write_change_marker(
 ) -> dict[str, Any] | None:
     """A marker whose payload names what changed from the known indexes to the newest home; None, with nothing written,
     when either side keeps no index to compare."""
-    after = doctrine_index(latest)
+    after = home_index(latest)
     if after is None or not known:
         return None
     return write_refresh_marker(

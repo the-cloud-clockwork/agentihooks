@@ -23,10 +23,7 @@ from hooks.doctrine.schema import (
 from scripts.targets import _common
 
 T = TypeVar("T", bound=Document | Section | KernelEntry | TemplateEntry)
-MCP_POINTER = (
-    "Read doctrine on demand with the agentihooks MCP doctrine_read tool using the doctrine:// address, "
-    f"with a name of its row in place of the {index.MARK}"
-)
+MCP_POINTER = f"Read a row with read resource at its doctrine:// address, its name in place of the {index.MARK}"
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,6 @@ from __future__ import annotations
 import difflib
 import json
 import re
-import shlex
 import shutil
 import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -19,6 +18,7 @@ from hooks import config
 from hooks.context import profile_chain
 from hooks.doctrine import loader, slicer
 from hooks.doctrine import schema as doctrine_schema
+from hooks.doctrine.index import served, short_name
 from scripts.profiles import sidecar, sources
 from scripts.profiles.sidecar import DoctrineError
 
@@ -417,7 +417,7 @@ def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, Sequence[st
     )
     near = difflib.get_close_matches(wanted if stems else doc_id, sorted(candidates), n=5, cutoff=0.4)
     raise DoctrineError(
-        f"unknown doctrine id {doc_id}; nearest: {', '.join(near) or 'none'}; list them with agentihooks doctrine index"
+        f"unknown doctrine id {doc_id}; nearest: {', '.join(near) or 'none'}; doctrine://index?q=<words> finds one"
     )
 
 
@@ -561,15 +561,20 @@ def _summary(text: str) -> str:
     return line if len(line) <= SUMMARY else (line[:SUMMARY].rsplit(" ", 1)[0].rstrip(" ,;:") + "…")
 
 
+def _row_address(doc_id: str) -> str:
+    group, _, _ = doc_id.partition("#")
+    return served(group, doc_id)[1]
+
+
 def _start_index_rows(rows: Sequence[tuple[str, str]]) -> list[str]:
     groups: dict[str, list[tuple[str, str]]] = {}
     for doc_id, description in rows:
         stem, separator, number = doc_id.partition("#")
         numbered = separator and re.fullmatch(r"(?:preamble|\d+(?:\.\d+)*)", number)
-        groups.setdefault(stem + "#" if numbered else doc_id, []).append((doc_id, description))
+        groups.setdefault(f"{short_name(stem)}/" if numbered else doc_id, []).append((doc_id, description))
     lines: list[str] = []
     for group, members in groups.items():
-        if group.endswith("#"):
+        if group.endswith("/"):
             lines.append(f"- {group}")
             lines.extend(
                 f"  - {doc_id.partition('#')[2]} — {_summary(description) or doc_id.partition('#')[2]}"
@@ -584,19 +589,19 @@ def index_text(rows: Sequence[tuple[str, str]], home: Path, commands: bool = Fal
     lines = [
         "# Doctrine on demand",
         "",
-        f"Read: `agentihooks doctrine read <id> --home {shlex.quote(str(home))}` or MCP `doctrine_read(id, home)`. "
-        "Use `agentihooks doctrine index` for full descriptions. Citations such as `CI Manifesto §2.1` also work.",
+        "Each row's address is `doctrine://<row>`; read it with read resource. `doctrine://index` lists all with "
+        "descriptions and `doctrine://index?q=<words>` finds one.",
         "",
         READ_FIRST,
         "",
     ]
     if not commands:
         if any("#" in doc_id for doc_id, _ in rows):
-            lines.extend(["Numbered rows use <document>#<section>.", ""])
+            lines.extend(["A numbered group prints its address stem; a row joins it with `/`.", ""])
         return "\n".join([*lines, *_start_index_rows(rows)])
     for doc_id, description in rows:
         line = f"- {doc_id} — {description or doc_id}"
-        line += f" — read: agentihooks doctrine read {shlex.quote(doc_id)} --home {shlex.quote(str(home))}"
+        line += f" — read resource {_row_address(doc_id)}"
         lines.append(line)
     return "\n".join(lines)
 

@@ -44,10 +44,11 @@ The start text of a compiled home names every section in one row for each docume
 ci — CI Manifesto — before its tool or file: 2 3.1 4.1; on request: 2.1 7.5 8; told below: 3 4 5 → doctrine://ci/…
 ```
 
-A name takes the place of the `…`, so section 3.1 is `doctrine://ci/3.1`, and `doctrine_read` answers it. The label says
-when a section is told: `before its tool or file`, `on request`, `told below` in the role text or `told above` in the
-kernel. A document that stands alone has its whole address and no names. The title of a section and its exact tools,
-paths and content patterns stand in the `doctrine://index` resource and in the answers of `doctrine_lookup`.
+A name takes the place of the `…`, so section 3.1 is `doctrine://ci/3.1`, and `read resource` on that address answers
+it. The label says when a section is told: `before its tool or file`, `on request`, `told below` in the role text or
+`told above` in the kernel. A document that stands alone has its whole address and no names. The title of a section
+and its exact tools, paths and content patterns stand in the `doctrine://index` resource and in the answers of
+`doctrine://index?q=<words>`.
 
 - A rule a layer writes as `rule/x` and as `rule.x` is one rule, `rule/x`. The level, tools, paths and roles come from the
   entry under `rules`, and both spellings can be read.

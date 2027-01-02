@@ -215,15 +215,18 @@ def serving(env: Mapping[str, str], log: Path) -> Generator[tuple[int, int]]:
 async def _served(port: int, home: Path, agent: str, doc_id: str) -> str:
     from fastmcp.client.transports import StreamableHttpTransport
 
+    from hooks.mcp._library import LIBRARY
     from hooks.mcp._session import header
     from scripts import mcp_client
+    from scripts.mcp_serving import doctrine as mcp_doctrine
 
+    address = mcp_doctrine.resolve(LIBRARY.home(home), doc_id).uri
     transport = StreamableHttpTransport(
         f"http://127.0.0.1:{port}/mcp", headers={header(HOME_VARIABLES[agent]): str(home)}
     )
     async with mcp_client.connect(transport, timeout=SERVER_TIMEOUT_S) as client:
-        [reply] = mcp_client.texts(await client.call_tool_mcp("doctrine_read", {"id": doc_id}))
-    return str(json.loads(reply).get("text") or "")
+        [content] = await client.read_resource(address)
+    return str(getattr(content, "text", "") or "")
 
 
 def doctrine_faults(home: Path, agent: str, env: Mapping[str, str], log: Path) -> dict[str, str]:

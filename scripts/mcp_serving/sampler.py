@@ -33,8 +33,8 @@ NAMED = ("URL", "MODEL", "KEY_VARIABLE")
 TOKENS = 200
 SECONDS = 30
 INPUT_KEY = "doctrine_sampling"
-REFUSED = "this client lends no model: read the documents doctrine_lookup names instead"
-UNREACHED = "the model gateway gave no usable answer: read the documents doctrine_lookup names instead"
+REFUSED = "this client lends no model: read resource doctrine://index?q=<words> instead"
+UNREACHED = "the model gateway gave no usable answer: read resource doctrine://index?q=<words> instead"
 
 
 class Sampler(Protocol):

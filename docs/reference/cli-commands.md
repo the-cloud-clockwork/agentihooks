@@ -1937,8 +1937,8 @@ FastMCP client take it as it stands; VS Code's `mcp.json` wants `servers` in pla
 Gemini CLI and Goose have their own form in [`config`](#config).
 
 The entry holds no token, because the server asks for none: whoever reaches its address can call every tool, so keep
-`MCP_HOST` on loopback, its default. The entry names no session, so a tool that depends on
-the caller asks for an argument, such as `home` for `doctrine_read`. A client that always works for one profile can send
+`MCP_HOST` on loopback, its default. The entry names no session, so a tool or resource that depends on
+the caller asks for an argument, such as `home` on a `doctrine://` read. A client that always works for one profile can send
 its rendered home in the header `x-agentihooks-claude-config-dir`, `x-agentihooks-codex-home` for a Codex home or
 `x-agentihooks-copilot-home` for a Copilot home.
 [Caller identity](../hooks/mcp-transport.md#caller-identity) lists what the server reads.

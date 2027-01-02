@@ -1,20 +1,17 @@
 version: 1
-instructions: 'agentihooks keeps this session''s rules and skills on demand. Before the first change a rule covers,
-  call
-
-  doctrine_read with its id or a citation; doctrine_index lists the ids kept on demand with one line on what each
-  holds.
-
-  Both answer from the calling session''s profile home, or from the one passed as home, and refuse when neither
-  is known.
+instructions: 'agentihooks is a FastMCP server with four kinds of component. Tools act on live state. Resources are texts
+  at an address: this session''s doctrine, rules, skills and templates, kept on demand. Resource templates are addresses
+  with placeholders. Prompts are prepared instructions for one job. Before the first change a rule covers, read resource
+  at its doctrine:// address; doctrine://index lists every address with one line on what it holds, and
+  doctrine://index?q=<words> ranks them for a question.
 
 
-  Read one document at a time and only the one the next step needs. A document changed on disk is served from the
-  home
+  Resources and prompts answer from the calling session''s profile home and are refused when it is not known.
 
-  it was rendered into, so read it again after the profile renders. The other tools of this server act for the calling
 
-  session: where one takes a session id, pass your own and never another session''s.
+  Read one document at a time and only the one the next step needs. A document changed on disk is served from the home it
+  was rendered into, so read it again after the profile renders. The tools of this server act for the calling session:
+  where one takes a session id, pass your own and never another session''s.
 
   '
 sections:

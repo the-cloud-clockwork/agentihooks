@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import shlex
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import partial
@@ -55,8 +54,7 @@ def _address(doc_id: str) -> str:
 def _message(doc_id: str, digest: str, home: Path, whole: str = "", *, etag: str = "") -> str:
     uri = _address(doc_id)
     etag = etag or sha256(_text(home, doc_id).encode()).hexdigest()
-    read = f"agentihooks doctrine read {shlex.quote(doc_id)} --home {shlex.quote(str(home))}"
-    tail = f"\n→ {uri}\nETag: {etag}\nRead it whole: {read}"
+    tail = f"\n→ {uri}\nETag: {etag}\nRead it whole: read resource {uri}"
     head = f"=== DOCTRINE ===\n{doc_id}: "
     room = max(0, WHOLE_LIMIT - len(head) - len(tail))
     digest = digest if len(digest) <= room else digest[: max(0, room - 1)] + "…"
@@ -80,7 +78,7 @@ def section_message(doc_id: str, home: Path | None = None) -> str:
     root = session_home() if home is None else home
     digest = str(_sections(root).get(doc_id, {}).get("digest") or "")
     if not digest:
-        raise ValueError(f"no digest for {doc_id} in {root}; agentihooks doctrine index lists the ids of a home")
+        raise ValueError(f"no digest for {doc_id} in {root}; doctrine://index lists the ids of a home")
     return _message(doc_id, digest, root)
 
 

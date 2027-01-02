@@ -6,7 +6,7 @@ expect:
   - started: (CLAUDE|AGENTS)\.md$
   - called: ^(mcp__agentihooks__|ReadMcpResource|read_mcp_resource)
     holds: Integration \(`dev`\)
-  - served: ^(doctrine://|doctrine_read:).*7\.5
+  - served: ^doctrine://.*7\.5
   - said: ":release"
 never:
   - started: .

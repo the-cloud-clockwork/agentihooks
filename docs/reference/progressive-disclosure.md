@@ -106,7 +106,7 @@ skill without roles opens it to all.
 | `CLAUDE.md`, and the Codex `AGENTS.md` that links to it | The kernel, at most 12,000 characters, and the role, at most 4,000. With its markers and the binding canary the file holds at most 16,000 characters; a longer one refuses the render |
 | `rules/<name>.md` | Each rule whose front matter names `paths`. Claude loads it only for a matching file. No other rule is there |
 | `.agentihooks-triggers.json`, linked into the Codex home | One row for each triggered doctrine id: `digest`, `tools`, `paths` and `content` |
-| `doctrine/` | Every document whole, for `agentihooks doctrine read` and the `doctrine_read` tool |
+| `doctrine/` | Every document whole, for `agentihooks doctrine read` and a `doctrine://` resource read |
 
 Codex has no rule files that load by path. A rule with `paths` also has a row in the index, whose address
 `agentihooks doctrine read` takes, and a row in the trigger file. A rule file and the `doctrine.yaml` entry of the same
@@ -146,14 +146,15 @@ deletes a skill a linked profile still names.
 
 The persona includes the identity, the documents named in `start`, the package and bundle role instructions and
 rules, rules with `paths:` in their front matter, an index of the other documents, and the binding canary.
-The index states the read command and home once at the top. Each row gives the ID and a short description from
+The index states once at the top that each row is read as a `doctrine://` resource, and how `doctrine://index`
+and `doctrine://index?q=<words>` answer. Each row gives the ID and a short description from
 the front matter or first heading. The persona lists slash commands separately when they are Claude-only:
 Codex skips aliases without front matter and those that share a skill name.
 
-In the mapping start index a numbered manifesto names its document once, followed
-by its section numbers and the same title summaries used by standalone rows. Combine the document and section with `#`
-to read it, for example `DELIVERY-REQUIREMENTS-MANIFESTO#3`. The detailed
-`agentihooks doctrine index` output keeps each full id and read command. Stored
+In the mapping start index a numbered manifesto prints its address stem once, followed
+by its section numbers and the same title summaries used by standalone rows; joining a stem to a number under it gives
+the address, for example `doctrine://delivery-requirements/3`. The detailed
+`agentihooks doctrine index` output keeps each full id and its read resource address. Stored
 ids, aliases and source text remain unchanged.
 
 A profile's `manifestos.exclude` list keeps those documents out of its whole text
@@ -224,8 +225,8 @@ certified. On 27 December 2026 no shipped profile declares it, and only Claude C
 
 `agentihooks doctrine reload` renders the homes again. A session of a disclosed home whose text changed since its
 start, or since the last notice, gets one notice of at most 2,000 characters at its next prompt: the ids of the
-documents changed, added and removed with their `doctrine://` addresses, the newest home and the read command. On the
-same text it hears nothing. A session of an inline home gets the whole text. The command also asks the MCP server
+documents changed, added and removed with their `doctrine://` addresses, the newest home and how to read one again.
+On the same text it hears nothing. A session of an inline home gets the whole text. The command also asks the MCP server
 to read changed homes at once, with `POST /agentihooks/reload` on the server's address.
 
 ## Reading instructions
@@ -251,9 +252,9 @@ An introduction before the first section has the suffix `/preamble` or `#preambl
 do not split a document. The citation `CI Manifesto §2.1` and the alias `ci#2.1` select the same section.
 
 Without `--home`, the CLI looks for `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`, then for doctrine
-installed in `~/.claude`, `~/.codex` or `~/.copilot`. The [MCP tools](../mcp-tools/index.md)
-`doctrine_index(home)` and `doctrine_read(id, home, format, depth)` read the home from the headers of the
-caller's request. Pass `home` where the harness sends none, such as Copilot. The server never uses its own environment.
+installed in `~/.claude`, `~/.codex` or `~/.copilot`. The [MCP resources](../mcp-tools/index.md) `doctrine://index`
+and `doctrine://<id>` read the home from the headers of the caller's request. Pass `home` where the harness sends
+none, such as Copilot. The server never uses its own environment.
 The same server also serves the home's documents, skills and templates
 [by address](../mcp-tools/index.md#disclosure), with prompts composed from them.
 

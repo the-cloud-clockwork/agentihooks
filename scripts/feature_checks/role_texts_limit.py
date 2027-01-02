@@ -1,5 +1,5 @@
 """Live check that the own text of each swarm role, compiled from the linked bundle, fits the limit of a role text, and
-that every numbered section of the master's profiles answers whole through the doctrine read command."""
+that every numbered section of the master's profiles answers whole through the doctrine CLI's ``read`` subcommand."""
 
 import io
 import tempfile

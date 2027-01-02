@@ -19,7 +19,7 @@ def _expected(entry: dict[str, Any], banner: str) -> dict[str, str]:
     """The record's section field that agrees with the banner the session is told."""
     if "SECTION UNAVAILABLE" in banner:
         return {"section_unavailable": entry["section"]}
-    told = "section_digest" if "Read it whole: agentihooks doctrine read" in banner else "section_short_text"
+    told = "section_digest" if "Read it whole: read resource" in banner else "section_short_text"
     return {told: entry["section"]}
 
 
