@@ -614,6 +614,28 @@ def test_a_refused_launch_report_names_its_reason_once(
     assert f"reason={refusal}" in lines[0]
 
 
+@pytest.mark.feature("agent-look-keeps-start-report")
+def test_the_start_report_fresh_check_is_registered_and_passes() -> None:
+    from scripts.feature_checks import agent_look_keeps_start_report
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["agent-look-keeps-start-report"] is agent_look_keeps_start_report.kept
+    assert agent_look_keeps_start_report.kept()
+
+
+@pytest.mark.feature("agent-look-keeps-start-report")
+def test_the_start_report_fresh_check_rejects_the_stale_whole_record_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import agent_look_keeps_start_report
+    from scripts.swarm.execution import ExecutionRegistry
+
+    def stale(registry: ExecutionRegistry, slug: str, before: AgentRecord, after: AgentRecord) -> AgentRecord:
+        registry.put(slug, after)
+        return after
+
+    monkeypatch.setattr(ExecutionRegistry, "observe", stale)
+    assert not agent_look_keeps_start_report.kept()
+
+
 @pytest.mark.feature("events-launch-check-hung-spawn")
 def test_the_hub_registry_polls_launch_checks_on_the_real_stop(rig: SimpleNamespace, bus: Any) -> None:
     from scripts.hub import registry

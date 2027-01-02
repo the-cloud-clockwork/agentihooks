@@ -6,6 +6,8 @@
   "seam": "scripts.tick.steps.observe._verify with Admission.launched called during runtime.bindings; Admission.launched refusal logging",
   "tests": [
     "tests/hub/test_launch_checks.py::test_verification_keeps_a_start_report_saved_after_its_agent_read",
-    "tests/hub/test_launch_checks.py::test_a_refused_launch_report_names_its_reason_once"
+    "tests/hub/test_launch_checks.py::test_a_refused_launch_report_names_its_reason_once",
+    "tests/hub/test_launch_checks.py::test_the_start_report_fresh_check_is_registered_and_passes",
+    "tests/hub/test_launch_checks.py::test_the_start_report_fresh_check_rejects_the_stale_whole_record_write"
   ]
 }

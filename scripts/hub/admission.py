@@ -1302,14 +1302,18 @@ class Admission:
         """
         began, queued = self.clock(), SERVE_WAITED_MS.get()
         timer = _StepTimer(self.clock, began)
-        saved = False
+        saved, reason = False, "admission"
         with write_parts.collecting() as timer.written:
             try:
                 held = self.store.redis.get(self._key(slug, request))
                 admitted = json.loads(held) if held else None
                 timer.mark("admission")
-                if not admitted or admitted["hive"] != request["hive"]:
+                if not admitted:
                     return False
+                reason = "hive"
+                if admitted["hive"] != request["hive"]:
+                    return False
+                reason = "occupant"
                 occupant = self.store.execution_occupants(slug).get(admitted["task"]["seat"])
                 timer.mark("occupant")
                 if occupant is None or occupant.name != admitted["name"]:
@@ -1321,6 +1325,7 @@ class Admission:
                     placed["launch_timings"] = {**occupant.launch_timings, **timings}
                 if pod := pod_identity.named(request):
                     placed[pod_identity.FIELD] = pod
+                reason = "execution"
                 saved = self.store.execution_registry.set_launch(slug, occupant.execution_id, {**decision, **placed})
                 timer.mark("save")
                 if not saved:
@@ -1336,7 +1341,8 @@ class Admission:
                 outcome = "error" if sys.exception() else "saved" if saved else "refused"
                 print(
                     f"hub: launch report swarm={slug} task={request.get('task')} hive={request.get('hive')} "
-                    f"outcome={outcome} queue_ms={queued} elapsed_ms={self.clock() - began + queued} {timer.line()}",
+                    f"outcome={outcome} queue_ms={queued} elapsed_ms={self.clock() - began + queued} "
+                    f"reason={reason if outcome == 'refused' else outcome} {timer.line()}",
                     file=sys.stderr,
                     flush=True,
                 )

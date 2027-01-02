@@ -650,7 +650,9 @@ class RedisStore:
         """Drop host projections so hive scope reads fall back to the execution registry."""
         self.redis.hdel(self.key(slug, "hosts"), *names)  # pyright: ignore[reportUnknownMemberType]
 
-    def project_legacy(self, slug: str, agent: AgentRecord, managed: Callable[[], bool]) -> bool:
+    def project_legacy(
+        self, slug: str, agent: AgentRecord, managed: Callable[[], bool], *, before: AgentRecord | None = None
+    ) -> bool:
         def write(pipe: Any) -> bool:
             if managed():
                 return False
@@ -659,6 +661,10 @@ class RedisStore:
             current = AgentRecord(**row) if row else None
             written = replace(agent, state="finished") if row and _finished_life(row, agent) else agent
             if current:
+                if before is not None:
+                    from scripts.swarm.execution import with_observation
+
+                    written = with_observation(current, before, written)
                 written = with_launch(current, agent, written)
             pipe.multi()
             self._project_row(pipe, slug, written, current)
