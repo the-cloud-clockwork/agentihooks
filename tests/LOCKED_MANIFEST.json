@@ -1856,7 +1856,16 @@
   "cases": 1,
   "texts": [
    "6b23f1d56617274f",
-   "c49b05c652a555f9"
+   "c5bf5053bf5bb68b"
+  ],
+  "retired": [
+   {
+    "test": "tests/test_kubectl_mutation_guard.py::test_a_long_unreadable_helm_line_is_read_in_linear_time",
+    "text": "c49b05c652a555f9",
+    "successor": "c5bf5053bf5bb68b",
+    "reason": "Measure process CPU time with the same one second limit: loaded runner wall time was 1.373841747 seconds; the historical quadratic reader still fails at 3.686623022 CPU seconds in Proofs 53324128744.",
+    "task": "promo-53314215997-6"
+   }
   ]
  },
  "tests/test_kubectl_mutation_guard.py::test_allowed_commands_are_not_blocked": {
