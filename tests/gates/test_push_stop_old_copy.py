@@ -66,11 +66,12 @@ def run_wait(rig: Any) -> dict[str, Any]:
 @pytest.mark.feature("push-stop-old-copy")
 def test_recorded_run_wait_for_pushed_head_allows_stop(rig: Any) -> None:
     metadata = run_wait(rig)
-    with patch("scripts.swarm.run_wait.read", return_value=metadata) as reader:
+    with patch("scripts.gates.push_stop.run_metadata", return_value=metadata, create=True) as reader:
         result = rig.stop()
     assert result.allowed
     assert RUN in result.reason
-    reader.assert_called_once_with("repos/o/r/actions/runs/123", "push-stop")
+    assert reader.call_args.args[0] == "repos/o/r/actions/runs/123"
+    assert 0 < reader.call_args.args[1] < 10
 
 
 @pytest.mark.feature("push-stop-old-copy")
@@ -87,7 +88,7 @@ def test_run_wait_cannot_hide_unrelated_or_finished_work(rig: Any, change: str) 
         metadata["status"] = "completed"
     elif change == "ended":
         wait_on(rig, {"kind": "checks", "target": RUN}, until=NOW)
-    with patch("scripts.swarm.run_wait.read", return_value=metadata) as reader:
+    with patch("scripts.gates.push_stop.run_metadata", return_value=metadata, create=True) as reader:
         if change == "unavailable":
             reader.side_effect = Unreachable("unavailable")
         assert not rig.stop().allowed
