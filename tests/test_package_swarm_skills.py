@@ -27,6 +27,7 @@ def test_every_role_home_lists_the_swarm_skills_once_with_no_bundle(world, role)
 
     world["install"]._save_state({})
     out = render.render_claude(role)
+    assert out is not None
 
     listed = _listed(out)
     assert [listed.count(name) for name in SWARM_SKILLS] == [1, 1, 1]
@@ -44,6 +45,7 @@ def test_every_role_home_lists_the_swarm_skills_once_with_a_bundle_copy(world, r
     for name in RULES:
         _write(world["bundle"] / ".claude" / "rules" / name, "BUNDLE COPY\n")
     out = render.render_claude(role)
+    assert out is not None
 
     listed = _listed(out)
     assert [listed.count(name) for name in SWARM_SKILLS] == [1, 1, 1]
@@ -56,6 +58,7 @@ def test_package_rules_fold_into_every_role_persona(world, role):
 
     world["install"]._save_state({})
     out = render.render_claude(role)
+    assert out is not None
 
     for name in RULES:
         assert doctrine.read(out, f"rule/{Path(name).stem}") == (PACKAGE / "rules" / name).read_text()

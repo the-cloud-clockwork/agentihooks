@@ -17,6 +17,7 @@ def test_documentation_role_has_its_own_skill_and_only_task_browser(world):
     config = json.loads((out / ".claude.json").read_text())
     assert set(config["mcpServers"]) == {"agentihooks", "playwright-cmd"}
     engineer = render.render_claude("engineer")
+    assert engineer is not None
     assert not (engineer / "skills/create-simple-docs").exists()
     assert not (engineer / "doctrine/skills/create-simple-docs").exists()
 

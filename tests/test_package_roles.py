@@ -78,6 +78,7 @@ def test_role_renders_with_its_role_file_and_no_bundle(world, role):
 
     world["install"]._save_state({})
     out = render.render_claude(role)
+    assert out is not None
 
     persona = (out / "CLAUDE.md").read_text()
     assert (ROLES / role / "CLAUDE.md").read_text().strip() in persona
