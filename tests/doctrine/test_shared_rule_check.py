@@ -3,7 +3,9 @@ from shutil import copytree, ignore_patterns
 
 import pytest
 
+from hooks.doctrine import budget
 from scripts.swarm import fresh_proof
+from tests.test_bundle_rules_guard import loaded_bundle
 
 CHECK = "shared-fastmcp-rule-once-per-home"
 HEADING = "# FastMCP — Four Components, One Way (HARD RULE)"
@@ -65,3 +67,32 @@ def test_registered_check_refuses_damaged_start_text(
     source.write_text(text)
     monkeypatch.setattr(shared_fastmcp_rule, "PACKAGE", package)
     assert not fresh_proof.CHECKS[CHECK]()
+
+
+def _bundle_profile(root: Path, name: str, disclosure: str, text: str) -> None:
+    folder = root / "profiles" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "profile.yml").write_text(f"name: {name}\n{disclosure}otel:\n  agent_class: {name}\n")
+    (folder / "CLAUDE.md").write_text(text)
+
+
+@pytest.mark.feature("shared-fastmcp-rule-session-check")
+@pytest.mark.parametrize("name", ["finops", "access-agent"])
+@pytest.mark.parametrize("fault", [HEADING, *OLD, "x" * budget.ROLE])
+def test_registered_check_renders_each_bundle_profile_that_says_disclosure_on(
+    tmp_path: Path, name: str, fault: str
+) -> None:
+    loaded_bundle(tmp_path)
+    for profile in ("finops", "access-agent"):
+        _bundle_profile(tmp_path, profile, "disclosure: on\n", "# Own text\n\nA short line.\n")
+    assert fresh_proof.CHECKS[CHECK]()
+    _bundle_profile(tmp_path, name, "disclosure: on\n", f"# Own text\n\n{fault}\n")
+    assert not fresh_proof.CHECKS[CHECK]()
+
+
+@pytest.mark.feature("shared-fastmcp-rule-session-check")
+@pytest.mark.parametrize("disclosure", ["", "disclosure: off\n", "disclosure:\n  start: [shared/security]\n"])
+def test_registered_check_leaves_a_bundle_profile_without_the_switch_alone(tmp_path: Path, disclosure: str) -> None:
+    loaded_bundle(tmp_path)
+    _bundle_profile(tmp_path, "tax_runner", disclosure, f"{HEADING}\n")
+    assert fresh_proof.CHECKS[CHECK]()
