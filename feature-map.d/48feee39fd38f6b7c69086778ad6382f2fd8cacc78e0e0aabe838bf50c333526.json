@@ -14,6 +14,9 @@
     "tests/swarm_ledger/test_lock_holders.py::test_a_failed_or_refused_look_says_so_without_an_address",
     "tests/swarm_ledger/test_lock_holders.py::test_a_held_naming_lock_refuses_a_second_look_without_reading",
     "tests/swarm_ledger/test_lock_holders.py::test_a_lock_granted_in_time_is_never_looked_at",
+    "tests/swarm_ledger/test_lock_holders.py::test_a_hold_that_ends_in_the_pause_after_an_answer_asks_no_second_time",
+    "tests/swarm_ledger/test_lock_holders.py::test_a_hold_that_ends_while_an_answer_arrives_notes_nothing",
+    "tests/swarm_ledger/test_lock_holders.py::test_a_look_that_fails_after_the_hold_ended_adds_nothing",
     "tests/swarm_ledger/test_lock_holders.py::test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_itself",
     "tests/swarm_ledger/test_lock_holders.py::test_a_long_queue_keeps_its_first_holders_only",
     "tests/swarm_ledger/test_lock_holders.py::test_every_operation_named_at_a_lock_is_one_the_line_may_show"

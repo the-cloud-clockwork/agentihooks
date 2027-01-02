@@ -1,4 +1,5 @@
 import ast
+import inspect
 import json
 import os
 import threading
@@ -214,6 +215,69 @@ def test_a_lock_granted_in_time_is_never_looked_at() -> None:
 
     assert seen == []
     assert asked == []
+    assert not lock_timing.NAMING.locked()
+
+
+@pytest.mark.feature("ledger-lock-wait-names-holder")
+def test_a_hold_that_ends_in_the_pause_after_an_answer_asks_no_second_time() -> None:
+    ended = threading.Event()
+    asked: list[str] = []
+
+    class Seen(list[dict[str, Any]]):
+        def append(self, found: dict[str, Any]) -> None:
+            super().append(found)
+            ended.set()
+
+    def look() -> Generator[Rows]:
+        asked.append("first")
+        yield [row(7, "t1", "warm_writer@hive-one", 300, "apply_ops")]
+        asked.append("second")
+        yield []
+
+    answers, seen = look(), Seen()
+    lock_timing._name(lambda backend: answers, 42, seen, ended, lock_timing.NAME_AFTER_S)
+
+    assert [(each["process"], each["program"], each["operation"]) for each in seen] == [
+        (300, "warm_writer@hive-one", "apply_ops")
+    ]
+    assert asked == ["first"]
+    assert inspect.getgeneratorstate(answers) == inspect.GEN_CLOSED
+    assert not lock_timing.NAMING.locked()
+
+
+@pytest.mark.feature("ledger-lock-wait-names-holder")
+def test_a_hold_that_ends_while_an_answer_arrives_notes_nothing() -> None:
+    ended = threading.Event()
+    seen: list[dict[str, Any]] = []
+
+    def look() -> Generator[Rows]:
+        ended.set()
+        yield [row(7, "t1", "late@host", 300, "apply_ops")]
+
+    answers = look()
+    lock_timing._name(lambda backend: answers, 42, seen, ended, lock_timing.NAME_AFTER_S)
+
+    assert seen == []
+    assert inspect.getgeneratorstate(answers) == inspect.GEN_CLOSED
+    assert not lock_timing.NAMING.locked()
+
+
+@pytest.mark.feature("ledger-lock-wait-names-holder")
+def test_a_look_that_fails_after_the_hold_ended_adds_nothing() -> None:
+    ended = threading.Event()
+    asked: list[int] = []
+    seen: list[dict[str, Any]] = []
+
+    def look(backend: int) -> Generator[Rows]:
+        asked.append(backend)
+        ended.set()
+        raise OSError("the connection closed with the hold")
+        yield []
+
+    lock_timing._name(look, 42, seen, ended, lock_timing.NAME_AFTER_S)
+
+    assert asked == [42]
+    assert seen == []
     assert not lock_timing.NAMING.locked()
 
 
