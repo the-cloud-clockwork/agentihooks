@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable
+from typing import Any, cast
 
 from hooks.context import kubectl_mutation_guard as guard
 from hooks.filters.finders import string_literals
@@ -36,7 +37,7 @@ def _page_line(part: str) -> Callable[[int], str]:
 
 
 def _find(source: str) -> object:
-    return string_literals.find(source, "page.html", "Write")
+    return cast(Any, string_literals).find(source, "page.html", "Write")
 
 
 def long_lines_read_evenly() -> bool:
