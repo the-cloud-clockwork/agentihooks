@@ -1,11 +1,14 @@
 import hashlib
 import math
+import tracemalloc
 from pathlib import Path
 
 import pytest
 
+from scripts.feature_checks import knowledge_refresh_bounded
 from scripts.ledger_knowledge.chunks import Chunk
 from scripts.ledger_knowledge.index import DIMENSION, HashEmbedder, Hit, KnowledgeIndex, Refresh, digest
+from scripts.swarm import fresh_proof
 
 
 class CountingEmbedder(HashEmbedder):
@@ -143,3 +146,85 @@ def test_changes_lists_newest_first_and_counts_items_per_kind(tmp_path: Path) ->
 @pytest.mark.parametrize("key", ["missing#0", ""])
 def test_get_answers_none_for_an_unknown_key(tmp_path: Path, key: str) -> None:
     assert index(tmp_path).get(key) is None
+
+
+AT_ONCE = 1024
+
+
+def notes(count: int) -> list[Chunk]:
+    return [
+        Chunk(
+            f"notes/{at}#0", f"notes/{at}", "ledger", "note", f"n{at}", " ".join(f"w{at}x{word}" for word in range(40))
+        )
+        for at in range(count)
+    ]
+
+
+class WatchingEmbedder(HashEmbedder):
+    """Records the size of each call and how many chunks the index already held when it came."""
+
+    def __init__(self, path: Path, ends_at: int | None = None) -> None:
+        super().__init__(4)
+        self.path, self.ends_at = path, ends_at
+        self.calls: list[tuple[int, int, int | None]] = []
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        if len(self.calls) == self.ends_at:
+            raise RuntimeError("the refresh ended")
+        held = KnowledgeIndex(self.path, HashEmbedder(4))
+        self.calls.append((len(texts), held.counts().get("note", 0), held.refreshed_at()))
+        return super().embed(texts)
+
+
+@pytest.mark.feature("knowledge-refresh-bounded")
+def test_a_first_refresh_stores_each_batch_before_it_embeds_the_next(tmp_path: Path) -> None:
+    path = tmp_path / "k.sqlite3"
+    embedder = WatchingEmbedder(path)
+    built = KnowledgeIndex(path, embedder)
+    chunks = notes(2 * AT_ONCE + 1)
+    assert built.refresh(chunks, 7) == Refresh(added=len(chunks), changed=0, removed=0, unchanged=0)
+    assert embedder.calls == [(AT_ONCE, 0, None), (AT_ONCE, AT_ONCE, None), (1, 2 * AT_ONCE, None)]
+    assert built.refreshed_at() == 7
+    assert [built.get(chunk.key) for chunk in chunks] == chunks
+
+
+@pytest.mark.feature("knowledge-refresh-bounded")
+def test_a_refresh_that_ended_midway_is_finished_by_the_next_one(tmp_path: Path) -> None:
+    path = tmp_path / "k.sqlite3"
+    gone = Chunk("gone#0", "gone", "", "ledger", "gone", "gone")
+    KnowledgeIndex(path, HashEmbedder(4)).refresh([gone], 1)
+    chunks = notes(AT_ONCE + 5)
+    with pytest.raises(RuntimeError, match="the refresh ended"):
+        KnowledgeIndex(path, WatchingEmbedder(path, ends_at=1)).refresh(chunks, 2)
+    embedder = WatchingEmbedder(path)
+    built = KnowledgeIndex(path, embedder)
+    assert (built.refreshed_at(), built.get(gone.key)) == (1, gone)
+    assert built.refresh(chunks, 3) == Refresh(added=5, changed=0, removed=1, unchanged=AT_ONCE)
+    assert embedder.calls == [(5, AT_ONCE, 1)]
+    assert (built.refreshed_at(), built.get(gone.key)) == (3, None)
+
+
+def peak_of_a_first_refresh(path: Path, count: int) -> int:
+    built, chunks = KnowledgeIndex(path, HashEmbedder()), notes(count)
+    tracemalloc.start()
+    try:
+        built.refresh(chunks, 1)
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+@pytest.mark.feature("knowledge-refresh-bounded")
+def test_the_memory_of_a_first_refresh_does_not_grow_with_the_ledger(tmp_path: Path) -> None:
+    small = peak_of_a_first_refresh(tmp_path / "small.sqlite3", 2 * AT_ONCE)
+    large = peak_of_a_first_refresh(tmp_path / "large.sqlite3", 8 * AT_ONCE)
+    assert large < 1.5 * small
+
+
+@pytest.mark.feature("knowledge-refresh-bounded")
+def test_the_fresh_check_holds_and_fails_once_everything_is_embedded_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = fresh_proof.CHECKS["knowledge-refresh-bounded"]
+    assert check is knowledge_refresh_bounded.bounded
+    assert check() is True
+    monkeypatch.setattr("scripts.ledger_knowledge.index.EMBED_AT_ONCE", 1_000_000)
+    assert check() is False
