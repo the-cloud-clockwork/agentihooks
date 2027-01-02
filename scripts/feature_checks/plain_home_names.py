@@ -33,6 +33,6 @@ def holds(home: Path) -> bool:
     )
 
 
-def rendered() -> bool:
+def small_and_named() -> bool:
     with TemporaryDirectory() as folder:
-        return holds(compiled_home.rendered(Path(folder), True, planted()) / "claude")
+        return holds(compiled_home.rendered(Path(folder), on=True, more=planted()) / "claude")

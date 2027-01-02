@@ -50,7 +50,7 @@ def _front_gone(home: Path) -> None:
 @pytest.fixture(scope="module")
 def home(tmp_path_factory: pytest.TempPathFactory) -> Path:
     place = tmp_path_factory.mktemp("plain")
-    return compiled_home.rendered(place, True, plain_home_names.planted()) / "claude"
+    return compiled_home.rendered(place, on=True, more=plain_home_names.planted()) / "claude"
 
 
 @pytest.mark.feature("plain-home-session-check")
@@ -64,8 +64,8 @@ def test_the_check_fails_once_the_plain_home_is_wrong(
     home: Path, tmp_path: Path, damage: Callable[[Path], None]
 ) -> None:
     copy = tmp_path / "claude"
+    copy.mkdir()
     for name in ("CLAUDE.md", "settings.json"):
-        copy.mkdir(exist_ok=True)
         shutil.copy(home / name, copy / name)
     for name in (plain_home_names.FRONT, plain_home_names.OTHER):
         shutil.copytree(home / "skills" / name, copy / "skills" / name)
