@@ -400,7 +400,12 @@ def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, Sequence[st
         raise AmbiguousCitation(f"ambiguous citation {doc_id}: {', '.join(found)}; name one of these ids")
     if found:
         return found[0]
-    near = difflib.get_close_matches(doc_id, sorted(ids), n=5, cutoff=0.4)
+    candidates = (
+        {candidate for candidate in ids if any(candidate.startswith((f"{stem}#", f"{stem}.")) for stem in stems)}
+        if stems
+        else ids
+    )
+    near = difflib.get_close_matches(wanted if stems else doc_id, sorted(candidates), n=5, cutoff=0.4)
     raise DoctrineError(
         f"unknown doctrine id {doc_id}; nearest: {', '.join(near) or 'none'}; list them with agentihooks doctrine index"
     )

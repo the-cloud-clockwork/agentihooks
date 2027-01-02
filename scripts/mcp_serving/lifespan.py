@@ -6,7 +6,7 @@ import logging
 import os
 import time
 from collections import OrderedDict
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Collection, Mapping
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
@@ -154,6 +154,17 @@ def _layers(home: Path | None = None) -> tuple[Layer, ...]:
     return tuple(Layer(name, path) for path, name in reversed(held.items()))
 
 
+def _citation_aliases(index: Doctrine, aliases: Mapping[str, Collection[str]]) -> dict[str, list[str]]:
+    found = {name: list(stems) for name, stems in aliases.items()}
+    for name, stem in manifestos(index.documents).items():
+        document = index.documents[name]
+        for alias in (name, document.title, document.cite, stem):
+            if alias:
+                targets = found.setdefault(store.citation_alias(alias), [])
+                targets.extend(target for target in (name, stem) if target not in targets)
+    return found
+
+
 def _source_documents(
     layers: tuple[Layer, ...], index: Doctrine
 ) -> tuple[dict[str, store.Doc], dict[str, Section], dict[str, list[str]]]:
@@ -185,8 +196,7 @@ def _source_documents(
             roles=roles,
         )
         sections[identifier] = section
-    declared = {name: [stem] for name, stem in manifestos(index.documents).items()}
-    return documents, sections, {**declared, **{name: list(ids) for name, ids in catalogue.aliases.items()}}
+    return documents, sections, _citation_aliases(index, catalogue.aliases)
 
 
 def _layer_gone(rendered: Mapping[str, Any]) -> bool:

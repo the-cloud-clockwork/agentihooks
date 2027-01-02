@@ -61,7 +61,7 @@ def doctrine_read(id: str, home: str = "", format: str = "md", depth: int = 1) -
             text, _mime, meta = disclosure.render(LIBRARY.home(root), id, format, depth)
         except DoctrineError as exc:
             if "unknown doctrine id" in str(exc):
-                raise ToolError("unknown id; call doctrine_lookup") from exc
+                raise ToolError(f"unknown id; call doctrine_lookup; {exc}") from exc
             raise
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
