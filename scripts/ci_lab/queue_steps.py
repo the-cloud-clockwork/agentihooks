@@ -108,6 +108,8 @@ def _ranked(redis: "Commands", key: str, held: dict[str, str], rank: int | None,
 
 def _again(redis: "Commands", key: str, pending: str, seq: str, job: str, ahead: int = 0) -> None:
     rank, lag = redis.hmget(key, ["rank", "lag"])
+    if minimum := redis.hget(key, "minimum_slots"):
+        redis.hset(key, "slots", minimum)
     placed = score(redis.incr(seq), RANKS if rank is None else int(rank))
     redis.zadd(pending, {job: placed + int(lag or 0) - ahead})
 
@@ -163,14 +165,21 @@ def retire(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
 
 def claim(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     key, pending, leased, waiting, running = keys
-    job, worker, token, expires_ms, leased_ms, allowed, needed, jobs, most = args
+    job, worker, token, expires_ms, leased_ms, allowed, needed, jobs, most, slots = args
     used = 0
     for other in redis.zrange(leased, 0, -1):
         owner, memory = redis.hmget(f"{jobs}{other}", ["worker", "memory_bytes"])
         used += int(memory or most) if owner == worker else 0
     if used + needed > allowed or not redis.zrem(pending, job):
         return 0
-    lease = {"memory_bytes": needed, "state": "leased", "worker": worker, "token": token}
+    lease = {
+        "memory_bytes": needed,
+        "state": "leased",
+        "worker": worker,
+        "token": token,
+        "minimum_slots": int(redis.hget(key, "slots") or 1),
+        "slots": slots,
+    }
     redis.hset(key, mapping={**lease, "leased_ms": leased_ms, "heartbeat_ms": 0, "expires_ms": expires_ms})
     redis.zadd(leased, {job: expires_ms})
     _moved(redis, waiting, running, job)

@@ -519,6 +519,7 @@ class Queue:
             job.requirement.memory_bytes,
             _job(""),
             max(resources.MEMORY.values()),
+            job.requirement.slots,
         ]
         self._claiming.add(job.id)
         try:
