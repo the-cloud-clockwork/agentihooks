@@ -1,0 +1,11 @@
+{
+  "id": "plain-home-session-check",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-plain-home-build-inside-limit",
+  "behaviour": "A registered fresh session check renders a made up profile without a package role into a scratch home with disclosure on and passes only when its start text holds 1 to 16,000 characters, its front door skill stands without an override and a skill outside the front door keeps its file and is listed by name only.",
+  "seam": "scripts/feature_checks/plain_home_names.py through the render command and fresh_proof.CHECKS",
+  "tests": [
+    "tests/feature_checks/test_plain_home_names.py::test_the_registered_check_passes_on_this_package",
+    "tests/feature_checks/test_plain_home_names.py::test_the_check_fails_once_the_plain_home_is_wrong"
+  ]
+}
