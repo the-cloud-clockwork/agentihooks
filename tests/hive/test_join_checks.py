@@ -305,8 +305,8 @@ def test_transcript_probe_refuses_an_empty_path_a_file_and_a_broken_link(tmp_pat
 def test_the_new_home_check_fails_once_the_probe_refuses_a_new_home_or_passes_everything(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from scripts.feature_checks.new_home_transcript import passes_new_home
     from scripts.hive import join_checks
-    from scripts.swarm import fresh_proof
 
     def existing_only(folder: str) -> bool:
         return os.path.isdir(folder)
@@ -314,11 +314,10 @@ def test_the_new_home_check_fails_once_the_probe_refuses_a_new_home_or_passes_ev
     def anything(folder: str) -> bool:
         return True
 
-    check = fresh_proof.CHECKS["new-home-transcript"]
-    assert check()
+    assert passes_new_home()
     for wrong in (existing_only, anything):
         monkeypatch.setattr(join_checks, "transcript_ready", wrong)
-        assert not check()
+        assert not passes_new_home()
 
 
 @pytest.mark.parametrize("joined,written", [(False, False), (True, False), (False, True), (True, True)])
