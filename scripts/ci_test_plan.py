@@ -364,7 +364,7 @@ def _planned(args: argparse.Namespace, gate: bool, early: Early) -> int:
                 steps.ended("read the sources and follow the changed names")
                 listed = dep_manifest.relisted(manifest, args.repo, args.head)
                 steps.ended("compare the folder listings")
-                return named | listed
+                return named | listed | dep_manifest.outdated(manifest)
 
             chosen = dep_manifest.plan(manifest, changed, run_id, readers)
             steps.ended("choose the tests")

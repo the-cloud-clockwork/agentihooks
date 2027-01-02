@@ -6,6 +6,8 @@
   "seam": "A nested pytest session under tests.dep_inputs, and the gate planner's command",
   "tests": [
     "tests/ci/test_dep_marks.py::test_the_file_type_table_an_import_reads_is_recorded_by_its_digest_without_a_mark",
-    "tests/test_ci_test_plan.py::test_a_test_that_read_the_file_type_table_is_reused_only_while_the_table_is_unchanged"
+    "tests/test_ci_test_plan.py::test_a_test_that_read_the_file_type_table_is_reused_only_while_the_table_is_unchanged",
+    "tests/swarm/test_gate_type_table_check.py::test_the_registered_check_sees_the_reader_of_a_changed_table_rerun_alone",
+    "tests/swarm/test_gate_type_table_check.py::test_the_registered_check_fails_once_a_change_is_missed_or_every_test_reruns"
   ]
 }
