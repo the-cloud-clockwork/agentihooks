@@ -74,6 +74,7 @@ def seen(record: dict[str, Any], registry: Path) -> bool | None:
     while found := {pid for pid, process in snap.table.items() if process.ppid in own} - own:
         own |= found
     with TemporaryDirectory() as folder:
+        (Path(folder) / "sys").symlink_to("/proc/sys")
         for pid in own:
             (Path(folder) / str(pid)).symlink_to(Path("/proc") / str(pid))
         table = {pid: process for pid, process in snap.table.items() if pid in own}

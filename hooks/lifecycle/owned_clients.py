@@ -146,19 +146,19 @@ def reached(pid: int, inside: set[int], proc: Path, streams: frozenset[str] = fr
     server = proc / str(pid)
     pipes, sockets = pipes_and_sockets(server)
     pipes -= streams
-    sockets = {inode for inode in sockets if f"socket:[{inode}]" not in streams}
+    unclear = {inode for inode in sockets if f"socket:[{inode}]" not in streams}
     held = held_elsewhere(server, pipes, frozenset(map(str, inside))) if pipes else False
     if held is not False:
         return held
-    connected = tcp_clients(sockets, pid, proc) if sockets else False
+    connected = tcp_clients(unclear, pid, proc) if unclear else False
     if connected is not None:
         return connected
     internal = internal_sockets(pid, sockets, proc)
     if internal is None:
         return None
-    sockets -= internal
-    tcp_listeners = {inode for inode in sockets if tcp_clients({inode}, pid, proc) is False}
-    return unix_clients(sockets - tcp_listeners, server)
+    unclear -= internal
+    tcp_listeners = {inode for inode in unclear if tcp_clients({inode}, pid, proc) is False}
+    return unix_clients(unclear - tcp_listeners, server)
 
 
 def descendants(pid: int, proc: Path) -> set[int]:

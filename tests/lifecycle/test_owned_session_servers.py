@@ -109,11 +109,13 @@ def test_an_agent_below_the_server_during_the_grace_starts_it_again(
     assert reason(2000) == FREE
 
 
+@pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.feature("owned-server-without-report-ended")
 def test_the_registered_check_passes() -> None:
     assert fresh_proof.CHECKS[CHECK]()
 
 
+@pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.feature("hung-search-server-ended")
 def test_a_search_server_that_hangs_after_its_router_is_gone_is_ended_by_force(tmp_path: Path) -> None:
     try:

@@ -15,6 +15,7 @@ import pytest
 from hooks.lifecycle import owned_clients
 from hooks.lifecycle.liveness import Snapshot
 from scripts import owned_exec, owned_launches
+from tests.lifecycle.test_owned_http_real import seen
 
 
 @pytest.mark.parametrize("close_input,close_output", [(False, False), (True, False), (False, True), (True, True)])
@@ -79,17 +80,17 @@ time.sleep(30)
 
 
 @pytest.mark.parametrize(
-    ("beside", "answers"),
+    ("beside", "expected"),
     [
-        ("nothing", {False}),
-        ("router still there", {True}),
-        ("pipe held outside", {True, None}),
-        ("caller on its port", {True}),
+        ("nothing", False),
+        ("router still there", True),
+        ("pipe held outside", True),
+        ("caller on its port", True),
     ],
 )
 @pytest.mark.feature("hung-search-server-ended")
 def test_a_server_whose_router_is_gone_is_free_unless_somebody_outside_still_reaches_it(
-    tmp_path: Path, beside: str, answers: set[bool | None]
+    tmp_path: Path, beside: str, expected: bool
 ) -> None:
     argv, env = owned_exec.command((sys.executable, "-c", LANGUAGE_SERVER_BELOW), kind="serena-server", home=tmp_path)
     log, journal = socket.socketpair()
@@ -120,8 +121,7 @@ def test_a_server_whose_router_is_gone_is_free_unless_somebody_outside_still_rea
             child.stdin.close()
             child.stdout.close()
         (record,) = owned_launches.read_records(tmp_path)
-        snap = Snapshot(owned_launches.boot_id(Path("/proc")), 100, time.time())
-        assert owned_clients.clients(record, snap, tmp_path, Path("/proc")) in answers
+        assert seen(record, tmp_path) is expected
 
 
 @pytest.mark.feature("owned-resource-provenance")

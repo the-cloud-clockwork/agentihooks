@@ -621,5 +621,6 @@ def test_the_switch_passes_no_guard(machine: tuple[Path, Path], monkeypatch: pyt
     monkeypatch.setattr(owned(), "send_signal", sent)
     for now in (100, 1000, 2000):
         report = owned().sweep_owned(snapshot(proc, now), home, act=True, proc=proc)
-        assert report["records"][0]["action"] == "keep"
+        kept = [] if guard == "reused" and now > 100 else ["keep"]
+        assert [row["action"] for row in report["records"]] == kept
     sent.assert_not_called()

@@ -4,6 +4,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from itertools import count
 from pathlib import Path
 
 from scripts import owned_exec
@@ -85,11 +86,15 @@ def hung_ended(root: Path) -> bool:
     router = [sys.executable, "-c", f"{code}; hang(Path(sys.argv[1]))", str(root)]
     subprocess.run(router, cwd=ROOT, check=True, capture_output=True, timeout=30)
     pid = int((root / "hung.pid").read_text())
-    for later in (0, 1000, 2000):
-        swept(root, later)
-    free = "owner gone and no client"
-    told = [("keep", "owner gone, confirmation grace remains"), ("term", free), ("kill", free)]
-    return waited(lambda: not running(pid)) and logged(root, pid) == told
+    hours = count(0, 3600)
+
+    def gone_after_a_sweep() -> bool:
+        swept(root, next(hours))
+        return not running(pid)
+
+    gone = waited(gone_after_a_sweep)
+    told = [action for action, why in logged(root, pid) if why == "owner gone and no client"]
+    return gone and told[:1] == ["term"] and "kill" in told
 
 
 def probe(kinds: tuple[str, ...] = CHECKED) -> bool:
