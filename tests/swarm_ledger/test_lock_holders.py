@@ -158,8 +158,7 @@ def test_a_stuck_look_never_holds_the_write_and_adds_nothing_later() -> None:
     seen: list[dict[str, Any]] = []
     with lock_timing.naming(look, 42, seen):
         assert asked.wait(10)
-        since = time.monotonic()
-    assert time.monotonic() - since < 1
+    assert lock_timing.NAMING.locked()
     answer.set()
     until(lambda: not lock_timing.NAMING.locked())
     assert seen == []
