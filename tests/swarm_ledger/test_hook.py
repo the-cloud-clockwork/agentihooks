@@ -72,6 +72,10 @@ RUN_HOOKS = """
 import io, json, os, sys
 sys.path.insert(0, sys.argv[1])
 from scripts.swarm_ledger import ledger_hook
+from scripts.swarm_ledger.repository import gate_read
+def front_door(slug: str) -> str:
+    return "boss"
+gate_read.lead = front_door
 requests, out = sys.stdin, sys.stdout
 for line in requests:
     request = json.loads(line)

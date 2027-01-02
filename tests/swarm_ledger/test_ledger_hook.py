@@ -159,6 +159,9 @@ def bind(folder: Path, doc: dict[str, Any]) -> None:
 
 
 def gate_decisions(folder: Path, monkeypatch: pytest.MonkeyPatch, doc: dict[str, Any], event: str) -> list[Any]:
+    from scripts.swarm_ledger.repository import gate_read
+
+    monkeypatch.setattr(gate_read, "lead", lambda slug: NAME)
     bind(folder, doc)
     seen = []
 
