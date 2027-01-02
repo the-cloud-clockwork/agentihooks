@@ -382,8 +382,9 @@ async def test_release_without_a_caller_directory_reports_the_missing_context(
     monkeypatch.chdir(tmp_path)
     sent = {_session.header("PWD"): directory} if directory is not None else {}
     async with caller(build_server(["doctrine", "disclosure"]), home, sent=sent) as client:
-        with pytest.raises(Exception, match="cannot tell which folder the caller works in"):
+        with pytest.raises(Exception, match="cannot tell which folder the caller works in") as refused:
             await client.get_prompt("release_dance")
+    assert "read resource doctrine://ci/4.1" in str(refused.value)
 
 
 @pytest.mark.feature("mcp-operator-workflows")
