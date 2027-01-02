@@ -1,0 +1,15 @@
+{
+  "id": "flake-follow-up-names-its-runs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-flake-follow-up-names-its-runs",
+  "behaviour": "A flake follow up keeps checked, masked evidence for its ten newest counted retry runs beside unchanged plain text, names omitted attempts and missing evidence, and keeps old items without evidence unchanged.",
+  "seam": "scripts.ci_budget.flakes.refresh through LedgerClient.followup and the added-item schema, validation and storage to the ledger follow up page",
+  "tests": [
+    "tests/ci_budget/test_flake_evidence.py::test_counted_mixed_attempts_survive_the_real_writer_and_item_checks",
+    "tests/ci_budget/test_flake_evidence.py::test_an_old_item_without_evidence_keeps_its_shape",
+    "tests/ci_budget/test_flake_evidence.py::test_evidence_is_bounded_and_only_the_swarm_can_add_it",
+    "tests/ci_budget/test_flake_evidence.py::test_evidence_refuses_invalid_or_unrelated_row_values",
+    "tests/ci_budget/test_flake_evidence.py::test_refused_evidence_is_not_suppressed_for_a_week",
+    "tests/swarm_ledger/test_flake_runs_page.py::test_flake_evidence_is_visible_safe_and_leaves_old_items_unchanged"
+  ]
+}
