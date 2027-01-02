@@ -77,7 +77,6 @@ def test_done_closes_a_direct_landing_on_its_commit_and_reads_no_pull_request(
 
 
 @pytest.mark.feature("direct-landing-closes-its-task")
-@pytest.mark.feature("swarm-publish-landed-task")
 @pytest.mark.parametrize("kind", ["code", "ci"])
 def test_done_reads_a_recorded_commit_as_a_commit(
     env: Any,  # noqa: F811

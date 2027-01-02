@@ -9,7 +9,9 @@
     "tests/swarm/test_publish.py::test_prepare_and_publish_keep_the_open_pull_requests_delivery_branch",
     "tests/swarm/test_publish.py::test_successor_publishes_past_a_settled_pull_request_only",
     "tests/swarm/test_publish_landed_task_check.py::test_the_registered_check_passes",
-    "tests/swarm/test_publish_landed_task_check.py::test_the_registered_check_rejects_a_broken_link_reading",
+    "tests/swarm/test_publish_landed_task_check.py::test_the_registered_check_rejects_a_broken_link_reading"
+  ],
+  "regression": [
     "tests/swarm/test_cli_done_read.py::test_done_reads_a_recorded_commit_as_a_commit"
   ]
 }
