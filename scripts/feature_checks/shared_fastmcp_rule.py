@@ -1,10 +1,15 @@
 import re
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any, cast
+
+import yaml
 
 from hooks.doctrine import layers, loader
 from hooks.doctrine.schema import DoctrineError
 from scripts.doctrine import compile as compiler
-from scripts.profiles.compiled import start_text
+from scripts.profiles.compiled import build, start_text
+from scripts.profiles.doctrine import KEY, switch
 
 PACKAGE = Path(__file__).resolve().parents[2] / "profiles" / "package"
 HEADING = "# FastMCP — Four Components, One Way (HARD RULE)"
@@ -14,24 +19,40 @@ REMOVED = re.compile(
 )
 
 
+def _once(compiled: compiler.Compiled) -> bool:
+    text = start_text(compiled, ("", ""))
+    return text.splitlines().count(HEADING) == 1 and not REMOVED.search(text)
+
+
+def _package_homes() -> Iterator[compiler.Compiled]:
+    for source in [None, *sorted((PACKAGE / "roles").glob("*/CLAUDE.md"))]:
+        roots = [layers.Layer("package", PACKAGE)]
+        chain = []
+        if source is not None:
+            name = source.parent.name
+            roots.append(layers.Layer(f"package:{name}", source.parent))
+            chain = [(name, source)]
+        doctrine = loader.load(roots)
+        for harness in ("claude", "codex"):
+            yield compiler.compile(doctrine, chain, harness, every_role=source is None)
+
+
+def _bundle_homes() -> Iterator[compiler.Compiled]:
+    """The start of each profile of the linked bundle whose own file says disclosure on."""
+    from scripts.profiles import render
+
+    private = cast(Any, render)
+    bundle = cast(Path | None, private._bundle())
+    for card in sorted((bundle / "profiles").glob("*/profile.yml")) if bundle else ():
+        if switch((yaml.safe_load(card.read_text()) or {}).get(KEY)):
+            chain = private._chain(card.parent.name)
+            yield build(private._origins(bundle, chain), chain)
+
+
 def holds() -> bool:
-    roles = sorted((PACKAGE / "roles").glob("*/CLAUDE.md"))
-    if not roles:
+    if not any((PACKAGE / "roles").glob("*/CLAUDE.md")):
         return False
     try:
-        for source in [None, *roles]:
-            roots = [layers.Layer("package", PACKAGE)]
-            chain = []
-            if source is not None:
-                name = source.parent.name
-                roots.append(layers.Layer(f"package:{name}", source.parent))
-                chain = [(name, source)]
-            doctrine = loader.load(roots)
-            for harness in ("claude", "codex"):
-                compiled = compiler.compile(doctrine, chain, harness, every_role=source is None)
-                text = start_text(compiled, ("", ""))
-                if text.splitlines().count(HEADING) != 1 or REMOVED.search(text):
-                    return False
+        return all(_once(home) for home in (*_package_homes(), *_bundle_homes()))
     except (DoctrineError, OSError):
         return False
-    return True
