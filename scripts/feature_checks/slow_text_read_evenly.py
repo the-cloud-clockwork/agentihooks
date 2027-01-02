@@ -1,0 +1,46 @@
+"""Live check that the installed deploy guard and page text finder read a long hostile line in time that grows evenly."""
+
+import time
+from collections.abc import Callable
+
+from hooks.context import kubectl_mutation_guard as guard
+from hooks.filters.finders import string_literals
+
+HELM_REPEATS = 500
+PLACEHOLDER_REPEATS = 5_000
+PLACEHOLDER_PARTS = ("{", "{a ", "{['", "{a}")
+LONGER = 4
+EVEN_GROWTH = 8
+TRIES = 3
+
+
+def _fastest(read: Callable[[str], object], text: str) -> float:
+    spent: list[float] = []
+    for _ in range(TRIES):
+        started = time.thread_time()
+        read(text)
+        spent.append(time.thread_time() - started)
+    return min(spent)
+
+
+def _reads_evenly(read: Callable[[str], object], line: Callable[[int], str], repeats: int) -> bool:
+    return _fastest(read, line(LONGER * repeats)) < EVEN_GROWTH * _fastest(read, line(repeats))
+
+
+def _helm_line(repeats: int) -> str:
+    return "helm x " * repeats + "'"
+
+
+def _page_line(part: str) -> Callable[[int], str]:
+    return lambda repeats: "<p>{" + part * repeats + "</p>"
+
+
+def _find(source: str) -> object:
+    return string_literals.find(source, "page.html", "Write")
+
+
+def long_lines_read_evenly() -> bool:
+    """Whether four times the unreadable helm command or page placeholder takes less than eight times as long."""
+    return _reads_evenly(guard.check_kubectl_mutation_command, _helm_line, HELM_REPEATS) and all(
+        _reads_evenly(_find, _page_line(part), PLACEHOLDER_REPEATS) for part in PLACEHOLDER_PARTS
+    )
