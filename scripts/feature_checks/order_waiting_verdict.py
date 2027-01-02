@@ -32,7 +32,8 @@ def carried() -> bool:
 
     def found(minutes: int) -> dict[str, tuple[str, ...]]:
         order_waiting.observe(store, SLUG, doc, START_MS + minutes * MINUTE_MS)
-        return {row.subject: row.evidence for row in order_waiting.findings(store, SLUG)}
+        rows: list[Any] = order_waiting.findings(store, SLUG)
+        return {row.subject: row.evidence for row in rows}
 
     early = [found(minutes) for minutes in (0, order_waiting.MINUTES)]
     late = found(order_waiting.MINUTES + 1)
