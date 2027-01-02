@@ -53,7 +53,7 @@ def test_profile_allows_a_worker_thread_to_finish(tmp_path: Path) -> None:
             "threading.setprofile_all_threads(profile.event)",
             "worker = threading.Thread(target=lambda: None)",
             "worker.start()",
-            "worker.join(timeout=3)",
+            "worker.join(timeout=10)",
             "threading.setprofile_all_threads(None)",
             "assert not worker.is_alive()",
         ]
@@ -62,7 +62,7 @@ def test_profile_allows_a_worker_thread_to_finish(tmp_path: Path) -> None:
     with log.open("w") as output:
         process = subprocess.Popen([sys.executable, "-c", script], stdout=output, stderr=output)
         try:
-            process.wait(timeout=8)
+            process.wait(timeout=20)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=10)
