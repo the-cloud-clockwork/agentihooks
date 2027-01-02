@@ -1,6 +1,6 @@
 {
   "id": "shared-fastmcp-rule-once-per-home",
-  "origin": "operator",
+  "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-shared-rule-once-per-home",
   "behaviour": "Every home built from the package is told the shared FastMCP rule whole at its start, exactly once and not on demand; a later layer with the same rule file name gives one copy, the later one. The seven toolbelt sections stand word for word in the toolbelt skill under the same addresses.",
   "seam": "profiles/package/rules/agentihooks-toolbelt.md and its kernel entry through the doctrine loader, the compiler and the profile render",
