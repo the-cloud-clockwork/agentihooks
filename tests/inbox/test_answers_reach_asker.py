@@ -8,7 +8,7 @@ from scripts.inbox.store import InboxStore, Item
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import stand_in
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("master-answer-reaches-asker")]
+pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 FRONT = "master@sw"
@@ -51,6 +51,7 @@ def _held(inbox: InboxStore, item: Item) -> list[str]:
     return [place for place in places if item.id in {row.id for row in inbox.pending_items(place)}]
 
 
+@pytest.mark.feature("master-answer-reaches-asker")
 @pytest.mark.parametrize(
     ("asker", "seat"), [(MASTER_ONE, FRONT), (MASTER_TWO, SECOND), (FRONT, FRONT), (SECOND, SECOND)]
 )
@@ -64,6 +65,7 @@ def test_an_answer_reaches_the_master_that_asked_once(inbox: InboxStore, asker: 
     assert inbox.get(asked.id).state == "done"
 
 
+@pytest.mark.feature("master-answer-reaches-asker")
 def test_an_answer_reaches_the_master_that_took_the_seat_since(swarm: RedisStore, inbox: InboxStore) -> None:
     asked = inbox.send(MASTER_ONE, WORKER, "which one is it")
     swarm.put_agent(SLUG, AgentRecord(MASTER_ONE, "master", "master", seat=FRONT, state="finished"))
@@ -73,6 +75,7 @@ def test_an_answer_reaches_the_master_that_took_the_seat_since(swarm: RedisStore
     assert answer.id in {row.id for row in inbox.pending_mail(NEXT)}
 
 
+@pytest.mark.feature("master-answer-reaches-asker")
 @pytest.mark.parametrize("target", [MASTER_ONE, FRONT])
 def test_a_handoff_to_the_master_by_name_or_seat_delivers(
     inbox: InboxStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], target: str
@@ -90,6 +93,7 @@ def test_a_handoff_to_the_master_by_name_or_seat_delivers(
     assert [entry.get("state") for entry in inbox.history(item.id)].count("pending") == 2
 
 
+@pytest.mark.feature("master-answer-reaches-asker")
 def test_a_handoff_to_a_replaced_master_delivers_to_the_one_on_its_seat(swarm: RedisStore, inbox: InboxStore) -> None:
     item = inbox.send(WORKER, FRONT, "a report")
     _seat(swarm, FRONT, NEXT, "master", at=2)
@@ -97,6 +101,7 @@ def test_a_handoff_to_a_replaced_master_delivers_to_the_one_on_its_seat(swarm: R
     assert moved is not None and (moved.address, moved.state) == (FRONT, "pending")
 
 
+@pytest.mark.feature("master-answer-reaches-asker")
 def test_a_handoff_to_a_worker_name_still_delivers_nothing(swarm: RedisStore, inbox: InboxStore) -> None:
     _seat(swarm, "eng-1@sw", WORKER, "eng")
     item = inbox.send("swarm", FRONT, "a notice")
@@ -104,29 +109,34 @@ def test_a_handoff_to_a_worker_name_still_delivers_nothing(swarm: RedisStore, in
     assert moved is not None and (moved.address, moved.state) == (SLAVE, "handed_off")
 
 
+@pytest.mark.feature("master-answer-reaches-asker")
 @pytest.mark.parametrize("sender", [WORKER, "expert@abcdef-0007", "swarm", "swarm-cron"])
 @pytest.mark.parametrize("address", [FRONT, MASTER_ONE])
 def test_a_new_item_still_goes_to_the_slave(inbox: InboxStore, sender: str, address: str) -> None:
     assert _held(inbox, inbox.send(sender, address, "a new matter")) == [SLAVE]
 
 
+@pytest.mark.feature("master-answer-reaches-asker")
 def test_an_answer_to_a_cron_item_of_the_master_still_goes_to_the_slave(swarm: RedisStore, inbox: InboxStore) -> None:
     asked = InboxStore(swarm.redis, scheduler_cron=True).send(MASTER_ONE, WORKER, "the hourly question")
     assert _held(inbox, inbox.reply(asked.id, WORKER, "done")) == [SLAVE]
 
 
+@pytest.mark.feature("master-answer-reaches-asker")
 def test_an_answer_goes_to_the_slave_while_no_master_is_live(swarm: RedisStore, inbox: InboxStore) -> None:
     asked = inbox.send(MASTER_ONE, WORKER, "which one is it")
     swarm.put_agent(SLUG, AgentRecord(MASTER_ONE, "master", "master", seat=FRONT, state="finished"))
     assert _held(inbox, inbox.reply(asked.id, WORKER, "the first")) == [SLAVE]
 
 
+@pytest.mark.feature("master-answer-reaches-asker")
 def test_an_answer_to_the_front_door_follows_the_stand_in(swarm: RedisStore, inbox: InboxStore) -> None:
     asked = inbox.send(MASTER_ONE, WORKER, "which one is it")
     stand_in.open_record(swarm.redis, SLUG, 0, stand_in.Candidate(SECOND, "spare"), "home", "", 1)
     assert _held(inbox, inbox.reply(asked.id, WORKER, "the first")) == [SECOND_SLAVE]
 
 
+@pytest.mark.feature("master-answer-reaches-asker")
 def test_the_live_check_plays_both_routes_and_fails_once_one_is_lost(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import master_answer
     from scripts.swarm import fresh_proof
