@@ -334,7 +334,7 @@ def test_a_known_scan_proof_precedes_unrelated_pytest_discovery(monkeypatch: pyt
     monkeypatch.setattr(tests_only_proof, "_scan_runs", scans)
     monkeypatch.setattr(tests_only_proof, "_proof_runs", unrelated)
     monkeypatch.setattr(tests_only_proof, "_rules_unproved", lambda *args: (set(), ""))
-    missing, _ = tests_only_proof._missing("o/r", SHA, {RULE}, lambda path: {}, Deadline.after(1))
+    missing, _ = tests_only_proof._missing("o/r", SHA, {RULE}, lambda path: {}, Deadline.after(1, clock=lambda: 0.0))
     assert missing == set()
 
 
