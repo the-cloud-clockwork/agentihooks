@@ -11,6 +11,7 @@ from scripts import owned_launches, tool_deps
 from scripts.feature_checks import (
     fastmcp_lint_refuses_fault,
     http_daemon_lifecycle,
+    installed_home_templates,
     mcp_template_resources,
     skills_provider_transforms,
 )
@@ -18,6 +19,10 @@ from scripts.feature_checks import (
 pytestmark = [pytest.mark.unit, pytest.mark.feature("disclosure-session-checks")]
 
 CHECKS = {
+    "installed_home_templates": (
+        "from hooks.context import profile_chain; from scripts.profiles import doctrine_check; "
+        "doctrine_check.home_chain = profile_chain.rendered_chain"
+    ),
     "mcp_template_resources": "from hooks.mcp.providers import templates; templates.register = lambda *args: None",
     "fastmcp_lint_refuses_fault": "from scripts import fastmcp_lint; fastmcp_lint.main = lambda *args: 0",
     "http_daemon_lifecycle": (
@@ -47,6 +52,7 @@ def test_registered_checks_exercise_the_installed_build(name: str) -> None:
     from scripts.swarm import fresh_proof
 
     module = {
+        "installed_home_templates": installed_home_templates,
         "mcp_template_resources": mcp_template_resources,
         "fastmcp_lint_refuses_fault": fastmcp_lint_refuses_fault,
         "http_daemon_lifecycle": http_daemon_lifecycle,
