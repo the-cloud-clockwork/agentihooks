@@ -346,6 +346,8 @@ def _wrapper(text: str) -> tuple[list[str], list[str]]:
         if line.startswith("export ") and value.startswith(prefix) and value.endswith('}"'):
             exports += shlex.split(value[len(prefix) : -2])
         elif line.strip() not in controls:
+            if line.startswith("    if ") and line.endswith(" -c pass >/dev/null 2>&1; then ready=true; break; fi"):
+                line = line.removesuffix(" >/dev/null 2>&1; then ready=true; break; fi")
             commands.append(line)
     return exports, commands
 
