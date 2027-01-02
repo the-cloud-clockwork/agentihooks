@@ -87,7 +87,21 @@ def _text(node: Node | None) -> str:
     return node.text.decode("utf-8") if node is not None and node.text is not None else ""
 
 
+def _template(node: Node) -> str:
+    pieces: list[str] = []
+    for child in node.named_children:
+        if child.type == "string_fragment":
+            pieces.append(_text(child))
+        elif child.type == "escape_sequence":
+            pieces.append(str(ast.literal_eval(f'"{_text(child)}"')))
+        else:
+            raise ValueError("Dynamic template")
+    return "".join(pieces)
+
+
 def _literal(node: Node) -> Any:
+    if node.type == "template_string":
+        return _template(node)
     if node.type == "string":
         value = ast.literal_eval(_text(node))
         if isinstance(value, str):
@@ -122,29 +136,59 @@ def _tool_name(node: Node) -> str | None:
     raise ValueError("Dynamic tool name")
 
 
+def _relevant(name: str) -> bool:
+    named = MCP_NAME.fullmatch(name)
+    if named:
+        return named["server"] == SERVER and (
+            bool(OWN_READER.fullmatch(named["tool"])) or named["tool"] in LISTS | READS | TEMPLATE_LISTS | PROMPTS
+        )
+    return name in LISTS | READS | TEMPLATE_LISTS | PROMPTS | SHELLS | {"exec", "functions.exec"}
+
+
+def _named_component(name: str) -> bool:
+    named = MCP_NAME.fullmatch(name)
+    return bool(named and named["server"] == SERVER and named["tool"] not in READS)
+
+
+def _nested_call(node: Node) -> Iterator[Call]:
+    name = _tool_name(node)
+    if name is None or not _relevant(name):
+        return
+    parent = node.parent
+    if parent is None or parent.type != "call_expression" or parent.child_by_field_name("function") != node:
+        raise ValueError("Indirect tool call")
+    if _named_component(name):
+        yield name, {}
+        return
+    arguments = parent.child_by_field_name("arguments")
+    values = [child for child in arguments.named_children if child.type != "comment"] if arguments else []
+    given = _literal(values[0]) if values else {}
+    yield from _decoded(name, given)
+
+
+def _unsupported_tools_reference(node: Node) -> bool:
+    if node.type != "identifier" or _text(node) != "tools":
+        return False
+    parent = node.parent
+    return parent is None or parent.type not in {"member_expression", "subscript_expression"}
+
+
 def _nested(program: str) -> Iterator[Call]:
     root = _javascript().parse(program.encode("utf-8")).root_node
     if root.has_error:
-        yield UNREAD, {}
+        yield UNREAD, {"reason": "invalid javascript"}
     pending = [root]
     while pending:
         node = pending.pop()
         pending.extend(reversed(node.named_children))
+        if _unsupported_tools_reference(node):
+            yield UNREAD, {"reason": "indirect tool reference"}
         if node.type not in {"member_expression", "subscript_expression"}:
             continue
         try:
-            name = _tool_name(node)
-            if name is None:
-                continue
-            parent = node.parent
-            if parent is None or parent.type != "call_expression" or parent.child_by_field_name("function") != node:
-                raise ValueError("Indirect tool call")
-            arguments = parent.child_by_field_name("arguments")
-            values = [child for child in arguments.named_children if child.type != "comment"] if arguments else []
-            given = _literal(values[0]) if values else {}
-            yield from _decoded(name, given)
+            yield from _nested_call(node)
         except (ValueError, SyntaxError):
-            yield UNREAD, {}
+            yield UNREAD, {"reason": "dynamic tool call"}
 
 
 def _decoded(name: str, raw: object) -> Iterator[Call]:
@@ -152,7 +196,12 @@ def _decoded(name: str, raw: object) -> Iterator[Call]:
         if isinstance(raw, str):
             yield from _nested(raw)
         else:
-            yield UNREAD, {}
+            yield UNREAD, {"reason": "missing javascript"}
+        return
+    if not _relevant(name):
+        return
+    if _named_component(name):
+        yield name, {}
         return
     try:
         given = _arguments(raw)
@@ -160,10 +209,10 @@ def _decoded(name: str, raw: object) -> Iterator[Call]:
         if name in SHELLS and isinstance(raw, str):
             given = {"command": raw}
         else:
-            yield UNREAD, {}
+            yield UNREAD, {"reason": "invalid tool arguments", "tool": name}
             return
     if name in LISTS | READS | TEMPLATE_LISTS | PROMPTS and not given.get("server"):
-        yield UNREAD, {}
+        yield UNREAD, {"reason": "missing server", "tool": name}
     else:
         yield name, given
 
@@ -210,10 +259,17 @@ def _component(name: str, arguments: dict[str, Any]) -> tuple[str, str] | None:
     return ("prompts", tool) if tool in PROMPTS else None
 
 
+def _components(name: str, arguments: dict[str, Any]) -> Iterator[tuple[str, str]]:
+    if name in SHELLS:
+        for match in OWN_COMMAND.finditer(_command(arguments)):
+            yield "old", f"command doctrine {match[1]}"
+    elif (component := _component(name, arguments)) is not None:
+        yield component
+
+
 def _started(path: Path) -> datetime | None:
     own = path.parent.parent.with_suffix(".jsonl") if path.parent.name == SUBAGENTS else path
-    row = next(_rows(own), {})
-    return _moment(row.get("timestamp"))
+    return next((found for row in _rows(own) if (found := _moment(row.get("timestamp")))), None)
 
 
 def transcripts(roots: Iterable[Path], since: datetime) -> list[Path]:
@@ -221,42 +277,51 @@ def transcripts(roots: Iterable[Path], since: datetime) -> list[Path]:
     for given in roots:
         root = given.expanduser()
         if not root.is_dir():
-            found.add(root)
+            found.add(root.resolve())
             continue
         try:
-            found.update(path for pattern in PATTERNS for path in root.glob(f"**/{pattern}"))
-            found.update(root.glob("archived_sessions/rollout-*.jsonl"))
+            found.update(path.resolve() for pattern in PATTERNS for path in root.glob(f"**/{pattern}"))
+            found.update(path.resolve() for path in root.glob("archived_sessions/rollout-*.jsonl"))
         except OSError:
-            found.add(root)
+            found.add(root.resolve())
     return sorted(found)
+
+
+def _unknown_start(path: Path) -> bool:
+    return any(True for row in _rows(path) for _ in _calls(row))
 
 
 def count(paths: Iterable[Path], since: datetime) -> dict[str, Any]:
     calls: dict[str, Counter[str]] = {key: Counter() for key in ("old", "resources", "templates", "prompts")}
-    sessions, unread = 0, 0
+    sessions = 0
+    unread: list[dict[str, Any]] = []
     for path in paths:
         started = _started(path)
         if started is None:
-            unread += 1
+            if _unknown_start(path):
+                unread.append({"file": str(path), "row": 1, "reason": "unknown session start"})
             continue
         if started < since:
             continue
         sessions += path.parent.name != SUBAGENTS
-        for row in _rows(path):
-            unread_row = False
+        for line, row in enumerate(_rows(path), 1):
+            reasons: set[str] = set()
             for name, arguments in _calls(row):
                 if name == UNREAD:
-                    unread_row = True
-                elif (found := _component(name, arguments)) is not None:
-                    calls[found[0]][found[1]] += 1
-            unread += unread_row
+                    reasons.add(str(arguments.get("reason", "invalid record")))
+                else:
+                    for component, tool in _components(name, arguments):
+                        calls[component][tool] += 1
+            if reasons:
+                unread.append({"file": str(path), "row": line, "reason": ", ".join(sorted(reasons))})
     totals = {key: sum(counter.values()) for key, counter in calls.items()}
     every = sum(totals.values())
     share = {key: round(100 * total / every, 1) if every else 0.0 for key, total in totals.items()}
     return {
         "since": since.isoformat(),
         "sessions": sessions,
-        "unread": unread,
+        "unread": len(unread),
+        "unread_rows": unread,
         "calls": {key: dict(sorted(counter.items())) for key, counter in calls.items()},
         "totals": totals,
         "percent": share,
