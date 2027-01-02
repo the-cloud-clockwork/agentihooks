@@ -120,3 +120,21 @@ def test_returned_generations_stay_immutable_and_match_immediate_reads(tmp_path:
     assert first == saved
     assert STORE(repo.path).get_document("ledger") == second
     assert second["_meta"]["rev"] > first["_meta"]["rev"]
+
+
+@pytest.mark.feature("ledger-writer-fragments-after-lock")
+def test_a_three_quarter_second_hold_is_reported_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm_ledger import lock_timing
+    from tests.swarm_ledger.test_ledger_lock_timing import Clock, Raw, connection
+
+    clock = Clock()
+    records: list[dict[str, Any]] = []
+    monkeypatch.setattr(lock_timing, "sample", clock.read)
+    monkeypatch.setattr(lock_timing, "emit", records.append)
+    found = connection(Raw(clock))
+    found.lock_ledger("ledger")
+    clock.advance(0.75, 0.1)
+    found.commit()
+    found.commit()
+    assert len(records) == 1
+    assert records[0]["wall_ms"] == pytest.approx(750)
