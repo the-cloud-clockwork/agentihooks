@@ -142,11 +142,11 @@ def test_a_chain_of_scripts_reads_each_action_and_each_command_once(monkeypatch:
 
         return measured
 
-    for name in ("_load", "_started"):
+    for name in ("_load", "_started", "_lists_own_folder"):
         monkeypatch.setattr(ci_only_sources, name, counted(getattr(ci_only_sources, name)))
     placed = ci_only_sources.Tree(frozenset(sources), sources).place("ci/one.py")
     assert placed == {ci_only_sources.Step(".github/workflows/check.yml", "check", STEP)}
-    assert (read.count(action), read.count("echo tidy"), read.count(command)) == (1, 1, 1)
+    assert [read.count(text) for text in (action, "echo tidy", command, sources["ci/one.py"])] == [1, 1, 1, 1]
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")

@@ -391,7 +391,7 @@ class Tree:
 
     def __init__(self, paths: frozenset[str], texts: Mapping[str, str]) -> None:
         self.paths, self.texts = paths, texts
-        self._loaded, self._begun, self._own_listed = cache(_load), cache(_started), cache(_lists_own_folder)
+        self._loaded, self._started, self._own_listed = cache(_load), cache(_started), cache(_lists_own_folder)
 
     @cached_property
     def _same_name(self) -> dict[str, list[str]]:
@@ -479,7 +479,7 @@ class Tree:
         if target.endswith(ACTIONS):
             used = str(step.get("uses", ""))
             return used.startswith("./") and used.endswith(f"/{PurePosixPath(target).parent}")
-        return self.names(target, where, self._begun(str(step.get("run", ""))))
+        return self.names(target, where, self._started(str(step.get("run", ""))))
 
     def _jobs(self, workflow: str, below: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
         """The workflows whose runs hold the jobs of this one, each with what stands before a job's name there."""
@@ -646,7 +646,7 @@ class Tree:
                 where
                 for where in named[path]
                 if where not in found
-                and (not where.endswith(".sh") or self.names(path, where, self._begun(self.texts[where])))
+                and (not where.endswith(".sh") or self.names(path, where, self._started(self.texts[where])))
             ]
         return found
 
