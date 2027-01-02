@@ -31,16 +31,19 @@ def _start(job: str, home: Path, monkeypatch: pytest.MonkeyPatch, popen: Callabl
 
 
 @pytest.mark.feature("tick-job-starts-handed-over")
+@pytest.mark.parametrize("mode", [pool.SEQUENTIAL, pool.PARALLEL])
 @pytest.mark.parametrize("job", JOBS)
-def test_a_slow_process_start_never_holds_the_step(job: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_a_slow_process_start_never_holds_the_step(
+    job: str, mode: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     returned = Event()
     order: list[str] = []
 
     def popen(*args: Any, **kwargs: Any) -> None:
-        returned.wait(1)
+        returned.wait(10)
         order.append("process started")
 
-    with pool.running():
+    with pool.running(mode):
         _start(job, tmp_path, monkeypatch, popen)
         order.append("step ended")
         returned.set()
@@ -49,11 +52,10 @@ def test_a_slow_process_start_never_holds_the_step(job: str, monkeypatch: pytest
 
 @pytest.mark.feature("tick-job-starts-handed-over")
 @pytest.mark.parametrize("job", JOBS)
-def test_in_a_sequential_pass_the_start_runs_at_once(job: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_outside_a_pass_the_start_runs_at_once(job: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     started: list[str] = []
-    with pool.running(pool.SEQUENTIAL):
-        _start(job, tmp_path, monkeypatch, lambda *args, **kwargs: started.append(job))
-        assert started == [job]
+    _start(job, tmp_path, monkeypatch, lambda *args, **kwargs: started.append(job))
+    assert started == [job]
 
 
 @pytest.mark.feature("tick-job-starts-handed-over")

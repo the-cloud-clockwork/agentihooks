@@ -1,12 +1,19 @@
 {
   "id": "tick-job-starts-handed-over",
   "origin": "regression",
-  "behaviour": "The tick steps that start a detached host job, note index, knowledge, refresh and snapshot, end before the process of the job started: a parallel pass hands the start to a thread it joins at its end, so a slow process start or record write never holds a step past its budget, and a failed start is named in the log.",
+  "behaviour": "The tick steps that start a detached host job, note index, knowledge, refresh and snapshot, end before the process of the job started: the pass hands the start to a thread it joins at its end, so a slow process start or record write never holds a step past its budget, and a failed start is named in the log.",
   "seam": "the host port jobs run inside a pass with a slow process start planted",
   "tests": [
     "tests/tick/test_job_starts_handed_over.py::test_a_slow_process_start_never_holds_the_step",
-    "tests/tick/test_job_starts_handed_over.py::test_in_a_sequential_pass_the_start_runs_at_once",
-    "tests/tick/test_job_starts_handed_over.py::test_a_failed_start_is_named_in_the_log"
+    "tests/tick/test_job_starts_handed_over.py::test_outside_a_pass_the_start_runs_at_once",
+    "tests/tick/test_job_starts_handed_over.py::test_a_failed_start_is_named_in_the_log",
+    "tests/feature_checks/test_tick_job_starts_handed_over.py::test_the_registered_check_sees_the_step_end_before_the_process_started",
+    "tests/feature_checks/test_tick_job_starts_handed_over.py::test_the_check_refuses_a_step_that_waits_for_the_start"
   ],
-  "ledger_item": "ledger:rig-grade-swarm/tasks/t-note-index-step-waits-in-lab"
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-note-index-step-waits-in-lab",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.tick_job_starts_handed_over"
+  ]
 }

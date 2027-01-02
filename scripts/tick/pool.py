@@ -1,6 +1,7 @@
 """Per pass tick executor: tick mode, two lane deadlines, the critical heartbeat, per agent fan out and call caps."""
 
 import fcntl
+import sys
 from collections.abc import Callable, Generator, Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
@@ -32,6 +33,7 @@ __all__ = [
     "Pass",
     "active",
     "fan_out",
+    "hand_over",
     "limit",
     "reserved",
     "running",
@@ -194,6 +196,23 @@ _ACTIVE: ContextVar[Pass | None] = ContextVar("tick_pass", default=None)
 def active() -> Pass | None:
     """Return the pass running in this context, or None outside a pass."""
     return _ACTIVE.get()
+
+
+def hand_over(name: str, start: Callable[[], object]) -> object:
+    """Start the host job ``name`` on a thread the running pass joins at its end, so its step never waits for the
+    process to start; outside a pass start it here and return what ``start`` returns."""
+    current = _ACTIVE.get()
+    if current is None:
+        return start()
+
+    def begin() -> None:
+        try:
+            start()
+        except Exception as exc:
+            print(f"{name} not started: {exc}", file=sys.stderr)
+
+    current.detach(begin)
+    return None
 
 
 class _Beat:
