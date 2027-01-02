@@ -44,6 +44,19 @@ def runs_of(root: Path, tree: str) -> list[int]:
         and run.get("conclusion") in {None, "success"}
     ]
 
+def request(
+    branch: str, inputs: dict[str, Any], stale: tuple[int, int, dict[str, Any]] | None
+) -> str:
+    if stale is None:
+        return f"gh workflow run tests.yml --repo {REPO} --ref {branch}"
+    run, job_id, previous = stale
+    for name in sorted(previous.keys() | inputs.keys()):
+        if previous.get(name) != inputs.get(name):
+            before = json.dumps(previous.get(name, "added"), sort_keys=True)
+            after = json.dumps(inputs.get(name, "removed"), sort_keys=True)
+            print(f"Hive {name} moved: {before} -> {after}")
+    return f"gh run rerun {run} --job {job_id} --repo {REPO}"
+
 
 def verify(root: Path) -> bool:
     tree = command(root, "git", "rev-parse", "HEAD^{tree}")
@@ -74,18 +87,9 @@ def verify(root: Path) -> bool:
                 previous = receipt.get("inputs")
                 if stale is None and isinstance(previous, dict) and matches(receipt, tree, previous):
                     stale = (run, job["id"], cast(dict[str, Any], previous))
-    if stale is not None:
-        run, job_id, previous = stale
-        for name in sorted(previous.keys() | inputs.keys()):
-            if previous.get(name) != inputs.get(name):
-                before = json.dumps(previous.get(name, "added"), sort_keys=True)
-                after = json.dumps(inputs.get(name, "removed"), sort_keys=True)
-                print(f"Hive {name} moved: {before} -> {after}")
-        request = f"gh run rerun {run} --job {job_id} --repo {REPO}"
-    else:
-        request = f"gh workflow run tests.yml --repo {REPO} --ref {branch}"
+    refresh = request(branch, inputs, stale)
     print(
-        f"Bundle landing refused: no successful hive-profiles receipt for this tree and current hive pins. Run {request}; read the named hive refusal if it fails."
+        f"Bundle landing refused: no successful hive-profiles receipt for this tree and current hive pins. Run {refresh}; read the named hive refusal if it fails."
     )
     return False
 
