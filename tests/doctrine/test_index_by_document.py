@@ -152,10 +152,8 @@ async def test_every_indexed_manifesto_reads_by_its_written_citation(
     failures = []
     visited = set()
     async with caller(_server(), served) as client:
-        for row in built.index.splitlines():
-            owner, _, rest = row.partition(" — ")
-            if owner not in built.manifestos:
-                continue
+        rows = [row.partition(" — ") for row in built.index.splitlines()]
+        for owner, _, rest in [row for row in rows if row[0] in built.manifestos]:
             title = rest.partition(" — ")[0]
             address = next(
                 address
