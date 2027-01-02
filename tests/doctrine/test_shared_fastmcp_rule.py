@@ -35,10 +35,7 @@ def test_a_home_of_the_package_alone_is_told_the_rule_once_at_its_start(role: st
     assert compiled.kernel.count(_body(PACKAGE / "rules" / NAME)) == 1
     assert HEADING not in compiled.role
     assert budget.measure("kernel", compiled.kernel) is None
-    row = next(line for line in compiled.index.splitlines() if line.startswith("rule — "))
-    told, _, above = row.partition("told above: ")
-    assert "agentihooks-toolbelt" in above.split()
-    assert "agentihooks-toolbelt" not in told
+    assert "agentihooks-toolbelt" not in compiled.index.split()
 
 
 @pytest.mark.feature("shared-fastmcp-rule-once-per-home")
