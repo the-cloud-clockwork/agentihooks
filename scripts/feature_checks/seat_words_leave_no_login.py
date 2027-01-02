@@ -30,7 +30,8 @@ def run(play):
     if how == "red":
         raise smoke.Red("probe")
     if first:
-        os.kill(os.getpid(), {"stopped": signal.SIGTERM, "killed": signal.SIGKILL}[how])
+        ending = {"stopped": signal.SIGTERM, "killed": signal.SIGKILL}[how]
+        signal.pidfd_send_signal(os.pidfd_open(os.getpid()), ending)
     try:
         smoke.wait("the removal", 10, lambda: not folder.exists(), every=0.1)
     except smoke.Red:
