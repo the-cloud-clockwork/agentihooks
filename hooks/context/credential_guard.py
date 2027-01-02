@@ -674,7 +674,8 @@ ALTERNATIVE = {
         "A count (wc, or grep -c):  env | wc -l\n"
         'To test one variable:  test -n "${VAR:-}" && echo set || echo unset\n'
         'To use a value, reference the variable ("$VAR") so the shell expands it at '
-        "execution instead of printing it."
+        "execution instead of printing it.\n"
+        "For ordinary file reads, spell out a literal path, for example: head -c 1 /srv/project/output.log"
     ),
     KIND_RECURSIVE: (
         "Exclude credential files from the search, after its own filters:\n  grep " + GREP_EXCLUDES + " …\n"
