@@ -27,6 +27,30 @@ def test_a_red_run_leaves_no_login_and_keeps_its_logs(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("master-seat-words-smoke")
+def test_a_run_red_before_its_first_pane_keeps_its_logs_and_leaves_no_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def furnished(rig: smoke.Rig) -> None:
+        (Path(rig.environ["HOME"]) / ".claude").mkdir(parents=True)
+
+    def served(rig: smoke.Rig, name: str, *_: str) -> None:
+        (rig.folder / f"{name}.log").write_text("the server found no terminal")
+
+    def never(what: str, *_: Any) -> None:
+        assert len(check.logins(tmp_path)) == 2
+        raise smoke.Red(f"not in time: {what}")
+
+    monkeypatch.setattr(smoke, "_furnish", furnished)
+    monkeypatch.setattr(smoke, "wait", never)
+    monkeypatch.setattr(smoke.Rig, "serve", served)
+    record = smoke.play("quick", {"HOME": str(tmp_path)}, print, SEEDED)
+    assert (record["passed"], record["stage"]) == (False, "throwaway computer")
+    assert record["why"] == "not in time: a herdr server"
+    assert record["logs"] == {"herdr.log": "the server found no terminal"}
+    assert not list((tmp_path / "scratchpad").iterdir())
+
+
+@pytest.mark.feature("master-seat-words-smoke")
 def test_a_stopped_run_removes_both_folders_at_once(tmp_path: Path) -> None:
     home = tmp_path / "home"
     done = check.ended(home, "stopped")
