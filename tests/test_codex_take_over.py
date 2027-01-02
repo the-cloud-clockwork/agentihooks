@@ -183,6 +183,17 @@ def test_one_login_that_cannot_be_written_does_not_hold_the_next(
     assert json.loads(beta.read_text())["tokens"]["refresh_token"] == NEXT
 
 
+@pytest.mark.feature("codex-newer-login-taken-over")
+def test_a_shell_block_that_could_not_be_written_follows_at_the_next_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    path, bao = _plant(), _vault()
+    with monkeypatch.context() as full:
+        full.setattr(aicode_tokens, "update_existing", Mock(side_effect=OSError(28, "No space left on device")))
+        assert _take_over(bao) == 0
+    assert json.loads(path.read_text())["tokens"]["refresh_token"] == NEXT and OLD in _block()
+    assert _take_over(bao) == 1
+    assert NEW in _block() and OLD not in _block()
+
+
 @pytest.fixture
 def fork(monkeypatch: pytest.MonkeyPatch) -> Mock:
     started = Mock()
@@ -196,6 +207,9 @@ def test_the_kick_starts_one_turn_and_the_next_a_quarter_of_an_hour_later(tmp_pa
     assert fork.call_args.args == (codex_take_over_kick.turn,)
     assert not codex_take_over_kick.kick(tmp_path, BAO_ENV)
     stamp = tmp_path / codex_take_over_kick.STAMP
+    early = time.time() - 14 * 60
+    os.utime(stamp, (early, early))
+    assert not codex_take_over_kick.kick(tmp_path, BAO_ENV)
     at = time.time() - 15 * 60
     os.utime(stamp, (at, at))
     assert codex_take_over_kick.kick(tmp_path, BAO_ENV)
@@ -221,9 +235,13 @@ def test_the_kick_pays_nothing_on_the_machine_that_renews(
 
 
 @pytest.mark.feature("codex-newer-login-taken-over")
-def test_a_kick_that_cannot_start_never_breaks_its_caller(tmp_path: Path, fork: Mock) -> None:
-    fork.side_effect = OSError("no processes")
-    assert not codex_take_over_kick.kick(tmp_path, BAO_ENV)
+def test_a_kick_that_cannot_keep_its_stamp_starts_nothing_and_never_breaks_its_caller(
+    tmp_path: Path, fork: Mock
+) -> None:
+    taken = tmp_path / "state"
+    taken.write_text("a file where the folder belongs")
+    assert not codex_take_over_kick.kick(taken, BAO_ENV)
+    fork.assert_not_called()
 
 
 @pytest.mark.feature("codex-newer-login-taken-over")

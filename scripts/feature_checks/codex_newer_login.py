@@ -45,6 +45,7 @@ def _key_after(local_days: int, stored_days: int) -> str:
         state = Path(folder) / ".agentihooks"
         with (
             patch.dict(os.environ, {"HOME": folder, "AGENTIHOOKS_HOME": str(state)}),
+            patch.object(Path, "home", return_value=Path(folder)),
             patch.object(config, "AGENTIHOOKS_HOME", state),
             patch.object(codex_authority, "allowed", return_value=False),
         ):
