@@ -52,7 +52,10 @@ def _asked_together() -> bool:
         asked.append(1)
         return body()
 
-    swarm = SimpleNamespace(redis=SimpleNamespace(run_as_one=run_as_one), slugs=lambda: [])
+    def slugs() -> list[str]:
+        return []
+
+    swarm = SimpleNamespace(redis=SimpleNamespace(run_as_one=run_as_one), slugs=slugs)
     with (
         patch.object(store, "connect", return_value=swarm),
         patch.object(admission_keys, "accounts", return_value=[]),
