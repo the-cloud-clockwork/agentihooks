@@ -313,7 +313,7 @@ def test_real_refusal_headers_override_a_plentiful_page_and_expire(
     commands: list[list[str]] = []
     monkeypatch.setattr(run_wait, "_now", lambda: now[0])
 
-    def api(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+    def api(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes | str]:
         commands.append(command)
         if "rate_limit" in command:
             body = {"resources": {"core": {"used": 53, "remaining": 6247, "reset": RESET + 600}}}
