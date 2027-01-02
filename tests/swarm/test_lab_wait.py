@@ -417,7 +417,10 @@ def test_lint_wait_scope_is_accepted_and_removed_from_the_http_address() -> None
 
 
 @pytest.mark.feature("lab-lint-wait-ends-with-lint")
-def test_the_registered_lint_wait_fresh_check_observes_the_reader() -> None:
+def test_the_registered_lint_wait_fresh_check_observes_the_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import lab_lint_wait
     from scripts.swarm import fresh_proof
 
     assert fresh_proof.CHECKS["lab-lint-wait-ends-with-lint"]()
+    monkeypatch.setattr(lab_wait, "grade_resolution", lambda target: "")
+    assert not lab_lint_wait.completed()
