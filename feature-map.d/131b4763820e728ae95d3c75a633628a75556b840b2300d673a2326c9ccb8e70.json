@@ -1,0 +1,25 @@
+{
+  "id": "ledger-writer-fragments-after-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-writers-hold-lock-shorter",
+  "behaviour": "Task adds and joins release the ledger lock within half a second while preserving committed generations.",
+  "seam": "SQLite and Postgres shared ledger writer critical section and generation publication",
+  "tests": [
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_the_large_ledger_is_stored_at_its_full_size",
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_current_size_writer_holds_under_half_a_second",
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_a_writer_slowed_inside_its_lock_is_refused",
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_what_the_test_process_adds_is_not_the_writers_time",
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_the_current_size_ledger_is_written_once_and_loaded_once",
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_slow_fragment_preparation_cannot_hold_the_ledger_lock",
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_returned_generations_stay_immutable_and_match_immediate_reads",
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_a_three_quarter_second_hold_is_reported_once",
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_a_later_commit_is_visible_while_an_earlier_writer_prepares_its_copy",
+    "tests/swarm_ledger/test_writer_fragments_after_lock.py::test_transaction_writers_remain_complete_after_an_external_refresh",
+    "tests/swarm_ledger/test_hierarchy_preparation.py::test_a_write_that_changes_no_work_item_derives_no_relation_again",
+    "tests/swarm/test_ledger_writer_after_lock_check.py::test_registered_check_observes_committed_unlocked_writer_preparation",
+    "tests/swarm/test_ledger_writer_after_lock_check.py::test_check_refuses_writer_preparation_moved_back_inside_the_lock",
+    "tests/swarm_ledger/test_append_row_diff.py::test_appending_one_task_checks_each_existing_identity_at_most_once",
+    "tests/swarm_ledger/test_append_row_diff.py::test_appended_rows_keep_exact_values_occurrences_and_positions",
+    "tests/swarm_ledger/test_append_row_diff.py::test_prefix_edits_and_reorders_with_an_append_match_full_rows"
+  ]
+}

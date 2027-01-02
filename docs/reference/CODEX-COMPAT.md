@@ -343,6 +343,18 @@ cut there. `agentihooks doctor --target codex` adds up the files Codex reads
 from the repository root to the folder it runs in and reports them when they are
 over the limit.
 
+On a home that keeps doctrine on demand, one with a `doctrine` folder, the
+doctor also proves three things and changes none of them:
+
+| Failed line | What it means |
+|---|---|
+| `AGENTS.md is under 32768 bytes: <size>` | The start file is missing, empty or 32 KiB and more. Shorten the persona and install again. |
+| `no project_doc_max_bytes in config.toml: <value>` | The file holds a limit. Your own line is kept by every install; delete it. |
+| `every skill copy matches its record and none is a link: <names>` | Each name is a copy that was changed or is missing, or a link. Install again to restore a copy, and remove a link yourself. A passing line counts the recorded copies; `0 recorded` means nothing was compared, as in a rendered profile home. |
+
+The skills are read where Codex reads them: `~/.agents/skills`, or `skills` in a
+`CODEX_HOME` of its own.
+
 ## §6 Transcript format
 
 Rollout JSONL. Top-level `type` is one of `session_meta`, `response_item`,

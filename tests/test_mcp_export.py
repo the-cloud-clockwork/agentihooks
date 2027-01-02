@@ -41,7 +41,7 @@ async def test_a_client_given_only_the_printed_text_is_served_by_the_real_server
         async with mcp_client.connect(printed, timeout=30) as client:
             served = {tool.name for tool in await client.list_tools()}
             [reply] = mcp_client.texts(await client.call_tool_mcp("connector_status", {}))
-    assert {"doctrine_read", "connector_status"} <= served
+    assert {"doctrine_reload", "connector_status"} <= served
     assert json.loads(reply)["success"] is True
 
 

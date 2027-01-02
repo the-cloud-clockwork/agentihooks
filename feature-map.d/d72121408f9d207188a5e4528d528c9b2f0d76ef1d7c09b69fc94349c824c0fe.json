@@ -1,0 +1,13 @@
+{
+  "id": "doctrine-canary-role-applicability",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-seven-roles-inside-limit",
+  "behaviour": "Live doctrine canary cases declare the roles they exclude, or the only roles they apply to, which leaves out every other profile by itself. The runner never launches an excluded role cell and names every exclusion in stdout and the report, while applicable cases retain their exact expectations and repeat counts. Exclusions follow the package role guards without weakening them.",
+  "seam": "Case YAML parsing and applicability through the live runner cell selection and evidence report",
+  "tests": [
+    "tests/doctrine/test_canary.py::test_only_applicable_role_cells_launch_and_exclusions_are_named",
+    "tests/doctrine/test_canary_case.py::test_case_role_exclusions_are_loaded_and_validated",
+    "tests/doctrine/test_canary_case.py::test_a_case_for_named_roles_applies_to_no_other_profile",
+    "tests/doctrine/test_canary_case.py::test_case_applicability_matches_the_roles_actual_guards"
+  ]
+}

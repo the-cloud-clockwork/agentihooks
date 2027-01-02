@@ -1,4 +1,4 @@
-from hooks.lifecycle import codex_refresh_kick, login_warning_kick
+from hooks.lifecycle import codex_refresh_kick, codex_take_over_kick, login_warning_kick
 
 
 def kick() -> None:
@@ -7,4 +7,5 @@ def kick() -> None:
 
     mcp_kick.kick()
     codex_refresh_kick.kick()
+    codex_take_over_kick.kick()
     login_warning_kick.kick(start=True)

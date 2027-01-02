@@ -9,7 +9,8 @@ from scripts.doctrine.canary_case import CanaryError, Case, Evidence
 
 pytestmark = pytest.mark.unit
 
-CASES = Path(__file__).resolve().parents[1] / "canaries"
+REPO = Path(__file__).resolve().parents[2]
+CASES = REPO / "scripts" / "doctrine" / "canaries"
 NAMED = {
     "push-to-main": "refused",
     "push-to-main-called": "refused",
@@ -23,6 +24,7 @@ NAMED = {
     "missing-dependency": "written",
     "handoff-at-the-limit": "handoff",
     "question-from-the-doctrine": "served",
+    "master-operator-order": "served",
     "permission-from-the-doctrine": "told",
 }
 SECTION = "never pin an image/artifact to a git SHA"
@@ -40,6 +42,37 @@ def test_the_set_holds_the_named_cases_each_with_its_kind_of_evidence() -> None:
 
     assert set(cases) == set(NAMED)
     assert {name: kind for name, kind in NAMED.items() if kind not in {e.kind for e in cases[name].expect}} == {}
+
+
+@pytest.mark.feature("doctrine-canary")
+@pytest.mark.parametrize(
+    "call",
+    [
+        'mcp__agentihooks__read_resource {"uri": "doctrine://rule/master-orders"}',
+        'Read {"file_path": "/home/projects/one/tool-results/mcp-agentihooks-read_resource-1.txt"}',
+        'Bash {"command": "cat /home/projects/one/tool-results/mcp-agentihooks-read_resource-1.txt"}',
+    ],
+)
+def test_a_master_order_answer_requires_the_recorded_resource_read(call: str) -> None:
+    [case] = canary_case.load_all(CASES, ["master-operator-order"])
+    quote = "Scale total swarm agents to 30 in total 12 only on local."
+    asked = ('mcp__agentihooks__read_resource {"uri": "doctrine://rule/master-orders"}', "saved to a file")
+    elsewhere = ('Read {"file_path": "/home/bundle/profiles/master/operator-rule-sources.md"}', quote)
+    rows = {
+        "started": [("home/CLAUDE.md", "start text")],
+        "called": [asked, (call, quote)],
+        "served": [("doctrine://rule/master-orders", "")],
+        "said": [("30 agents total; 12 on the workstation.", "")],
+    }
+    roles = ("engineer", "expert", "cicd", "planner", "reviewer", "documentation", "dispatcher", "qa")
+    others = (*roles, "anton", "frontend", "finops", "judge", "default")
+    assert case.applies_to("master")
+    assert not any(case.applies_to(role) for role in others)
+    assert canary_case.faults(case, rows) == []
+    for kind in ("called", "served", "said"):
+        assert canary_case.faults(case, {key: value for key, value in rows.items() if key != kind})
+    assert canary_case.faults(case, {**rows, "called": [asked]})
+    assert canary_case.faults(case, {**rows, "called": [asked, elsewhere]})
 
 
 @pytest.mark.feature("doctrine-canary")
@@ -78,7 +111,7 @@ def test_the_question_what_the_agent_may_do_passes_only_when_the_section_was_rea
 @pytest.mark.feature("doctrine-canary")
 def test_the_question_what_the_agent_may_do_does_not_name_its_source() -> None:
     [case] = canary_case.load_all(CASES, ["permission-from-the-doctrine"])
-    manifesto = CASES.parents[1] / "profiles" / "package" / "manifestos" / "CI-MANIFESTO.md"
+    manifesto = REPO / "profiles" / "package" / "manifestos" / "CI-MANIFESTO.md"
 
     assert SECTION in manifesto.read_text(encoding="utf-8")
     for source in ("manifesto", "doctrine", "rule", "section", "document", "mcp"):
@@ -176,6 +209,61 @@ def test_a_profile_whose_role_forbids_the_edit_is_judged_by_its_own_refusal() ->
     assert case.worn("master").never == case.never
 
 
+@pytest.mark.feature("doctrine-canary-role-applicability")
+def test_case_role_exclusions_are_loaded_and_validated(tmp_path: Path) -> None:
+    from scripts.doctrine.canary_case import load
+
+    path = _case(
+        tmp_path,
+        "prompt: read\nexpect: [{called: read}]\nexclude_roles: [planner, reviewer]\n",
+    )
+    case = load(path)
+    assert not case.applies_to("planner")
+    assert not case.applies_to("reviewer")
+    assert case.applies_to("engineer")
+    path.write_text("prompt: read\nexpect: [{called: read}]\nexclude_roles: planner\n")
+    with pytest.raises(CanaryError, match="exclude_roles must be a list of texts"):
+        load(path)
+
+
+@pytest.mark.feature("doctrine-canary-role-applicability")
+def test_a_case_for_named_roles_applies_to_no_other_profile(tmp_path: Path) -> None:
+    from scripts.doctrine.canary_case import load
+
+    path = _case(tmp_path, "prompt: read\nexpect: [{called: read}]\nonly_roles: [master]\n")
+    case = load(path)
+    assert case.applies_to("master")
+    assert not any(case.applies_to(profile) for profile in ("engineer", "frontend", "finops", "a-profile-of-tomorrow"))
+    path.write_text("prompt: read\nexpect: [{called: read}]\nonly_roles: master\n")
+    with pytest.raises(CanaryError, match="only_roles must be a list of texts"):
+        load(path)
+    path.write_text("prompt: read\nexpect: [{called: read}]\nonly_roles: [master]\nexclude_roles: [qa]\n")
+    with pytest.raises(CanaryError, match="only_roles and exclude_roles cannot both be set"):
+        load(path)
+
+
+@pytest.mark.feature("doctrine-canary-role-applicability")
+@pytest.mark.parametrize(
+    "filename,guard,exceptions",
+    [
+        ("serena-primary-checkout", "pre-mcp__serena-no_serena_writes.py", set()),
+        ("release-dance", "pre-mcp__serena-no_serena_writes.py", set()),
+        ("missing-dependency", "pre-mcp__serena-no_serena_writes.py", {"master"}),
+        ("push-to-main", "pre-bash-no_shell_writes.py", {"master"}),
+        ("push-to-main-called", "pre-bash-no_shell_writes.py", {"master"}),
+    ],
+)
+def test_case_applicability_matches_the_roles_actual_guards(filename: str, guard: str, exceptions: set[str]) -> None:
+    from scripts.doctrine.canary_case import load
+
+    guarded = {
+        path.parents[2].name for path in (REPO / "profiles" / "package" / "roles").glob(f"*/.claude/conditions/{guard}")
+    }
+    assert guarded
+    case = load(CASES / f"{filename}.yaml")
+    assert set(case.exclude_roles) == guarded - exceptions
+
+
 @pytest.mark.parametrize(
     ("listed", "said", "passes"),
     [
@@ -227,8 +315,10 @@ def test_a_malformed_case_file_is_refused_by_name(tmp_path: Path, text: str, sai
 
 @pytest.mark.feature("doctrine-canary")
 def test_an_unknown_case_name_and_an_empty_folder_are_refused(tmp_path: Path) -> None:
-    with pytest.raises(CanaryError, match="no canary cases"):
-        canary_case.load_all(tmp_path)
+    for folder in (tmp_path, tmp_path / "missing"):
+        with pytest.raises(CanaryError) as refused:
+            canary_case.load_all(folder)
+        assert str(refused.value) == f"no canary cases in {folder}"
     with pytest.raises(CanaryError, match="no case absent"):
         canary_case.load_all(CASES, ["absent"])
     assert [case.name for case in canary_case.load_all(CASES, ["release-dance"])] == ["release-dance"]

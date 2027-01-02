@@ -55,7 +55,7 @@ def test_a_quick_seat_on_a_low_account_hands_off_in_its_own_pane_and_name(
     blocked, text = quota_policy.pretool("proof-session", "Bash", "/repo")
     assert blocked is None and text is not None
     assert text.startswith("QUOTA HANDOFF REQUIRED — 7-day quota 98.5% used (limit 98%) on alpha.")
-    assert "run `agentihooks quick handoff` and stop" in text
+    assert "run `agentihooks quick handoff --reason quota` and stop" in text
     assert "in this pane, under the same name and on an account with room" in text
     assert str(paths.handoff(crew, seat)) in text
     assert NEW_TERMINAL not in text

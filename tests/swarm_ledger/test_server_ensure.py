@@ -13,6 +13,7 @@ from unittest.mock import Mock, call, patch
 import pytest
 
 from scripts.swarm_ledger import ledger_server as server
+from tests.held_port import held_port, reserve_port
 from tests.joined_server import JoinedServer
 
 START_WAIT_S = 30
@@ -100,17 +101,14 @@ def isolated_server(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "PIDFILE", tmp_path / ".server.pid")
     monkeypatch.setattr(server, "LOGFILE", tmp_path / ".server.log")
     monkeypatch.setattr(server, "SERVER_WAIT", 0.5)
-    with socket.socket() as spare:
-        spare.bind(("127.0.0.1", 0))
-        monkeypatch.setattr(server, "PORT", spare.getsockname()[1])
+    monkeypatch.setattr(server, "PORT", held_port())
     monkeypatch.setattr(server, "BASE", f"http://127.0.0.1:{server.PORT}")
     return tmp_path
 
 
 def test_occupied_unresponsive_port_gives_up_without_starting(isolated_server, monkeypatch):
     monkeypatch.setattr(server, "SERVER_WAIT", 0.15)
-    with socket.socket() as held:
-        held.bind(("127.0.0.1", 0))
+    with reserve_port(()) as held:
         monkeypatch.setattr(server, "PORT", held.getsockname()[1])
         monkeypatch.setattr(server, "BASE", f"http://127.0.0.1:{server.PORT}")
         with (
@@ -124,8 +122,7 @@ def test_occupied_unresponsive_port_gives_up_without_starting(isolated_server, m
 @pytest.mark.wall_clock
 def test_occupied_unresponsive_port_times_out_without_starting(isolated_server, monkeypatch):
     monkeypatch.setattr(server, "SERVER_WAIT", 0.15)
-    with socket.socket() as held:
-        held.bind(("127.0.0.1", 0))
+    with reserve_port(()) as held:
         monkeypatch.setattr(server, "PORT", held.getsockname()[1])
         monkeypatch.setattr(server, "BASE", f"http://127.0.0.1:{server.PORT}")
         clock = time.monotonic
@@ -185,10 +182,7 @@ def test_free_port_starts_once_and_waits_for_readiness(isolated_server, monkeypa
         nonlocal now
         now += seconds
 
-    with socket.socket() as spare:
-        spare.bind(("127.0.0.1", 0))
-        port = spare.getsockname()[1]
-    monkeypatch.setattr(server, "PORT", port)
+    monkeypatch.setattr(server, "PORT", held_port())
     if pid is not None:
         server.PIDFILE.write_text(pid)
     with (

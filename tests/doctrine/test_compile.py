@@ -78,7 +78,7 @@ def test_repeatable_complete_compiler_contract(tmp_path: Path, harness: str) -> 
     assert asdict(first) == asdict(_compile()(doctrine, roles, harness))
     assert "You are **engineer**" in first.kernel
     assert "Keep the security floor." in first.kernel
-    assert "MCP" in first.kernel and "doctrine_read" in first.kernel
+    assert "read resource" in first.kernel and "doctrine://" in first.kernel
     assert first.index in first.kernel
     assert "MANIFESTO BODY" not in first.kernel
     assert "Deploy through CI." not in first.kernel

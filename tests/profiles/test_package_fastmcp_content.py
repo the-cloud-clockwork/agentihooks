@@ -37,12 +37,12 @@ ASSETS = {
 
 @pytest.fixture
 def package(world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The shipped package with no bundle linked, every role of it declaring disclosure."""
+    """The shipped package with no bundle linked, every role of it starting with the rule the kernel holds."""
     copy = tmp_path / "shipped"
     shutil.copytree(PACKAGE, copy, ignore=shutil.ignore_patterns("__pycache__"))
     for role in manifestos.roles():
         manifest = copy / "roles" / role / "profile.yml"
-        manifest.write_text(manifest.read_text().rstrip("\n") + "\ndisclosure:\n  start: []\n")
+        manifest.write_text(manifest.read_text().rstrip("\n") + "\ndisclosure:\n  start: [rule/agentihooks-toolbelt]\n")
     monkeypatch.setattr(world["install"], "PACKAGE_FEATURES_DIR", copy)
     monkeypatch.setattr(profile_chain, "PACKAGE_ROLES", copy / "roles")
     monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", copy / "manifestos")

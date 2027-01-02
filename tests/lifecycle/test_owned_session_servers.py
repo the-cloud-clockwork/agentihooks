@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import os
+import socket
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from hooks.lifecycle import owned
+from hooks.lifecycle import owned, owned_unix
 from scripts.feature_checks import owned_session_servers
 from scripts.owned_launches import read_records
 from scripts.swarm import fresh_proof
@@ -131,3 +136,92 @@ def test_the_check_fails_when_the_sweep_misjudges_the_clients(
 ) -> None:
     monkeypatch.setattr(owned, "clients", lambda *_: answer)
     assert not owned_session_servers.probe()
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+def test_a_failed_first_look_names_the_kind_and_observed_reasons(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(owned, "clients", lambda *_: False)
+    assert not owned_session_servers.probe(("tool-server",))
+    evidence = capsys.readouterr().err
+    assert "tool-server first sweep" in evidence
+    assert "owner gone, confirmation grace remains" in evidence
+
+
+def long_folder(folder: Path) -> Path:
+    below = folder / ("d" * 120)
+    below.mkdir()
+    return below
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+def test_a_server_below_a_folder_longer_than_a_socket_path_is_judged_too(tmp_path: Path) -> None:
+    root = long_folder(tmp_path)
+    try:
+        assert owned_session_servers.ended(root, "codex-app-server")
+    finally:
+        owned_session_servers.drained(root)
+
+
+@pytest.mark.xdist_group("mcp-sdk")
+@pytest.mark.feature("hung-search-server-ended")
+def test_a_younger_neighbour_that_hides_its_descriptors_does_not_answer_for_the_hung_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    neighbours: list[subprocess.Popen[bytes]] = []
+    links, sweep = owned_unix.descriptor_links, owned_session_servers.swept
+
+    def hidden(folder: Path) -> set[str]:
+        if folder.parent.name in {str(neighbour.pid) for neighbour in neighbours}:
+            raise PermissionError("another user namespace")
+        return links(folder)
+
+    def swept(root: Path, later: float) -> dict[int, dict[str, Any]]:
+        if not neighbours:
+            neighbours.append(subprocess.Popen(["sleep", "60"]))
+        return sweep(root, later)
+
+    monkeypatch.setattr(owned_unix, "descriptor_links", hidden)
+    monkeypatch.setattr(owned_session_servers, "swept", swept)
+    root = long_folder(tmp_path)
+    try:
+        assert owned_session_servers.hung_ended(root)
+    finally:
+        owned_session_servers.drained(root)
+        for neighbour in neighbours:
+            neighbour.kill()
+            neighbour.wait(timeout=10)
+
+
+@pytest.mark.feature("owned-server-without-report-ended")
+@pytest.mark.parametrize("kind", ["tool-server", "codex-app-server"])
+def test_the_check_consumes_the_server_acceptance_before_using_the_connection(tmp_path: Path, kind: str) -> None:
+    root = long_folder(tmp_path)
+    name = f"{kind}-busy"
+    if kind in owned_session_servers.UNIX_KINDS:
+        listener = socket.socket(socket.AF_UNIX)
+        folder = os.open(root, os.O_DIRECTORY)
+        listener.bind(f"/proc/self/fd/{folder}/{name}.sock")
+        os.close(folder)
+        listener.listen()
+    else:
+        listener = socket.create_server(("127.0.0.1", 0))
+        (root / f"{name}.port").write_text(str(listener.getsockname()[1]))
+    listener.settimeout(10)
+
+    def serve() -> None:
+        with listener.accept()[0] as peer:
+            peer.settimeout(10)
+            peer.sendall(b"\x00")
+            assert peer.recv(1) == b"?"
+            peer.sendall(b"!")
+
+    with listener, ThreadPoolExecutor(max_workers=1) as pool:
+        serving = pool.submit(serve)
+        with owned_session_servers.connected(root, name, kind) as client:
+            client.settimeout(10)
+            client.sendall(b"?")
+            response = client.recv(1)
+            serving.result(timeout=10)
+    assert response == b"!", "the acceptance acknowledgement must be consumed before the connection is used"

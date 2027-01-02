@@ -24,6 +24,7 @@ from scripts.inbox.records import Step, Write, key_of
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.readiness import queue_name
 from tests.events import nats_server
+from tests.held_port import held_port
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
 
@@ -55,7 +56,7 @@ class Accounts:
     def __init__(self, folder: Path) -> None:
         self.operator = nkey.create(nkey.OPERATOR)
         system, self.streams, self.members = (nkey.create(nkey.ACCOUNT) for _ in range(3))
-        self.port = nats_server.free_port()
+        self.port = held_port()
         exports = [{"name": one, "subject": one, "type": "service", "response_type": "Stream"} for one in SERVICES]
         exports.append({"name": "bells", "subject": f"{BELL}*", "type": "stream"})
         imports = [

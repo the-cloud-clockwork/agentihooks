@@ -136,7 +136,10 @@ def _leave(slug: str, config: SwarmConfig, store: RedisStore, master: AgentRecor
     chosen = target(store, config, master, now_ms) if front else ""
     _hand_on(slug, store, master, age, now_ms)
     generation = store.seats.occupy(master.seat, master.name, now_ms)
-    _fence(slug, store, master, generation, now_ms)
+    from scripts.swarm_v2 import slave_seats
+
+    slaves = _fence(slug, store, master, generation, now_ms)
+    slave_seats.retire_fenced(slug, store, slaves, now_ms)
     if front:
         _await_successor(slug, store, master, chosen if isinstance(chosen, str) else "", now_ms)
     operator_grace.end(store, slug, master)
@@ -174,19 +177,21 @@ def _await_successor(slug: str, store: RedisStore, master: AgentRecord, to: str,
     store.redis.set(_key(store, slug), json.dumps({**found, **login}))
 
 
-def _fence(slug: str, store: RedisStore, master: AgentRecord, generation: int, now_ms: int) -> None:
+def _fence(slug: str, store: RedisStore, master: AgentRecord, generation: int, now_ms: int) -> list[AgentRecord]:
     """Order the silent hive to end the master and the slave beside it once it returns, before it takes work again."""
     from scripts.swarm_v2 import slave_seats
 
     beside = slave_seats.slave_seat_address(slug, _seat(slug, master))
     slaves = [
-        agent.execution_id
+        agent
         for agent in store.agents(slug)
         if agent.lane == SLAVE and agent.seat == beside and agent.hive == master.hive and agent.execution_id
     ]
     fence = json.dumps({"slug": slug, "generation": generation, "at": now_ms})
-    store.redis.hset(fenced(master.hive), mapping=dict.fromkeys([master.execution_id, *slaves], fence))
+    executions = [master.execution_id, *(agent.execution_id for agent in slaves)]
+    store.redis.hset(fenced(master.hive), mapping=dict.fromkeys(executions, fence))
     seat_fence.mark(store.redis, slug, master.name, now_ms)
+    return slaves
 
 
 def superseded(store: RedisStore, slug: str, name: str) -> bool:

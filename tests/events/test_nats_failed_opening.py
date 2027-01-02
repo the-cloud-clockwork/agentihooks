@@ -13,6 +13,7 @@ from scripts.events.bus import CallRanOut, calls_within
 from scripts.events.config import BusConfig
 from scripts.feature_checks import bus_open_failure
 from scripts.swarm import fresh_proof
+from tests.held_port import held_port
 
 from . import nats_server
 
@@ -28,7 +29,7 @@ def server(tmp_path: Path) -> Iterator[tuple[str, str]]:
     watched: list[int] = []
 
     def command(port: int) -> list[str]:
-        watched.append(nats_server.free_port())
+        watched.append(held_port())
         place = ["-a", "127.0.0.1", "-p", str(port), "-m", str(watched[-1])]
         return [nats_server.binary(), "-js", "-sd", str(tmp_path / "store"), *place]
 

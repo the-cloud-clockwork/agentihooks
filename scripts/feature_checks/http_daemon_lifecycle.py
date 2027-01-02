@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -13,6 +14,8 @@ from uuid import uuid4
 from hooks.lifecycle.ledger_servers import terminate
 from hooks.proc import find as _process
 from scripts.feature_checks.mcp_template_resources import ROOT, home, run
+
+START_SECONDS = 15
 
 
 async def connect(url: str, root: Path) -> bool:
@@ -41,6 +44,18 @@ def ended(pid: int, seconds: float) -> bool:
         except ChildProcessError:
             return True
         if reaped == pid:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def answers_late(pid: int) -> bool:
+    """Whether a server that outlasted the port wait of the product answers while it lives, until START_SECONDS."""
+    from scripts import mcp_daemon
+
+    deadline = time.monotonic() + START_SECONDS
+    while time.monotonic() < deadline and mcp_daemon.pid_alive(pid):
+        if mcp_daemon.healthy():
             return True
         time.sleep(0.02)
     return False
@@ -92,10 +107,11 @@ def probe(root: Path) -> bool:
             "MCP_CATEGORIES": "doctrine,disclosure",
         }
     )
-    launch = cast(Callable[..., int], getattr(mcp_daemon, "_spawn_detached"))
+    launch = cast(Callable[..., subprocess.Popen[bytes]], getattr(mcp_daemon, "_spawn_detached"))
 
-    def start(python: str, transport: str, cwd: str) -> int:
-        pid = launch(python, transport, cwd, start_new_session=False)
+    def start(python: str, transport: str, cwd: str) -> subprocess.Popen[bytes]:
+        process = launch(python, transport, cwd, start_new_session=False)
+        pid = process.pid
         row = _process(pid, Path("/proc"))
         if row is not None:
             owner = _process(os.getpid(), Path("/proc"))
@@ -115,13 +131,13 @@ def probe(root: Path) -> bool:
                 )
                 terminate(row, Path("/proc"))
                 raise
-        return pid
+        return process
 
     with patch.object(mcp_daemon, "_spawn_detached", side_effect=start):
         try:
             first = mcp_daemon.ensure_running("http", sys.executable, str(ROOT), restart=False)
             pid = first.pid
-            if not first.running or pid is None:
+            if pid is None or not (first.running or first.starting and answers_late(pid)):
                 print(first.detail, file=sys.stderr)
                 if mcp_daemon.logfile().is_file():
                     print(mcp_daemon.logfile().read_text()[-4000:], file=sys.stderr)

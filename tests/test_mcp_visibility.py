@@ -11,7 +11,7 @@ import pytest
 
 from hooks.mcp import _session
 from hooks.mcp._tags import QUOTA
-from tests.mcp_homes import caller, reply, skill, write_home
+from tests.mcp_homes import caller, skill, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -76,8 +76,8 @@ async def _seen(server: Any, home: Path | None, sent: dict[str, str] | None = No
             "read": await _works(client.read_resource("tagged://one")),
             "read many": await _works(client.read_resource("tagged://many/x")),
             "prompt": await _works(client.get_prompt("tagged_prompt")),
-            "read tool": (await reply(client, "resource_read", uri="tagged://one"))["success"],
-            "prompt tool": (await reply(client, "prompt_get", name="tagged_prompt"))["success"],
+            "read tool": await _works(client.call_tool("read_resource", {"uri": "tagged://one"})),
+            "prompt tool": await _works(client.call_tool("get_prompt", {"name": "tagged_prompt"})),
         }
 
 
@@ -119,7 +119,7 @@ async def test_a_broken_home_shows_no_tagged_component_and_keeps_the_others(tmp_
     server.add_provider(CallerConnector("probe", FastMCPProvider(_tagged(set()))), namespace="probe")
     async with caller(server, home) as client:
         names = {found.name for found in await client.list_tools()}
-    assert "tagged_tool" not in names and "resource_read" in names
+    assert "tagged_tool" not in names and "read_resource" in names
     assert "probe_tagged_tool" not in names
 
 
@@ -199,6 +199,19 @@ async def test_the_profile_header_names_the_role_where_the_home_names_none(profi
     assert seen == dict.fromkeys(seen, shown)
 
 
+@pytest.mark.feature("documentation-doctrine-reading-only")
+async def test_documentation_caller_can_read_but_cannot_call_other_tools(tmp_path: Path) -> None:
+    home = write_home(tmp_path / "documentation", {}, role="documentation")
+    server = _tagged(set())
+    seen = await _seen(server, home)
+    assert not seen["tools"]
+    assert not seen["call"]
+    assert all(value for name, value in seen.items() if name not in {"tools", "call"})
+    async with caller(server, home) as client:
+        names = {tool.name for tool in await client.list_tools()}
+    assert names == {"list_resources", "read_resource", "list_prompts", "get_prompt"}
+
+
 @pytest.mark.feature("mcp-profile-header-role")
 async def test_the_role_of_the_home_wins_over_the_profile_header(tmp_path: Path) -> None:
     home = write_home(tmp_path / "engineer", {"rule/one": "e"}, role="engineer")
@@ -224,13 +237,26 @@ async def test_every_component_carries_the_tags_of_its_category() -> None:
                 assert [_tags_of(one) for one in components] == [{"swarm"}] * 3
     operator = {name for name in found if name.startswith(("enforcement_", "condition_"))}
     old = {"brain_refresh", "brain_status"}
-    documents = {"doctrine_index", "doctrine_lookup", "doctrine_read", "doctrine_reload"}
+    documents = {"doctrine_reload"}
     assert len(operator) == 8 and {"channel_publish", "timer_add", "cron_add", "stopwatch_start"} <= set(found)
     assert {name: tags for name, tags in found.items() if tags} == {
         **dict.fromkeys(operator, {"operator"}),
         **dict.fromkeys(old, {"deprecated"}),
         **dict.fromkeys(documents, {"doctrine"}),
     }
+
+
+@pytest.mark.feature("mcp-component-tags")
+async def test_no_removed_doctrine_tool_reaches_a_plain_or_a_master_home(tmp_path: Path) -> None:
+    from hooks.mcp import build_server
+
+    removed = {"doctrine_read", "doctrine_lookup", "doctrine_index", "doctrine_brief"}
+    plain = write_home(tmp_path / "plain", {"rule/one": "x"})
+    master = write_home(tmp_path / "master", {"rule/one": "x"}, role="master")
+    for home in (plain, master):
+        async with caller(build_server(), home) as client:
+            names = {tool.name for tool in await client.list_tools()}
+        assert names.isdisjoint(removed)
 
 
 @pytest.mark.feature("mcp-served-content-tags")
@@ -272,7 +298,7 @@ async def test_what_a_home_serves_says_what_it_is_and_for_which_roles_it_was_wri
             else {}
         ),
     }
-    assert templates == [{"doctrine"}] * 2 + ([{"template"}] if role else []) and read
+    assert templates == [{"doctrine"}] * 3 + ([{"template"}] if role else []) and read
 
 
 @pytest.mark.feature("mcp-lane-visibility")
@@ -303,14 +329,13 @@ async def test_a_component_for_a_master_the_ci_or_a_doctor_is_shown_by_lane_role
 
 
 @pytest.mark.feature("mcp-result-size-hint")
-async def test_three_tools_and_no_other_ask_the_client_to_keep_a_long_answer_out_of_the_context() -> None:
+async def test_two_tools_and_no_other_ask_the_client_to_keep_a_long_answer_out_of_the_context() -> None:
     from hooks.mcp import build_server
 
     async with caller(build_server(), None) as client:
         sizes = {tool.name: (tool.meta or {}).get(SIZE) for tool in await client.list_tools()}
     assert {name: size for name, size in sizes.items() if size} == {
         "connector_status": 8_000,
-        "doctrine_read": 8_000,
         "read_resource": 8_000,
     }
 

@@ -1,0 +1,10 @@
+{
+  "id": "package-roles-start-inside-limit",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-package-roles-alone",
+  "behaviour": "Each of the ten package roles says disclosure on in its own profile file, so package:ROLE rendered with no bundle starts inside 16,000 characters on Claude and Codex with the environment switch off. The start holds the whole role text and the shared FastMCP rule once, the home names the agentihooks server, and every package rule, role rule and role skill reads back whole by its id.",
+  "seam": "profiles/package/roles/ROLE/profile.yml through scripts.profiles.render.render into the finished CLAUDE.md and AGENTS.md",
+  "tests": [
+    "tests/test_package_roles.py::test_a_package_role_alone_starts_inside_the_limit_and_keeps_the_rest_one_read_away"
+  ]
+}

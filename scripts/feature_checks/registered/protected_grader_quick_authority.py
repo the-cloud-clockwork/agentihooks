@@ -1,0 +1,3 @@
+from scripts.feature_checks import protected_grader_quick_authority
+
+check = protected_grader_quick_authority.refused

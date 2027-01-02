@@ -23,7 +23,6 @@ from typing import Any
 from hooks.context.conditions import INBOX_SEND
 from hooks.filters import check as filters
 from scripts.inbox import links, outbox
-from scripts.inbox.seats import is_seat
 from scripts.inbox.store import (
     OPERATOR,
     ROW_BATCH,
@@ -222,9 +221,9 @@ def _apply_close(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
     state, reason = close_reason(args["kind"], args["detail"])
     handoff_id = ""
     address = handoff_address(args["detail"])
-    if args["kind"] == "handoff" and is_seat(address):
+    if seat := store.handoff_target(args["kind"], args["detail"]):
         handoff_id = args.get("handoff_id") or record.get("sum", "")
-        history = store.history(record["item"]) or store.home_store(address).history(record["item"])
+        history = store.history(record["item"]) or store.home_store(seat).history(record["item"])
         if any(
             entry.get("handoff_id") == handoff_id and store.names.resolve(entry["by"]) == store.names.resolve(me)
             for entry in history

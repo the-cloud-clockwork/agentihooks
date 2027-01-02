@@ -1,6 +1,5 @@
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -9,6 +8,8 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 import pytest
+
+from tests.held_port import held_port
 
 
 def _wait_for_health(server: subprocess.Popen[bytes], url: str, log: Path) -> None:
@@ -26,9 +27,7 @@ def _wait_for_health(server: subprocess.Popen[bytes], url: str, log: Path) -> No
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_two_claude_sessions_send_messages_as_their_own_agents(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
+    port = held_port()
     env = {name: value for name, value in os.environ.items() if name not in ("ALLOWED_TOOLS", "MCP_CATEGORIES")}
     env |= {
         "MCP_TRANSPORT": "http",

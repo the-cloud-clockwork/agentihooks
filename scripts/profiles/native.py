@@ -144,6 +144,13 @@ def _doctrine(home: Path, compiled: Plan, owner: str, start: Compiled | None = N
             skills_cache.set_aside(last, doctrine.DIR)
 
 
+def _name_skills(adapter: TargetAdapter, names: Collection[str]) -> None:
+    from scripts.profiles import named_skills
+
+    if adapter.name == "claude":
+        named_skills.install(adapter.home(), names)
+
+
 def _doctrine_path(adapter: TargetAdapter) -> Path:
     from scripts.profiles import doctrine
 
@@ -169,10 +176,24 @@ class Disclosed(_Standing):
     start: Compiled | None = None
     rule_layers: list[tuple[str, Path]] = field(default_factory=list)
 
-    def _skills(self) -> dict[str, skills_cache.Wanted]:
+    def _deferred(self) -> set[str]:
         placed = self.compiled.placed
         return {
-            doc.id.partition("/")[2]: skills_cache.Wanted(doc.skill, placed[doc.id] == "front")
+            doc.id.partition("/")[2]
+            for doc in self.compiled.docs
+            if doc.skill is not None and placed[doc.id] != "front"
+        }
+
+    def _by_name(self) -> bool:
+        """Whether this home lists its deferred skills by name: a compiled Claude home without a package role."""
+        from scripts.profiles import compiled as compiler
+
+        return self.start is not None and self.adapter.name == "claude" and compiler.without_role(self.dirs)
+
+    def _skills(self) -> dict[str, skills_cache.Wanted]:
+        deferred = set[str]() if self._by_name() else self._deferred()
+        return {
+            (name := doc.id.partition("/")[2]): skills_cache.Wanted(doc.skill, name not in deferred)
             for doc in self.compiled.docs
             if doc.skill is not None
         }
@@ -195,6 +216,26 @@ class Disclosed(_Standing):
             subdir, [] if subdir == "rules" else layers, lambda path: filter_fn(path) and path.stem not in taken
         )
 
+    def persona(self) -> tuple[str, Compiled | None]:
+        """The start text this install writes and the start it holds; one over the Claude limit raises ValueError."""
+        from scripts.profiles import render
+
+        placed = self.adapter.placed_rules()
+        rules = [f"<!-- rule: {name} ({label}) -->\n{text.strip()}" for label, name, text in placed]
+        own = ["# Rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
+        parts = self.compiled.parts
+        if self.adapter.name not in SHARING:
+            parts = [part for part in parts if not part.startswith("# Rules for matching paths\n")]
+        compiled = replace(self.compiled, parts=[*parts, *own])
+        start = replace(self.start, role="\n\n".join([self.start.role, *own])) if self.start else None
+        text = render.native_persona(start or compiled, self.dirs, self.adapter.markers)
+        if start and self.adapter.name == "claude" and len(text) > render.START_CEILING:
+            raise ValueError(
+                f"the start text of {','.join(name for name, _ in self.dirs)} holds {len(text)} characters; "
+                f"the limit of a compiled start text is {render.START_CEILING}"
+            )
+        return text, start
+
     def install_persona(
         self,
         profile_dirs: Dirs,
@@ -204,22 +245,13 @@ class Disclosed(_Standing):
         shared_dir: Path | None = None,
     ) -> None:
         from scripts.profiles import compiled as compiler
-        from scripts.profiles import render
         from scripts.targets._common import reap_translated_commands
 
         target = self.adapter.name
         folder, wanted = _skills_home(target), self._skills()
         if target in SHARING:
             reap_translated_commands(set(wanted), reason="a real skill now owns the name")
-        placed = self.adapter.placed_rules()
-        rules = [f"<!-- rule: {name} ({label}) -->\n{text.strip()}" for label, name, text in placed]
-        own = ["# Rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
-        parts = self.compiled.parts
-        if target not in SHARING:
-            parts = [part for part in parts if not part.startswith("# Rules for matching paths\n")]
-        compiled = replace(self.compiled, parts=[*parts, *own])
-        start = replace(self.start, role="\n\n".join([self.start.role, *own])) if self.start else None
-        text = render.native_persona(start or compiled, self.dirs, self.adapter.markers)
+        text, start = self.persona()
         record = compiler.record(self.compiled, start) if start else self.compiled
         writer = self.adapter.write_instructions
         if target == "codex":
@@ -228,8 +260,12 @@ class Disclosed(_Standing):
             from scripts.targets.codex_target import CodexAdapter
 
             writer = partial(cast(CodexAdapter, self.adapter).write_instructions, disclosed=True)
-        with skills_cache.published(target, folder, wanted), _doctrine(self.adapter.home(), record, target, start):
+        with (
+            skills_cache.published(target, folder, wanted) as report,
+            _doctrine(self.adapter.home(), record, target, start),
+        ):
             writer(text, profile_chain)
+        _name_skills(self.adapter, self._deferred() - set(report.skipped) if self._by_name() else ())
         if target not in SHARING:
             from scripts.profiles.doctrine import path_rule
 
@@ -269,6 +305,7 @@ class Plain(_Standing):
 
         self.adapter.install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
         metadata.write(self.adapter.home(), list(selected(connectors(profile_dirs), os.environ)))
+        _name_skills(self.adapter, ())
 
 
 @dataclass(frozen=True)
@@ -299,7 +336,9 @@ def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | 
     row = _ledger().get(str(path))
     if not skills_cache.ours(path, row, row):
         raise ValueError(f"{path} exists and agentihooks did not write it; move it away and run init again")
-    return Disclosed(adapter, dirs, compiled, render.native_start(dirs) if adapter.name != "copilot" else None)
+    found = Disclosed(adapter, dirs, compiled, render.native_start(dirs) if adapter.name != "copilot" else None)
+    found.persona()
+    return found
 
 
 def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:

@@ -6,6 +6,8 @@ CI Manifesto §2 + rules/code-is-source.md.
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from hooks.context import kubectl_mutation_guard as guard
@@ -437,3 +439,101 @@ def test_malformed_allowlist_entry_blocks_nothing_extra(monkeypatch):
     monkeypatch.setenv("KUBECTL_MUTATION_GUARD_EXEC_ALLOW", "garbage-no-slash, , *")
     cmd = "kubectl exec -n agentihooks-swarm agentihooks-swarm-worker-hive-3 -- tee /etc/config.yaml"
     assert check_kubectl_mutation_command(cmd) is not None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat >> progress.md <<'NOTE'\nHelm template was checked. The later rollback is only a note.\nNOTE\n",
+        'cat >> progress.md <<"NOTE"\nhelm upgrade release chart\nNOTE\n',
+        "cat >> progress.md <<-'NOTE'\n\thelm install release chart\n\tNOTE\n",
+        "cat >> progress.md <<'NOTE'\nhelm rollback release\nNOTE\n",
+        "echo Helm template was checked before rollback",
+        "printf '%s' 'helm upgrade release chart'",
+        "# helm upgrade release chart\nprintf done",
+        "helm template chart --notes rollback",
+        "helm --namespace sandbox template chart --notes install",
+    ],
+)
+@pytest.mark.feature("deploy-guard-reads-heredoc-text")
+def test_helm_note_text_is_not_a_deployment(command: str) -> None:
+    assert check_kubectl_mutation_command(command) is None
+
+
+@pytest.mark.parametrize("verb", ["upgrade", "install", "rollback"])
+@pytest.mark.parametrize(
+    "form",
+    [
+        "{deploy}",
+        "bash -c '{deploy}'",
+        "ssh build-host {deploy}",
+        "docker exec app {deploy}",
+        "kubectl exec pod -- {deploy}",
+        "bash <<'RUN'\n{deploy}\nRUN\n",
+        "ssh build-host <<'RUN'\n{deploy}\nRUN\n",
+        "ssh build-host bash -s <<'RUN'\n{deploy}\nRUN\n",
+        "cat <<'RUN' | bash\n{deploy}\nRUN\n",
+        "cat >> progress.md <<NOTE\n$({deploy})\nNOTE\n",
+        "printf ready | {deploy}",
+        "printf ready; {deploy}",
+        "printf ready && {deploy}",
+    ],
+)
+@pytest.mark.feature("deploy-guard-reads-heredoc-text")
+def test_helm_deployments_remain_refused(verb: str, form: str) -> None:
+    command = form.format(deploy=f"helm --namespace sandbox --kube-context lab {verb} release chart")
+    reason = check_kubectl_mutation_command(command)
+    assert reason is not None, command
+    assert "helm-deploy" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "helm upgrade release 'chart",
+        "helm --namespace sandbox install release 'chart",
+        "HELM --debug Rollback release '3",
+        "/usr/bin/helm install release 'chart",
+        "helm\n\n install release 'chart",
+        "helm --debug\nrollback release '3",
+        "helm list; helm upgrade release 'chart",
+        "helm list\nhelm upgrade release 'chart",
+    ],
+)
+@pytest.mark.feature("deploy-guard-reads-heredoc-text")
+def test_an_unreadable_helm_deployment_is_refused(command: str) -> None:
+    reason = check_kubectl_mutation_command(command)
+    assert reason is not None, command
+    assert "helm-deploy" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "helm template release 'chart",
+        "helm lint 'install",
+        "helm installer 'chart",
+        "myhelm install release 'chart",
+        "helm list; upgrade 'chart",
+        "helm list | install 'chart",
+        "helm list && rollback 'chart",
+        "helm --debug\n\nupgrade 'chart",
+        "helm list;\nupgrade 'chart",
+    ],
+)
+@pytest.mark.feature("deploy-guard-reads-heredoc-text")
+def test_an_unreadable_helm_command_without_a_deployment_passes(command: str) -> None:
+    assert check_kubectl_mutation_command(command) is None
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("deploy-guard-reads-heredoc-text")
+def test_a_long_unreadable_helm_line_is_read_in_linear_time() -> None:
+    def taken(repeats: int) -> int:
+        command = "helm x " * repeats + "'"
+        started = time.thread_time_ns()
+        assert guard._helm_deploys(command) is False
+        return time.thread_time_ns() - started
+
+    pairs = [(taken(2_000), taken(8_000)) for _ in range(5)]
+    assert min(longer for _, longer in pairs) < 8 * min(shorter for shorter, _ in pairs)

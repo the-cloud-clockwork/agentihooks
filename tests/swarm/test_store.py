@@ -1,11 +1,11 @@
 import json
-import socket
 import time
 
 import pytest
 
 from scripts.swarm import fencing, model_catalog
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
+from tests.held_port import held_port
 from tests.helpers import store_seed
 
 
@@ -721,11 +721,9 @@ def test_no_redis_refuses():
 def refused_unreachable_redis():
     from scripts.swarm.store import connect
 
-    with socket.socket() as closed:
-        closed.bind(("127.0.0.1", 0))
-        start = time.monotonic()
-        with pytest.raises(SwarmError, match="refuses to run"):
-            connect({"AGENTIHOOKS_SWARM_REDIS_URL": f"redis://127.0.0.1:{closed.getsockname()[1]}/0"})
+    start = time.monotonic()
+    with pytest.raises(SwarmError, match="refuses to run"):
+        connect({"AGENTIHOOKS_SWARM_REDIS_URL": f"redis://127.0.0.1:{held_port()}/0"})
     return time.monotonic() - start
 
 

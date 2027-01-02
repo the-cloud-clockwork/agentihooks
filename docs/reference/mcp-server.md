@@ -105,8 +105,9 @@ The other forms are written by `agentihooks mcp config` itself.
   `x-local-server-secret` header by hand, as a reference and not as the value: Cursor fills
   `${env:AGENTIHOOKS_LOCAL_SECRET}`, and `mcp-remote` fills `${AGENTIHOOKS_LOCAL_SECRET}`, each from the variables the
   client was started with.
-- **No session.** The entry names no caller, so a tool that depends on the caller asks for an argument, such as `home`
-  for `doctrine_read`. [Caller identity](../hooks/mcp-transport.md#caller-identity) lists the headers a client may add.
+- **No session.** The entry names no caller, so a tool or resource that depends on the caller asks for an argument,
+  such as `home` on a `doctrine://` read. [Caller identity](../hooks/mcp-transport.md#caller-identity) lists the
+  headers a client may add.
 
 The address follows the server's own settings: `MCP_HOST`, `MCP_PORT`, `MCP_SCHEME` and `MCP_STREAMABLE_HTTP_PATH`. Print
 the entry again after a change. The server asks for no token by default, so keep `MCP_HOST` on loopback.

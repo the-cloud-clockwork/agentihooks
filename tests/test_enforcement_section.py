@@ -61,7 +61,8 @@ def test_a_section_is_told_as_its_digest_and_its_read_command_and_again_after_a_
     told = enforcement.get_session_start_enforcements("s1")
     assert told is not None
     assert made in told and f"{SECTION}: {DIGEST}" in told
-    assert f"agentihooks doctrine read '{SECTION}' --home {home}" in told
+    assert "read resource doctrine://ci/2.1" in told
+    assert "agentihooks doctrine" not in told
     assert enforcement.get_session_start_enforcements("s1") is None
     enforcement.reset_session_delivery("s1")
     assert enforcement.get_session_start_enforcements("s1") == told

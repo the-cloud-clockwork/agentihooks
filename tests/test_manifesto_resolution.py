@@ -543,18 +543,18 @@ def test_the_doctrine_index_labels_package_manifesto_sections_with_their_layer(
 def test_homes_rendered_with_no_bundle_carry_the_three_package_manifestos(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     _clean_env(monkeypatch)
     monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", SHIPPED)
     world["install"]._save_state({})
 
     homes = {role: render.render_claude(role) for role in ("master", "engineer", "cicd")}
-    carried = {
-        role: [name for name in PACKAGE if f"<!-- manifesto: {name} -->" in (out / "CLAUDE.md").read_text()]
-        for role, out in homes.items()
-        if out is not None
-    }
+    held = {role: doctrine.record(out)["docs"] for role, out in homes.items() if out}
+    for docs in held.values():
+        assert len({row["id"] for row in docs}) == len(docs)
+    groups = {role: {row["group"] for row in docs} for role, docs in held.items()}
+    carried = {role: [name for name in PACKAGE if Path(name).stem in found] for role, found in groups.items()}
 
     assert carried == {
         "master": PACKAGE,

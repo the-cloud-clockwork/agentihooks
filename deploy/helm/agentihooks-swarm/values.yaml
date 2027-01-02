@@ -538,6 +538,11 @@ workers:
   herdr:
     enabled: false
     hiveCode: ""
+    # MiB: baseMemoryMi plus memoryPerAgentMi for each of maxAgents. Measured 2 January 2027: 40 plus 20 an agent.
+    baseMemoryMi: 192
+    memoryPerAgentMi:
+      request: 32
+      limit: 32
     serverSecret:
       name: ""
     clientSecret:

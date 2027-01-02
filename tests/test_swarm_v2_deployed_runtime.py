@@ -1,5 +1,4 @@
 import json
-import socket
 from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
@@ -32,6 +31,7 @@ from scripts.swarm_v2.runtime import observe
 from scripts.swarm_v2.runtime.base import LOCAL, SpawnRequest
 from scripts.swarm_v2.runtime.routed import RoutedRuntime
 from tests import own_clock, sv2_hdr03_cases
+from tests.held_port import held_port
 
 pytestmark = pytest.mark.unit
 
@@ -98,12 +98,6 @@ def _store():
     return store
 
 
-def _free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 def _policy(tmp_path):
     path = tmp_path / "pod-policy.json"
     path.write_text(json.dumps({**json.loads(POLICY.read_text()), "provider_accounts": []}))
@@ -141,7 +135,7 @@ def _environ(tmp_path, store, **changes):
     return {
         _cs().KEY_ID_ENV: "launch-1",
         _cs().KEY_FILE_ENV: str(key),
-        _cs().PORT_ENV: str(_free_port()),
+        _cs().PORT_ENV: str(held_port()),
         _cs().SWARM_ENV: SLUG,
         _cs().CREDENTIAL_ENV: hive_auth.issue_controller(store.redis),
         **_workers(tmp_path, **changes),

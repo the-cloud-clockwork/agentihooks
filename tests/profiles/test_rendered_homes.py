@@ -160,6 +160,25 @@ def test_the_start_text_is_compiled_only_with_the_switch_on(
 
 @pytest.mark.feature("profile-rendered-homes-compiled")
 @pytest.mark.parametrize("on", [False, True])
+def test_the_printed_persona_names_a_profile_the_kernel_holds_whole_and_the_home_stays_without_it(
+    fleet_world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    from scripts.profiles import render
+
+    base = fleet_world["bundle"] / "profiles" / "rb-base"
+    _write(base / "doctrine.yaml", "version: 1\nkernel:\n  profile/rb-base/preamble: {path: CLAUDE.md}\n")
+    _commit(fleet_world["bundle"], "base kernel")
+    _switch(monkeypatch, on)
+    home = (_rendered() / "CLAUDE.md").read_text()
+
+    marker = "<!-- profile: rb-base -->\n"
+    assert "BASE PERSONA MARKER" in home
+    assert (marker in home) is not on
+    assert render.persona("rb-role", tmp_path / "scratch") == home + marker * on
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("on", [False, True])
 def test_the_source_rows_name_each_doctrine_id_with_the_switch_on(
     fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, on: bool
 ) -> None:
@@ -334,7 +353,9 @@ def test_a_front_door_named_by_a_profile_holds_with_the_switch_on(
     manifest.write_text(manifest.read_text() + "disclosure:\n  skills: [role-skill]\n")
     _switch(monkeypatch, True)
     out = _rendered()
-    assert [path.parent.name for path in (out / "skills").glob("*/SKILL.md")] == ["role-skill"]
+    named = json.loads((out / "settings.json").read_text())["skillOverrides"]
+    assert {path.parent.name for path in (out / "skills").glob("*/SKILL.md")} == {"role-skill", *named}
+    assert named and "role-skill" not in named
     assert render.binding.inspect(out, "rb-role", "claude")["skills"] == ["role-skill"]
     assert "<!-- doctrine: " not in (out / "CLAUDE.md").read_text()
 
@@ -349,6 +370,24 @@ def test_a_start_text_above_its_limit_is_refused(fleet_world: dict[str, Any], mo
     with pytest.raises(ValueError, match=r"rb-role.*500"):
         render.render_claude("rb-role")
     assert render.profile_dir("rb-role") is None
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("push", [False, True])
+def test_the_finished_start_of_a_codex_master_is_held_to_the_limit(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, push: bool
+) -> None:
+    from scripts.profiles import codex_master, render
+
+    _switch(monkeypatch, True)
+    finished = len(codex_master.persona((_rendered(name="master") / "CLAUDE.md").read_text(), push))
+    monkeypatch.setattr(render, "START_CEILING", finished - 1)
+    with pytest.raises(ValueError, match=rf"master.*{finished} characters.*{finished - 1}"):
+        render.render_codex("master", push=push)
+    monkeypatch.setattr(render, "START_CEILING", finished)
+    home = render.render_codex("master", force=True, push=push)
+    assert home is not None
+    assert len((home / "AGENTS.md").read_text()) == finished
 
 
 @pytest.mark.feature("profile-rendered-homes-compiled")

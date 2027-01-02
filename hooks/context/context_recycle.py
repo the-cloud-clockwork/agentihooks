@@ -66,7 +66,7 @@ _QUICK_INSTRUCTIONS = (
     "<!-- handoff complete --> as the last line. Every Done bullet carries its evidence or the word hypothesis; "
     "Read first lists addresses (an issue or pull request link, seat:<seat>), each with the question it answers; "
     "no file paths, line numbers or credential values. Write it to {handoff}, put any lesson for your seat in "
-    "{learned}, then run `agentihooks quick handoff` and stop. Your successor starts in this same pane from it."
+    "{learned}, then run `agentihooks quick handoff{reason}` and stop. Your successor starts in this same pane from it."
 )
 _QUICK_ALLOWED = (
     " Until the handoff every tool call is denied except reading files (cat, head, tail, ls, wc, grep and git status, "
@@ -207,6 +207,8 @@ def directive(
     env = os.environ if environ is None else environ
     slug = _swarm_of(env, session_id)
     found = None if slug else _quick(env)
+    if grace := _grace_withdrawal(session_id, slug, found, env):
+        return grace
     used = _used(session_id) if (slug or found) and session_id else None
     limit = _limit(session_id)
     if used is None or used < limit * 1000:
@@ -257,7 +259,7 @@ def ordered(slug: str) -> str:
 
 def ordered_quick(folder: Path) -> str:
     """``ordered`` for the master of the quick swarm kept in ``folder``."""
-    return _ORDERED + _quick_text(folder, MASTER) + _COUNTS_AGAIN
+    return _ORDERED + _quick_text(folder, MASTER, reason="") + _COUNTS_AGAIN
 
 
 def limit_back(session_id: str) -> str:
@@ -269,6 +271,20 @@ def limit_back(session_id: str) -> str:
         "tool call is blocked, those of your sub agents too: start no new ones, let each running one finish its piece "
         "and write its handoff before that. Tell him in one line that the window has closed."
     )
+
+
+def _grace_withdrawal(session_id: str, slug: str, found: Member | None, environ: Mapping[str, str]) -> str | None:
+    """The one line to tell a master whose own real compaction just withdrew the held handoff it asked for the
+    context limit, or None: when neither a swarm nor a quick swarm master, when nothing was held, or when the
+    held handoff was asked for another reason, such as quota, the operator's own word or a seat's retirement."""
+    if not keep_going.grace_closed(session_id):
+        return None
+    if slug:
+        from scripts.swarm import operator_grace
+
+        name = environ.get("AGENTIHOOKS_AGENT_NAME", "")
+        return operator_grace.note_compaction(slug, name, int(time.time() * 1000)) if name else None
+    return quick_grace.note_compaction(found.folder) if found else None
 
 
 def _expert(environ: Mapping[str, str]) -> bool:
@@ -288,13 +304,13 @@ def _quick(environ: Mapping[str, str]) -> Member | None:
     return find_member(environ)
 
 
-def quick_instructions(found: Member) -> str:
-    return _quick_text(found.folder, found.seat.seat)
+def quick_instructions(found: Member, reason: str = " --reason recycle") -> str:
+    return _quick_text(found.folder, found.seat.seat, reason=reason)
 
 
-def _quick_text(folder: Path, seat: str) -> str:
+def _quick_text(folder: Path, seat: str, reason: str = " --reason recycle") -> str:
     return _QUICK_INSTRUCTIONS.format(
-        handoff=quick_paths.handoff(folder, seat), learned=quick_paths.learned(folder, seat)
+        handoff=quick_paths.handoff(folder, seat), learned=quick_paths.learned(folder, seat), reason=reason
     )
 
 
@@ -483,7 +499,11 @@ def _quick_gate(
 
 
 def _quick_refusal(rest: list[str], found: Member) -> str | None:
-    document = Path(rest[0]).expanduser() if rest else quick_paths.handoff(found.folder, found.seat.seat)
+    args = list(rest)
+    if "--reason" in args:
+        at = args.index("--reason")
+        del args[at : at + 2]
+    document = Path(args[0]).expanduser() if args else quick_paths.handoff(found.folder, found.seat.seat)
     try:
         text = document.read_text(encoding="utf-8")
     except OSError:

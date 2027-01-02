@@ -2,6 +2,7 @@
 name: default
 description: "Autonomous coding worker"
 mcp_categories: all
+disclosure: on
 
 # -- otel fields (read by install.py for settings.json env block) --
 otel:

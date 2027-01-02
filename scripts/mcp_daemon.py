@@ -20,15 +20,18 @@ import contextlib
 import http.client
 import json
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from scripts import tool_deps
 from scripts.claude_config import claude_json
@@ -95,6 +98,8 @@ class DaemonState:
     transport: str = ""
     detail: str = ""
     starting: bool = False
+    process: subprocess.Popen[bytes] | None = field(default=None, repr=False, compare=False)
+    log_offset: int = 0
 
 
 @dataclass
@@ -435,11 +440,12 @@ def _roll_log_if_large() -> None:
         pass
 
 
-def _spawn_detached(python: str, transport: str, cwd: str, *, start_new_session: bool = True) -> int:
+def _spawn_detached(
+    python: str, transport: str, cwd: str, *, start_new_session: bool = True
+) -> subprocess.Popen[bytes]:
     from scripts import owned_launches
 
     logfile().parent.mkdir(parents=True, exist_ok=True)
-    _roll_log_if_large()
     home = owned_launches.state_home().resolve()
     record_id = owned_launches.prepare_process("tool-server", owner_directory=state_dir(), home=home)
     environment = _child_env(transport) | {
@@ -460,7 +466,100 @@ def _spawn_detached(python: str, transport: str, cwd: str, *, start_new_session:
     finally:
         log.close()
     owned_launches.claim_process(record_id, proc.pid, home=home)
-    return proc.pid
+    return proc
+
+
+def _redact_start_output(text: str) -> str:
+    values = {value for value in os.environ.values() if value}
+    for path in _env_files():
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError):
+            continue
+        for line in lines:
+            _, separator, value = line.strip().removeprefix("export ").partition("=")
+            value = value.strip()
+            if separator and value:
+                value = value[1:].partition(value[0])[0] if value[0] in ("'", '"') else value.partition("#")[0].rstrip()
+                values.add(value)
+    values |= {line for value in values for line in value.splitlines() if line}
+    values.discard("")
+    if not values:
+        return text
+    pattern = "|".join(re.escape(value) for value in sorted(values, key=len, reverse=True))
+    return re.sub(pattern, "[REDACTED]", text)
+
+
+def _output_tail(stream: BinaryIO, offset: int = 0) -> str:
+    size = stream.seek(0, os.SEEK_END)
+    start = max(offset, size - 65536)
+    stream.seek(start)
+    data = stream.read(65536)
+    if start > offset:
+        data = data.partition(b"\n")[2]
+    text = _redact_start_output(data.decode("utf-8", errors="replace"))
+    return "\n".join(text.splitlines()[-10:])[-4096:]
+
+
+def _start_log_tail(offset: int) -> str:
+    try:
+        with logfile().open("rb") as stream:
+            return _output_tail(stream, offset)
+    except OSError:
+        return ""
+
+
+def _exit_cause(code: int | None) -> str:
+    if code is None:
+        return "exit status unavailable"
+    if code >= 0:
+        return f"exit code {code}"
+    try:
+        name = signal.Signals(-code).name
+    except ValueError:
+        name = "unknown"
+    return f"signal {name} ({-code})"
+
+
+def _systemd_output_tail() -> str:
+    invocation = _unit_property("InvocationID")
+    if not re.fullmatch(r"[a-fA-F0-9]{32}", invocation):
+        return ""
+    try:
+        state_dir().mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=state_dir()) as stream:
+            subprocess.run(
+                ["journalctl", "--user", "--no-pager", "-o", "cat", "-n", "10", f"_SYSTEMD_INVOCATION_ID={invocation}"],
+                stdout=stream,
+                stderr=subprocess.DEVNULL,
+                timeout=_SYSTEMCTL_TIMEOUT,
+                check=False,
+            )
+            return _output_tail(stream)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _systemd_ended_detail() -> str:
+    kind, status = _unit_property("ExecMainCode"), _unit_property("ExecMainStatus")
+    code = int(status) if status.isdigit() and kind in ("1", "2", "3") else None
+    if code is not None and kind != "1":
+        code = -code
+    tail = _systemd_output_tail()
+    return f"daemon exited while it was starting ({_exit_cause(code)})" + (
+        f"\nLast server output:\n{tail}" if tail else ""
+    )
+
+
+def _ended_detail(process: subprocess.Popen[bytes] | None, message: str, offset: int, deadline: float) -> str:
+    code = process.poll() if process is not None else None
+    if code is None and process is not None:
+        try:
+            code = process.wait(timeout=max(0, deadline - time.monotonic()))
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    tail = _start_log_tail(offset)
+    return f"{message} ({_exit_cause(code)})" + (f"\nLast server output:\n{tail}" if tail else "")
 
 
 def _stop_pidfile_backend() -> bool:
@@ -671,9 +770,19 @@ def await_start(state: DaemonState) -> DaemonState:
         if held := local_secret.refusal(configured_port()):
             return replace(state, starting=False, detail=held)
         pid = served_pid()
-        if pid is None:
-            log = f"journalctl --user -u {UNIT_NAME}" if state.backend == "systemd" else logfile()
-            return replace(state, starting=False, detail=f"daemon exited while it was starting — see {log}")
+        if pid is None or (state.process is not None and state.process.poll() is not None):
+            if state.backend == "systemd":
+                return replace(
+                    state,
+                    starting=False,
+                    detail=_systemd_ended_detail(),
+                )
+            _clear_pidfile()
+            return replace(
+                state,
+                starting=False,
+                detail=_ended_detail(state.process, "daemon exited while it was starting", state.log_offset, deadline),
+            )
         if healthy():
             return replace(state, running=True, starting=False, pid=pid, detail="healthz answers")
         time.sleep(0.2)
@@ -739,8 +848,14 @@ def _start_pidfile(transport: str, python: str, cwd: str, deadline: float | None
     from scripts import local_secret
 
     host, port = configured_host(), configured_port()
+    _roll_log_if_large()
     try:
-        pid = _spawn_detached(python, transport, cwd)
+        offset = logfile().stat().st_size
+    except OSError:
+        offset = 0
+    try:
+        process = _spawn_detached(python, transport, cwd)
+        pid = process.pid
     except OSError as exc:
         return DaemonState(running=False, backend="pidfile", transport=transport, detail=str(exc))
 
@@ -751,13 +866,13 @@ def _start_pidfile(transport: str, python: str, cwd: str, deadline: float | None
     while time.monotonic() < deadline:
         if held := local_secret.refusal(port):
             return DaemonState(running=False, backend="pidfile", pid=pid, transport=transport, detail=held)
-        if not pid_alive(pid):
+        if process.poll() is not None or not pid_alive(pid):
             _clear_pidfile()
             return DaemonState(
                 running=False,
                 backend="pidfile",
                 transport=transport,
-                detail=f"daemon exited immediately — see {logfile()}",
+                detail=_ended_detail(process, "daemon exited immediately", offset, deadline),
             )
         if healthy():
             return DaemonState(running=True, backend="pidfile", pid=pid, transport=transport, detail=f"{host}:{port}")
@@ -770,6 +885,8 @@ def _start_pidfile(transport: str, python: str, cwd: str, deadline: float | None
         transport=transport,
         detail=f"healthz at {host}:{port} did not answer (pid {pid})",
         starting=True,
+        process=process,
+        log_offset=offset,
     )
 
 

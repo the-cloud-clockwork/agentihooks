@@ -123,10 +123,20 @@ def _roles(dirs: Dirs, kernel_files: Collection[Path] = ()) -> list[tuple[str, s
     return found
 
 
+def _kernel_files(found: Sequence[Origin]) -> set[Path]:
+    entries = {key: entry for origin in found for key, entry in origin.doctrine.kernel.items()}
+    return slicer.whole_paths(entries.values())
+
+
 def _told(found: Sequence[Origin], dirs: Dirs) -> list[tuple[str, str]]:
     """The chain's own texts without the files the kernel already holds whole."""
-    entries = {key: entry for origin in found for key, entry in origin.doctrine.kernel.items()}
-    return _roles(dirs, slicer.whole_paths(entries.values()))
+    return _roles(dirs, _kernel_files(found))
+
+
+def unmarked(found: Sequence[Origin], dirs: Dirs) -> list[str]:
+    """The chain profiles whose own text the kernel holds whole, so that no marker in the start text names them."""
+    held = _kernel_files(found)
+    return [name for name, path in dirs if (path / OPENING).resolve() in held]
 
 
 def front_skills(found: Sequence[Origin], dirs: Dirs) -> list[str]:
@@ -136,8 +146,20 @@ def front_skills(found: Sequence[Origin], dirs: Dirs) -> list[str]:
     return [name for name in front.skills if not (roles := front.skill_roles[name]) or held.intersection(roles)]
 
 
+def without_role(dirs: Dirs) -> bool:
+    """Whether the chain holds no package role, as the operator's own home."""
+    roles = profile_chain.PACKAGE_ROLES
+    return not any(path.parent == roles or (roles / name).is_dir() for name, path in dirs)
+
+
+def has_own_door(found: Sequence[Origin], dirs: Dirs) -> bool:
+    """Whether a doctrine file of one of these profiles names front door skills."""
+    files = {path / sidecar.NAME for _, path in dirs}
+    return any(origin.file in files and origin.doctrine.front_door.skills for origin in found)
+
+
 def build(found: Sequence[Origin], dirs: Dirs) -> Compiled:
-    return compile([origin.doctrine for origin in found], _told(found, dirs), "claude")
+    return compile([origin.doctrine for origin in found], _told(found, dirs), "claude", without_role(dirs))
 
 
 def start_text(compiled: Compiled, markers: tuple[str, str]) -> str:

@@ -2,7 +2,6 @@
 
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -15,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import install, mcp_daemon
+from tests.held_port import held_port
 
 SERVER = """
 import http.server, os, sys, time
@@ -49,9 +49,7 @@ def slow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Slow]:
     (root / "hooks").mkdir(parents=True)
     (root / "hooks" / "__init__.py").touch()
     (root / "hooks" / "mcp.py").write_text(SERVER)
-    with socket.socket() as free:
-        free.bind(("127.0.0.1", 0))
-        monkeypatch.setenv("MCP_PORT", str(free.getsockname()[1]))
+    monkeypatch.setenv("MCP_PORT", str(held_port()))
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
     monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "http")

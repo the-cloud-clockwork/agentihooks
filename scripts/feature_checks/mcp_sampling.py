@@ -38,12 +38,13 @@ async def _disabled() -> bool:
     from hooks.mcp import build_server
     from scripts.mcp_serving import sampler
 
-    if not isinstance(sampler.configured({}), sampler.NoSampler):
+    if sampler.refusal({}) != sampler.UNSET:
         return False
     settings = {name: "" for name in os.environ if name.startswith((sampler.PREFIX, "AGENTIHOOKS_SAMPLING_"))}
     with patch.dict(os.environ, settings):
         async with Client(build_server(["disclosure"])) as client:
-            return "doctrine_brief" not in {tool.name for tool in await client.list_tools()}
+            templates = {found.uri_template for found in await client.list_resource_templates()}
+            return "doctrine://brief{?q}" not in templates
 
 
 def probe() -> bool:

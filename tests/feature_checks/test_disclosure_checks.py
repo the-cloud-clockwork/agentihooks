@@ -11,6 +11,7 @@ from scripts import owned_launches, tool_deps
 from scripts.feature_checks import (
     fastmcp_lint_refuses_fault,
     http_daemon_lifecycle,
+    installed_home_templates,
     mcp_template_resources,
     skills_provider_transforms,
 )
@@ -18,6 +19,10 @@ from scripts.feature_checks import (
 pytestmark = [pytest.mark.unit, pytest.mark.feature("disclosure-session-checks")]
 
 CHECKS = {
+    "installed_home_templates": (
+        "from hooks.context import profile_chain; from scripts.profiles import doctrine_check; "
+        "doctrine_check.home_chain = profile_chain.rendered_chain"
+    ),
     "mcp_template_resources": "from hooks.mcp.providers import templates; templates.register = lambda *args: None",
     "fastmcp_lint_refuses_fault": "from scripts import fastmcp_lint; fastmcp_lint.main = lambda *args: 0",
     "http_daemon_lifecycle": (
@@ -47,6 +52,7 @@ def test_registered_checks_exercise_the_installed_build(name: str) -> None:
     from scripts.swarm import fresh_proof
 
     module = {
+        "installed_home_templates": installed_home_templates,
         "mcp_template_resources": mcp_template_resources,
         "fastmcp_lint_refuses_fault": fastmcp_lint_refuses_fault,
         "http_daemon_lifecycle": http_daemon_lifecycle,
@@ -84,8 +90,8 @@ def test_daemon_cleanup_kills_a_daemon_that_misses_the_port_wait(tmp_path: Path)
     source = (
         "from scripts import mcp_daemon; mcp_daemon.PORT_WAIT_SECONDS = 0.01; "
         "import sys; from pathlib import Path; "
-        "from scripts.feature_checks.http_daemon_lifecycle import probe; "
-        "sys.exit(0 if probe(Path(sys.argv[1])) else 1)"
+        "from scripts.feature_checks import http_daemon_lifecycle as check; check.START_SECONDS = 0; "
+        "sys.exit(0 if check.probe(Path(sys.argv[1])) else 1)"
     )
     done = subprocess.run(
         [str(tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
@@ -118,8 +124,8 @@ def test_daemon_cleanup_kills_concurrent_daemons_under_load(tmp_path: Path) -> N
     source = (
         "from scripts import mcp_daemon; mcp_daemon.PORT_WAIT_SECONDS = 0.01; "
         "import sys; from pathlib import Path; "
-        "from scripts.feature_checks.http_daemon_lifecycle import probe; "
-        "sys.exit(0 if probe(Path(sys.argv[1])) else 1)"
+        "from scripts.feature_checks import http_daemon_lifecycle as check; check.START_SECONDS = 0; "
+        "sys.exit(0 if check.probe(Path(sys.argv[1])) else 1)"
     )
     root = Path(__file__).resolve().parents[2]
     python = str(tool_deps.command_python() or sys.executable)

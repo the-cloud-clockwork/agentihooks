@@ -211,7 +211,7 @@ def register(mcp: Any) -> None:
             type: Enforcement type: message (default), rule or section.
             path: Absolute UTF-8 rule file path required for type=rule. Its complete
                 current contents are read on every injection. For type=section, the
-                doctrine id from doctrine_index, told as its digest and read command.
+                doctrine id from doctrine://index, told as its digest and read command.
 
         Returns:
             JSON with success status and enforcement_id.

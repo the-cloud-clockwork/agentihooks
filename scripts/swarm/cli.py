@@ -2534,7 +2534,7 @@ def _hand_off(
     if live_proof.release(store, slug, agent, rows, proof_seat, ledger):
         store.release(slug, agent.task, agent.name)
     transfer = transfers.record(store, slug, agent, reason, text, now_ms())
-    operator_grace.hand_off(store, slug, agent, now_ms())
+    operator_grace.hand_off(store, slug, agent, now_ms(), reason)
     return envelope, transfer
 
 

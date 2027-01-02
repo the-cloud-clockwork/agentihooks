@@ -149,9 +149,10 @@ def test_the_health_path_answers_while_a_real_service_start_waits_for_the_store(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, module: ModuleType, name: str, during: str
 ) -> None:
     from scripts.swarm_v2 import control_service
-    from tests.test_swarm_v2_control_service import _free_port, _hosted_environ, _store
+    from tests.held_port import held_port
+    from tests.test_swarm_v2_control_service import _hosted_environ, _store
 
-    store, port = _store(), _free_port()
+    store, port = _store(), held_port()
     environ = {**_hosted_environ(tmp_path, store, port), control_service.POD_IP_ENV: "127.0.0.1"}
     answered, reads, answers = getattr(module, name), list[str](), list[str]()
 
@@ -200,9 +201,9 @@ def test_a_starting_controller_answers_the_live_probe_and_refuses_the_rest(metho
 @pytest.mark.feature("controller-start-rides-out-slow-store")
 def test_the_live_probe_is_answered_while_the_proof_swarms_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm_v2 import control_service
-    from tests.test_swarm_v2_control_service import _free_port
+    from tests.held_port import held_port
 
-    port, answers = _free_port(), list[int]()
+    port, answers = held_port(), list[int]()
 
     def run(environ: Mapping[str, str], store: RedisStore) -> None:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/v2/health/live", timeout=10) as response:

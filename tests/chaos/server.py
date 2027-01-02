@@ -2,7 +2,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from tests.events.nats_server import free_port, wait_listening
+from tests.events.nats_server import wait_listening
+from tests.held_port import held_port
 
 
 class NatsServer:
@@ -10,7 +11,7 @@ class NatsServer:
         self.binary = binary or shutil.which("nats-server")
         if self.binary is None:
             raise RuntimeError("nats-server is not on PATH")
-        self.store, self.log, self.port = store, log, free_port()
+        self.store, self.log, self.port = store, log, held_port()
         self.url = f"nats://127.0.0.1:{self.port}"
         self.process = None
 

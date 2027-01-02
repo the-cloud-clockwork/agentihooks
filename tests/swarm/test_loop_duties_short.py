@@ -38,7 +38,9 @@ def digest(doc: dict[str, Any], gone: str = "", green: str = "") -> master_loop.
     held = [task for task in doc["tasks"] if task.get("pr_url")]
     pulls = {task["pr_url"]: GREEN if task["id"] == green else RUNNING for task in held}
     live = frozenset(task["claimed_by"] for task in held if task["id"] != gone)
-    return master_loop.digest(master_loop.Snapshot(doc, pulls, [], live, lambda name, key: None, NOW))
+    return master_loop.digest(
+        master_loop.Snapshot(doc, pulls, [], live, lambda name, key: None, NOW, lambda name: None)
+    )
 
 
 def urgent(*rows: tuple[str, str, str]) -> master_loop.Digest:

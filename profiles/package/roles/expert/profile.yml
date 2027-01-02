@@ -1,4 +1,5 @@
 name: expert
 description: "Swarm expert: one saved mission worked to its end by a lineage of experts, no task claimed, ended only on a mission proof"
+disclosure: on
 otel:
   agent_class: expert

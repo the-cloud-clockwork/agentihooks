@@ -295,3 +295,111 @@ def test_the_registered_check_passes_and_fails_once_the_pass_ignores_the_hold(
     assert held_merge_needs_word.holds()
     monkeypatch.setattr(merge_hold, "seat", lambda row: "")
     assert not held_merge_needs_word.holds()
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+@pytest.mark.parametrize(
+    ("now", "allowed"),
+    [
+        (1798901542000, False),
+        (1798901640000, True),
+        (1798901880000, True),
+        (1798902180000, True),
+        (1798902181000, False),
+    ],
+)
+def test_a_release_window_is_checked_at_the_merge_clock(now: int, allowed: bool) -> None:
+    from scripts.swarm import merge_release
+
+    row = {
+        "merge_hold": "",
+        "merge_release": {**RELEASE, "earliest": "2027-01-02T14:54:00Z", "latest": "2027-01-02T15:03:00Z"},
+        "pr_url": URL,
+    }
+    if allowed:
+        merge_release.refuse([row], URL, now)
+    else:
+        with pytest.raises(SwarmError) as caught:
+            merge_release.refuse([row], URL, now)
+        assert "2027-01-02T14:54:00Z" in str(caught.value)
+        assert "2027-01-02T15:03:00Z" in str(caught.value)
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+@pytest.mark.parametrize(("now", "allowed"), [(1798901542000, False), (1798901880000, True), (1798902181000, False)])
+def test_the_automatic_merge_pass_respects_a_released_window(
+    merging: SimpleNamespace, capsys: pytest.CaptureFixture[str], now: int, allowed: bool
+) -> None:
+    merging.rows["t1"].update(
+        merge_hold="", merge_release={**RELEASE, "earliest": "2027-01-02T14:54:00Z", "latest": "2027-01-02T15:03:00Z"}
+    )
+    merging.pulls[URL] = DRAFT
+    drafted_run(merging, now)
+    assert bool(merging.queued) is allowed
+    if not allowed:
+        refusal = capsys.readouterr().err
+        assert "2027-01-02T14:54:00Z" in refusal and "2027-01-02T15:03:00Z" in refusal
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+def test_an_expired_release_window_still_reopens_red_checks(merging: SimpleNamespace) -> None:
+    merging.rows["t1"].update(
+        merge_hold="", merge_release={**RELEASE, "earliest": "2027-01-02T14:54:00Z", "latest": "2027-01-02T15:03:00Z"}
+    )
+    merging.pulls[URL] = replace(RED, draft=True)
+    actions, _ = drafted_run(merging, 1798902181000)
+    assert actions == [f"task t1 reopened, {URL} has red checks"]
+    assert merging.queued == []
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+@pytest.mark.parametrize("action", ["queue", "priority"])
+@pytest.mark.parametrize("now", [1798901542000, 1798902181000])
+def test_the_merge_commands_refuse_outside_the_written_window(
+    swarm: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], action: str, now: int
+) -> None:
+    assert (
+        swarm.typed(SLAVE, "release", URL, "--earliest", "2027-01-02T14:54:00Z", "--latest", "2027-01-02T15:03:00Z")
+        == 0
+    )
+    monkeypatch.setattr(cli, "now_ms", lambda: now)
+    assert swarm.typed(MASTER, action, URL) == 1
+    refusal = capsys.readouterr().err
+    assert "2027-01-02T14:54:00Z" in refusal and "2027-01-02T15:03:00Z" in refusal
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+def test_a_release_command_keeps_its_utc_window(swarm: SimpleNamespace) -> None:
+    assert (
+        swarm.typed(SLAVE, "release", URL, "--earliest", "2027-01-02T14:54:00Z", "--latest", "2027-01-02T15:03:00Z")
+        == 0
+    )
+    assert swarm.row["merge_release"]["earliest"] == "2027-01-02T14:54:00Z"
+    assert swarm.row["merge_release"]["latest"] == "2027-01-02T15:03:00Z"
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+def test_legacy_releases_and_unrelated_pull_requests_ignore_a_window() -> None:
+    from scripts.swarm import merge_release
+
+    merge_release.refuse([{"merge_release": RELEASE, "pr_url": URL}], URL, 0)
+    merge_release.refuse(
+        [
+            {
+                "merge_release": {**RELEASE, "earliest": "2027-01-02T14:54:00Z", "latest": "2027-01-02T15:03:00Z"},
+                "pr_url": URL,
+            }
+        ],
+        URL + "0",
+        0,
+    )
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+def test_the_fresh_check_detects_a_guard_ignoring_the_release_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import held_merge_needs_word
+    from scripts.swarm_ledger import merge_hold
+
+    assert held_merge_needs_word.holds()
+    monkeypatch.setattr(merge_hold, "window_refusal", lambda *args: "")
+    assert not held_merge_needs_word.holds()

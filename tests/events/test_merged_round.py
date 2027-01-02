@@ -1,3 +1,5 @@
+import gc
+import weakref
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import cast
@@ -88,6 +90,21 @@ def test_log_order_and_acknowledgements_survive_batch_rotation() -> None:
     for ack in acknowledgements:
         ack.assert_called_once_with()
     assert consumer.fetch(2, 20) == []
+
+
+@pytest.mark.feature("event-fetch-visits-every-log")
+def test_a_removed_log_is_held_until_the_next_round_so_no_new_log_takes_its_address() -> None:
+    fresh = cast(Delivery, object())
+    logs = [Log(lambda batch, timeout_ms: [])]
+    consumer = reader(logs)
+    assert consumer.fetch(1, 20) == []
+    removed = weakref.ref(logs.pop())
+    gc.collect()
+    assert removed() is not None
+    logs.append(Log(lambda batch, timeout_ms: [fresh]))
+    assert consumer.fetch(1, 20) == [fresh]
+    gc.collect()
+    assert removed() is None
 
 
 @pytest.mark.feature("event-fetch-visits-every-log")

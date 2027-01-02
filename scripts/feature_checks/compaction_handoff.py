@@ -17,11 +17,11 @@ def held() -> bool:
     claude = compaction_limit.apply(json.loads((BASE / "settings.base.json").read_text()), "claude")
     codex = compaction_limit.apply(tomllib.loads((BASE / "config.base.toml").read_text()), "codex")
     return (
-        claude["autoCompactWindow"] == 633_000
-        and claude["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "633000"
+        claude["autoCompactWindow"] == 683_000
+        and claude["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "683000"
         and claude["env"]["DISABLE_AUTO_COMPACT"] == "0"
         and claude["idleCompaction"] is False
-        and codex["model_auto_compact_token_limit"] == 600_000
+        and codex["model_auto_compact_token_limit"] == 650_000
     )
 
 
@@ -83,7 +83,7 @@ def window_held() -> bool:
     context_usage.record_context_usage(session, {"context_window_size": 1_000_000, "used_percentage": 40.0})
     found = compaction_cli.row(session, {"pid": os.getpid()})
     read = (found["tokens"], found["window"], found["compacts_at"], found["installed"], found["state"])
-    return read == (400_000, 933_000, 900_000, 600_000, compaction_cli.OLDER)
+    return read == (400_000, 933_000, 900_000, 650_000, compaction_cli.OLDER)
 
 
 PARTS = (held, gate_held, primitives_held, confirmed_held, window_held)

@@ -1,7 +1,6 @@
 import importlib.util
 import inspect
 import io
-import socket
 import stat
 import sys
 import tempfile
@@ -10,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from scripts.swarm_v2 import broadcast_bridge, worker_home
+from tests.held_port import held_port
 from tests.sv2_ldg02_cases import World
 
 pytestmark = pytest.mark.unit
@@ -21,9 +21,7 @@ UNSERVED = "http://127.0.0.1:9"
 @pytest.fixture
 def world(monkeypatch):
     found = World(monkeypatch)
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", f"redis://127.0.0.1:{probe.getsockname()[1]}/0")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", f"redis://127.0.0.1:{held_port()}/0")
     return found
 
 

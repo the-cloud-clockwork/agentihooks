@@ -128,7 +128,9 @@ def test_bootstrap_renders_both_targets_into_separate_homes(fixture):
     assert config["notify"][0] == python
     wrapper = codex_home / ".codex" / "agentihooks-hook.sh"
     hooks = json.loads((codex_home / ".codex" / "hooks.json").read_text())["hooks"]
-    assert {h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]} == {str(wrapper)}
+    for event, groups in hooks.items():
+        expected = f"{wrapper} PreToolUse" if event == "PreToolUse" else str(wrapper)
+        assert [h["command"] for group in groups for h in group["hooks"]] == [expected]
     script = wrapper.read_text()
     assert f"exec {python} -m hooks" in script
     assert all(f'export {key}="${{{key}:={value}}}"' in script for key, value in ENDPOINTS.items())
@@ -495,6 +497,38 @@ def test_codex_exports_are_read_as_values_and_other_lines_as_commands():
     expected = ['export B="${C:=/z}"', 'export D="${D:=/w"', 'D="${D:=/v}"', "set -e"]
     assert worker_home._wrapper(script) == (["/opt/x y"], expected)
     assert worker_home._strings({"a": ["x", {"b": "y"}, 3, None], "c": "z"}) == ["x", "y", "z"]
+
+
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
+@pytest.mark.parametrize(
+    "control",
+    [
+        'if [[ "${1:-}" == PreToolUse ]]; then',
+        "if [[ $attempt != 3 ]]; then sleep 1; fi",
+        "if [[ $ready != true ]]; then",
+        "exit $?",
+    ],
+)
+def test_codex_startup_controls_admit_only_the_exact_pathless_statements(tmp_path: Path, control: str) -> None:
+    codex_home(tmp_path, wrapper=f"  {control}\n")
+    check(tmp_path, "codex")
+    script = tmp_path / "homes/codex/.codex/agentihooks-hook.sh"
+    for unsafe in (f"{control} /home/operator/hook", f"{control}; exec $OUTSIDE"):
+        script.write_text(f"#!/usr/bin/env bash\n{unsafe}\n")
+        with pytest.raises(worker_home.BootstrapError, match="leaves the execution root"):
+            check(tmp_path, "codex")
+
+
+@pytest.mark.feature("codex-pretool-hook-startup-refuses")
+@pytest.mark.parametrize("python", ["/usr/bin/python", "/home/operator/python"])
+def test_codex_startup_probe_still_checks_the_interpreter_path(tmp_path: Path, python: str) -> None:
+    probe = f"    if {python} -c pass >/dev/null 2>&1; then ready=true; break; fi\n"
+    codex_home(tmp_path, wrapper=probe)
+    if python.startswith("/usr/bin/"):
+        check(tmp_path, "codex")
+    else:
+        with pytest.raises(worker_home.BootstrapError, match="leaves the execution root: /home/operator/python"):
+            check(tmp_path, "codex")
 
 
 def test_a_home_file_owned_by_another_user_is_refused(tmp_path, monkeypatch):

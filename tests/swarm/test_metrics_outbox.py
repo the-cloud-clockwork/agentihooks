@@ -11,6 +11,7 @@ import pytest
 
 from scripts.swarm import metrics_outbox
 from scripts.swarm_ledger.repository import sqlite
+from tests.held_port import held_port
 
 DAY_MS, Outbox, Settings, Table = (
     metrics_outbox.DAY_MS,
@@ -493,10 +494,7 @@ def test_post_reports_a_malformed_url(url):
 
 
 def test_post_reports_an_unreachable_sink():
-    port = HTTPServer(("127.0.0.1", 0), Recorder)
-    closed = port.server_port
-    port.server_close()
-    assert metrics_outbox.post(Settings(f"http://127.0.0.1:{closed}", "w", ""), "SELECT 1", b"") is False
+    assert metrics_outbox.post(Settings(f"http://127.0.0.1:{held_port()}", "w", ""), "SELECT 1", b"") is False
 
 
 def test_outbox_flushes_through_a_real_http_sink(tmp_path, server):

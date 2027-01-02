@@ -526,7 +526,14 @@ def _proof_runs(
     repo: str, sha: str, changed: set[str], read: Callable[[str], Any], deadline: Deadline
 ) -> Generator[dict[str, Any]]:
     query = "branch=dev&event=workflow_dispatch&status=success&per_page=20"
-    runs = read(f"repos/{repo}/actions/workflows/proofs.yml/runs?{query}")["workflow_runs"]
+    from scripts.swarm import push_test_proof
+
+    try:
+        runs = read(f"repos/{repo}/actions/workflows/proofs.yml/runs?{query}")["workflow_runs"]
+    except UNREADABLE as error:
+        if repo.rsplit("/", 1)[-1] != "agentihooks" and _why(error) == "GitHub answered 404":
+            raise push_test_proof.MissingWorkflow from error
+        raise
     candidates: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
     for run in runs[:20]:
         found = run["head_branch"], run["event"], run["status"], run["conclusion"]
@@ -547,12 +554,17 @@ def _proof_runs(
                 break
 
 
-def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
+def _green_runs(
+    repo: str,
+    sha: str,
+    read: Callable[[str], Any],
+    workflows: tuple[tuple[str, str], ...] = (("dev-push.yml", "push"), ("proofs.yml", "workflow_dispatch")),
+) -> Generator[dict[str, Any]]:
     """The green dev runs of the landed commit itself and the newest ones of a later dev, up to the first without the
     commit, in turn."""
 
     def listed(scope: str) -> Generator[dict[str, Any]]:
-        for workflow, event in (("dev-push.yml", "push"), ("proofs.yml", "workflow_dispatch")):
+        for workflow, event in workflows:
             query = f"{scope}branch=dev&event={event}&status=success&per_page=20"
             for run in read(f"repos/{repo}/actions/workflows/{workflow}/runs?{query}")["workflow_runs"]:
                 found = run["head_branch"], run["event"], run["status"], run["conclusion"]
@@ -1016,7 +1028,7 @@ def _scan_candidate(repo: str, workflow: str, run: dict[str, Any], read: Callabl
 
 def _scan_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
     shown = 0
-    for name in (".github/workflows/semgrep.yml", ".github/workflows/proofs.yml"):
+    for name in (".github/workflows/test.yml", ".github/workflows/semgrep.yml", ".github/workflows/proofs.yml"):
         for workflow, run in itertools.islice(_finished_runs(repo, sha, name, read), 20):
             if run["conclusion"] != "success" or not _scan_candidate(repo, workflow, run, read):
                 continue
@@ -1084,6 +1096,8 @@ def _missing(
     repo: str, sha: str, changed: set[str], read: Callable[[str], Any], deadline: Deadline
 ) -> tuple[set[str], list[str]]:
     """The changed files no green dev run shows, and each run that was looked at with why it did not count."""
+    from scripts.swarm import push_test_proof
+
     if any(path.startswith(done_gate.RULES) for path in changed):
         return _rules_missing(repo, sha, changed, read, deadline)
     alone = read if len(changed) <= ALONE else None
@@ -1108,6 +1122,16 @@ def _missing(
             looked.append(f"run {run['id']}: {why}")
             if missing is not None and len(missing) <= len(pending):
                 pending = missing
+    except push_test_proof.MissingWorkflow:
+        try:
+            return push_test_proof.missing(
+                changed,
+                itertools.islice(_green_runs(repo, sha, read, (("dev-push.yml", "push"),)), 4),
+                lambda run: _attempt_jobs(repo, run, read),
+                lambda job: ANSI.sub("", _log(repo, job, deadline)),
+            )
+        except UNREADABLE as error:
+            return pending, [f"the search for green dev pushes stopped, {_why(error)}"]
     except UNREADABLE as error:
         return pending, [*looked, f"the search for green dev runs stopped, {_why(error)}"]
     return pending, looked or ["no green dev run holds the landed commit"]

@@ -1,0 +1,14 @@
+{
+  "id": "test-port-held-until-its-server-binds",
+  "origin": "regression",
+  "behaviour": "A test holds the port it hands to its server from the moment the port is chosen: no other process is handed it, and the server still binds it. A port a test wants closed is held the same way. An outage rule over every test file in the full gate, and over the changed test files in the type proof of a branch, refuses a socket bound to a free port that is let go before the number is used, a picker that returns the number of a socket it closes, and a call of a picker of the product that does so. A socket that listens, is returned or is kept stays allowed.",
+  "seam": "tests.held_port reserve_port and held_port, the rule test-port-let-go-before-use, the gates job of .github/workflows/semgrep.yml and the branch-own-rules job of .github/workflows/proofs.yml",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tests-hold-their-free-port",
+  "rules": [
+    "test-port-let-go-before-use"
+  ],
+  "tests": [
+    "tests/test_ci_semgrep.py::test_the_held_port_rule_reaches_every_test_file",
+    "tests/test_ledger_guard.py::test_a_held_port_refuses_other_binds_for_good_and_still_takes_its_server"
+  ]
+}

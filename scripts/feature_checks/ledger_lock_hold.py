@@ -1,3 +1,4 @@
+import gc
 import io
 import json
 import logging
@@ -50,7 +51,13 @@ class Output(io.StringIO):
         return super().write(text)
 
 
-def probe(claim: bool = False) -> bool:
+def names_collector(found: dict[str, dict[str, float]] | None, collect: bool) -> bool:
+    if not collect or found is None:
+        return not collect and found == {}
+    return found.keys() == {"2"} and found["2"].get("count") == 1 and found["2"].get("wall_ms", 0) > 0
+
+
+def probe(claim: bool = False, collect: bool = False) -> bool:
     from scripts.swarm import naming
     from scripts.swarm_ledger import lock_timing, storage
     from scripts.swarm_ledger.repository import postgres
@@ -73,6 +80,8 @@ def probe(claim: bool = False) -> bool:
     ]
     claimant = naming.build("engineer", "000000", 1)
     token = lock_timing.CURRENT.set(None)
+    automatic = gc.isenabled()
+    gc.disable()
     try:
         with TemporaryDirectory() as folder:
             path = Path(folder) / "ledger.sqlite3"
@@ -90,7 +99,10 @@ def probe(claim: bool = False) -> bool:
                 patch.object(lock_timing, "sample", side_effect=stamps),
                 patch.multiple(logger, disabled=False, level=logging.WARNING, propagate=False),
             ):
+                gc.collect(0)
                 connection.lock_ledger(SLUG)
+                if collect:
+                    gc.collect()
                 if claim:
                     written = writer.apply_task_update(
                         SLUG,
@@ -111,6 +123,8 @@ def probe(claim: bool = False) -> bool:
                 connection.commit()
             stored = cast(Any, storage.build(path)).get_document(SLUG)
     finally:
+        if automatic:
+            gc.enable()
         logger.removeHandler(handler)
         handler.close()
         lock_timing.CURRENT.reset(token)
@@ -139,11 +153,16 @@ def probe(claim: bool = False) -> bool:
         and record.get("wall_ms") == 2000
         and record.get("ledger") == SLUG
         and record.get("outcome") == "commit"
+        and names_collector(record.get("collections"), collect)
     )
 
 
 def claim_probe() -> bool:
     return probe(claim=True)
+
+
+def collector_probe() -> bool:
+    return probe(collect=True)
 
 
 def holds() -> bool:
@@ -172,4 +191,4 @@ def holds() -> bool:
 
 
 if __name__ == "__main__":
-    sys.exit(0 if probe() and claim_probe() else 1)
+    sys.exit(0 if probe() and claim_probe() and collector_probe() else 1)

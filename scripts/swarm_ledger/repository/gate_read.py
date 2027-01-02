@@ -2,6 +2,8 @@ import json
 import sqlite3
 from typing import Any, cast
 
+from scripts.inbox.seats import SeatRegistry
+from scripts.storage.errors import StoreError
 from scripts.swarm_ledger import ledger_gate, ports
 
 from . import refresh, sqlite
@@ -16,13 +18,6 @@ MEMBERS = encode(["_meta", "members"])
 BELOW_MEMBERS = MEMBERS[:-1] + ","
 CREW_BUILT = "SELECT 1 FROM sqlite_master WHERE name='fields_crew'"
 CLAIMING = f"SELECT path FROM fields WHERE slug=? AND path > ? AND path < ? AND {refresh.CLAIMS}"
-LEADS = f"""
-SELECT m.key FROM fields m WHERE m.slug=? AND m.{refresh.CREW}
-AND (SELECT r.value FROM fields r
-     WHERE r.slug=m.slug AND r.path=substr(m.path, 1, length(m.path)-1) || ',"role"]')='"orchestrator"'
-ORDER BY m.position LIMIT ?
-"""
-LEADS_READ = (1, 50, 2**31)
 OWNERS = """
 SELECT m.key, r.kind, r.value, c.kind, c.value, v.position, v.kind, v.value
 FROM fields m
@@ -33,15 +28,15 @@ WHERE m.slug=? AND """
 IN_CREW_ORDER = " ORDER BY m.position, v.position"
 
 
-def lead(connection: Any, slug: str) -> str | None:
-    """The orchestrator of the whole crew, read from the first members on until the one it picks is known."""
-    picked: str | None = None
-    for limit in LEADS_READ:
-        names = [json.loads(key) for (key,) in connection.execute(LEADS, (slug, limit))]
-        picked = ledger_gate.orchestrator({name: {"role": "orchestrator"} for name in names})
-        if picked is None or len(names) < limit or ports.swarm().naming.lane_of(picked) == "master":
-            break
-    return picked
+def lead(slug: str) -> str | None:
+    client = ports.swarm().store.shared_client()
+    if client is None:
+        return None
+    try:
+        name = SeatRegistry(client).occupant(ports.swarm().front_door.seat(slug)).occupant
+    except StoreError:
+        return None
+    return name if ports.swarm().naming.lane_of(name) == "master" else None
 
 
 def claimants(connection: Any, slug: str, targets: set[str]) -> set[str]:
@@ -56,7 +51,7 @@ def claimants(connection: Any, slug: str, targets: set[str]) -> set[str]:
     }
 
 
-def needed(connection: Any, slug: str, events: list[dict[str, Any]]) -> set[str] | None:
+def needed(connection: Any, slug: str, events: list[dict[str, Any]], leader: str | None) -> set[str] | None:
     """The members owner() can name or ask about for these events; None while the store has no index to find them."""
     if not list(connection.execute(CREW_BUILT)):
         return None
@@ -64,7 +59,7 @@ def needed(connection: Any, slug: str, events: list[dict[str, Any]]) -> set[str]
     targets = {target for event in events if (target := event.get("target", "")).startswith("tasks/")}
     claiming = connection.execute(CLAIMING, (slug, BELOW_MEMBERS, BELOW_MEMBERS + PATH_END))
     names = {json.loads(path)[2] for (path,) in claiming} | claimants(connection, slug, targets)
-    return names | {name for name in (lead(connection, slug), *mentions) if name is not None}
+    return names | {name for name in (leader, *mentions) if name is not None}
 
 
 def ownership(connection: Any, slug: str, names: set[str] | None = None) -> dict[str, dict[str, Any]]:
@@ -114,7 +109,9 @@ def snapshot(connection: Any, slug: str, name: str) -> dict[str, Any] | None:
     state["_meta"]["events"] = [event for event in stored if event.get("by") == "operator"]
     pending = [event for _, event in _GATE.operator_events(state["_meta"])]
     if pending:
-        names = needed(connection, slug, pending)
+        leader = lead(slug)
+        state["_meta"]["front_door"] = {"occupant": leader}
+        names = needed(connection, slug, pending, leader)
         members = ownership(connection, slug, names if names is None else names | {name})
         members[name] = member
         state["_meta"]["members"] = members

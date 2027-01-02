@@ -374,8 +374,9 @@ agentihooks doctrine index [--home <home>]
 agentihooks doctrine read <id> [--depth <n>] [--home <home>]
 agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
 agentihooks doctrine check [--home <home> | --bundle [<path>] | --profile <name>] [--json]
-agentihooks doctrine canary --profile <name> --out <dir> [--agent claude|codex] [--disclosure on|off] [--case <name>] [--tries <n>] [--report <file>]
+agentihooks doctrine canary --profile <name> --out <dir> [--agent claude|codex] [--disclosure on|off] [--case <name>] [--tries <n>] [--bundle <dir>] [--report <file>]
 agentihooks doctrine reload [--profile <name>] [--dry-run] [--clear]
+agentihooks doctrine use --since <ISO-time> [--root <transcript-root>]...
 agentihooks profile measure --static <name> [--agent claude|codex|copilot]
 agentihooks profile injections <transcript>... [--max-repeated <n>]
 agentihooks profile certify <name> [--agent claude|codex|copilot] [--home <home>]
@@ -386,6 +387,17 @@ agentihooks profile classes [<checkout>]
 size beside its budget and exits 1 when a size is over it or when the doctrine and its sources
 [no longer agree](progressive-disclosure.md#checking-a-home). `read --depth 1` prints a numbered section with its direct
 children; without `--depth` it prints the section alone.
+
+`use` prints JSON counts by tool name for resources, templates, prompts and old doctrine calls,
+with totals, percentages and unread records. It includes Claude sessions and their subagents and
+Codex rollouts whose first dated session row is at or after `--since`. Repeat `--root` for explicit transcript
+trees; without roots it reads the configured Claude and Codex homes and the seat homes of the machine, the
+folders `cx`, `claude-ai` and `profiles` of the agentihooks home. Only calls to the
+agentihooks server count. Old calls or unread records cause exit 1. Run it separately on the
+workstation and on each pod of each hive with the hour that machine took the release.
+For dynamic shell commands, a Codex program with neither the word `doctrine` nor an old tool
+name passes the source check. A marker with a dynamic command remains unread with its file,
+row and reason. This checks recorded source text; it does not resolve runtime command values.
 
 `measure --static` reports the rendered start load of a Claude, Codex or Copilot home in bytes, characters and lines without starting a harness.
 
@@ -410,7 +422,8 @@ A harness that is not installed on the machine fails its floors, because its hom
 
 `canary` starts one live headless session for each case, through `agentihooks claude -p` or `agentihooks codex exec`, and
 exits 1 unless every case passed or ended as `refused in words`. `--tries` plays each case that many times. It spends quota of the account the launcher picks. Leave out `--agent`,
-`--disclosure` or `--case` to play all of them; repeat an option for more than one value. It runs from a checkout, where
+`--disclosure` or `--case` to play all of them; repeat an option for more than one value. `--bundle` renders the homes
+from that bundle, such as a checkout of a branch that has not landed, in place of the linked one. It runs from a checkout, where
 the cases are; [the cases](progressive-disclosure.md#live-canaries) say what each session must leave behind.
 
 ---
@@ -1926,8 +1939,8 @@ FastMCP client take it as it stands; VS Code's `mcp.json` wants `servers` in pla
 Gemini CLI and Goose have their own form in [`config`](#config).
 
 The entry holds no token, because the server asks for none: whoever reaches its address can call every tool, so keep
-`MCP_HOST` on loopback, its default. The entry names no session, so a tool that depends on
-the caller asks for an argument, such as `home` for `doctrine_read`. A client that always works for one profile can send
+`MCP_HOST` on loopback, its default. The entry names no session, so a tool or resource that depends on
+the caller asks for an argument, such as `home` on a `doctrine://` read. A client that always works for one profile can send
 its rendered home in the header `x-agentihooks-claude-config-dir`, `x-agentihooks-codex-home` for a Codex home or
 `x-agentihooks-copilot-home` for a Copilot home.
 [Caller identity](../hooks/mcp-transport.md#caller-identity) lists what the server reads.

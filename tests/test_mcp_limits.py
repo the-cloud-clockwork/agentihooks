@@ -99,6 +99,31 @@ async def test_a_failure_is_logged_without_its_message_or_arguments_and_masked_t
 
 
 @pytest.mark.feature("mcp-server-limits")
+async def test_a_failed_list_request_is_logged_with_no_component(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastmcp import FastMCP
+    from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+
+    from scripts.mcp_serving import limits
+
+    lines: list[dict[str, Any]] = []
+
+    def keep(_message: str, payload: dict[str, Any]) -> None:
+        lines.append(payload)
+
+    class Broken(Middleware):
+        async def on_list_tools(self, context: MiddlewareContext[Any], call_next: CallNext[Any, Any]) -> Any:
+            raise RuntimeError(PLANTED)
+
+    monkeypatch.setattr(limits, "log", keep)
+    server: FastMCP[Any] = FastMCP("broken list", middleware=[limits.FailureLog(), Broken()])
+    async with caller(server, None) as client:
+        with pytest.raises(Exception):
+            await client.list_tools()
+    assert ("tools/list", "", "RuntimeError") in [(row["method"], row["component"], row["error"]) for row in lines]
+    assert PLANTED not in json.dumps(lines)
+
+
+@pytest.mark.feature("mcp-server-limits")
 async def test_a_culture_refusal_still_names_what_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.mcp import build_server, culture
 

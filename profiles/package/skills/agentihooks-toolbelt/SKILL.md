@@ -7,6 +7,7 @@ description: "Trigger-to-command reference for AgentiHooks. Use for \"toolbelt\"
 AgentiHooks guards and coordinates Claude Code, Codex, and Copilot CLI sessions.
 Use the `agentihooks` tools below when their trigger fires. Missing tools or hook
 paths are unavailable on the current host.
+The short form of these rules, one section each, is `reference/start-rules.md`.
 
 ## Respect injected context (CRITICAL)
 

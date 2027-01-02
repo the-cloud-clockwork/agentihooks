@@ -1,15 +1,18 @@
-"""The doctrine read path: the agentihooks doctrine CLI and the doctrine MCP category over a disclosed home."""
+"""The doctrine read path: the agentihooks doctrine CLI and the doctrine resources over a disclosed home."""
 
 import asyncio
 import json
+from collections import OrderedDict
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from hooks.mcp import _session
+from hooks.mcp import _library, _session
 from scripts import cli_delegates
 from scripts.doctrine import cli
 from scripts.profiles import doctrine
+from tests.mcp_homes import caller, read_text
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_disclosure import TWO_ONE
 from tests.profiles.test_disclosure import disclosed as disclosed
@@ -18,11 +21,24 @@ from tests.test_profile_render import world as world
 pytestmark = pytest.mark.xdist_group("mcp-sdk")
 
 
+@pytest.fixture(autouse=True)
+def library(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_library.LIBRARY, "_homes", OrderedDict())
+    monkeypatch.setattr(_library.LIBRARY, "_changed", set())
+    monkeypatch.setattr(_library.LIBRARY, "_left", {})
+
+
 @pytest.fixture
 def stdio(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", True)
     for name in doctrine.HOMES:
         monkeypatch.delenv(name, raising=False)
+
+
+def _server() -> Any:
+    from hooks.mcp import build_server
+
+    return build_server(["doctrine", "disclosure"])
 
 
 @pytest.mark.feature("profile-disclosure-cli")
@@ -58,66 +74,62 @@ def test_the_cli_refuses_without_a_home_and_an_unknown_id(
 
 
 @pytest.mark.feature("profile-disclosure-mcp")
-def test_the_server_serves_the_doctrine_tools_from_their_category() -> None:
+def test_the_doctrine_category_serves_the_reload_tool_and_the_four_standard_ones() -> None:
     from hooks.mcp import build_server
     from hooks.mcp.tools import CATEGORY_MODULES
 
-    tools = {tool.name: tool for tool in asyncio.run(build_server(["doctrine"]).list_tools())}
+    tools = {tool.name for tool in asyncio.run(build_server(["doctrine"]).list_tools())}
 
     assert CATEGORY_MODULES["doctrine"] == "hooks.mcp.doctrine"
-    assert set(tools) == {
-        "doctrine_index",
-        "doctrine_read",
-        "doctrine_reload",
-        "list_resources",
-        "read_resource",
-        "list_prompts",
-        "get_prompt",
-    }
-    assert set(tools["doctrine_read"].parameters["properties"]) == {"id", "home", "format", "depth"}
+    assert tools == {"doctrine_reload", "list_resources", "read_resource", "list_prompts", "get_prompt"}
 
 
 @pytest.mark.feature("profile-disclosure-mcp")
-def test_doctrine_read_takes_an_explicit_home_under_a_network_transport(
+async def test_a_section_is_read_from_the_home_the_request_names_under_a_network_transport(
     disclosed: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hooks.mcp import doctrine as tools
+    from mcp.shared.exceptions import MCPError
+
+    from hooks.mcp.doctrine import NETWORK
 
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
+    server = _server()
 
-    result = json.loads(tools.doctrine_read("ci#2.1", str(disclosed)))
-    assert set(result.pop("_meta")) == {"doctrine/etag", "doctrine/disclosure", "doctrine/version"}
-    assert result == {
-        "success": True,
-        "home": str(disclosed),
-        "id": "ci#2.1",
-        "text": TWO_ONE,
-    }
-    refused = json.loads(tools.doctrine_read("ci#2.1"))
-    assert refused == {"success": False, "error": tools.NETWORK}
+    async with caller(server, disclosed) as client:
+        assert await read_text(client, "doctrine://docs/ci%232.1") == TWO_ONE
+    async with caller(server, None) as client:
+        with pytest.raises(MCPError, match=NETWORK):
+            await read_text(client, "doctrine://docs/ci%232.1")
+        with pytest.raises(MCPError, match=NETWORK):
+            await read_text(client, "doctrine://index")
 
 
 @pytest.mark.feature("profile-disclosure-mcp")
-def test_doctrine_index_falls_back_to_the_session_home_under_stdio(
+async def test_the_index_falls_back_to_the_session_home_under_stdio(
     disclosed: Path, stdio: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hooks.mcp import doctrine as tools
+    from fastmcp import Client
+    from mcp.shared.exceptions import MCPError
 
-    assert json.loads(tools.doctrine_index())["success"] is False
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
-    reply = json.loads(tools.doctrine_index())
-    assert reply["success"] is True and "- rule/pkg-rule — A package rule" in reply["index"]
+    async with Client(_server()) as client:
+        with pytest.raises(MCPError, match="this session's home keeps no doctrine"):
+            await read_text(client, "doctrine://index")
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
+        listed = json.loads(await read_text(client, "doctrine://index"))["documents"]
+    assert any("pkg-rule" in row["id"] for row in listed)
 
 
 @pytest.mark.feature("profile-disclosure-mcp")
-def test_a_tampered_index_cannot_redirect_a_read(disclosed: Path) -> None:
-    from hooks.mcp import doctrine as tools
+async def test_a_tampered_index_cannot_redirect_a_read(disclosed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mcp.shared.exceptions import MCPError
 
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
     path = disclosed / doctrine.DIR / doctrine.INDEX
     record = json.loads(path.read_text())
     row = next(item for item in record["docs"] if item["id"] == "rule/pkg-rule")
     row["file"] = "CLAUDE.md"
     path.write_text(json.dumps(record))
-    reply = json.loads(tools.doctrine_read("rule/pkg-rule", str(disclosed)))
-    assert reply == {"success": False, "error": "invalid doctrine file for rule/pkg-rule"}
+    async with caller(_server(), disclosed) as client:
+        with pytest.raises(MCPError, match="invalid doctrine file for rule/pkg-rule"):
+            await read_text(client, "doctrine://docs/rule/pkg-rule")

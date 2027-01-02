@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import secrets
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
@@ -227,6 +228,19 @@ def test_claude_helper_consumes_only_the_hook_issued_reference(lab: MailLab) -> 
     assert review["reviewer"] == "claude-child"
     assert lab.errors(review) == []
     assert "the writer cannot review the mail" in lab.errors(lab.save("writer-thread", proof=proof))
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_claude_helper_reference_never_reads_as_an_option(lab: MailLab) -> None:
+    lab.monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    lab.monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "writer-thread")
+    lab.monkeypatch.setattr("secrets.token_bytes", lambda size: b"\xfb" * size)
+    assert secrets.token_urlsafe(32).startswith("-")
+    patch = lab.hook("claude-child", session="writer-thread")
+    assert patch is not None
+    review = lab.save("writer-thread", proof=shlex.split(patch["command"])[-1])
+    assert review["reviewer"] == "claude-child"
+    assert lab.errors(review) == []
 
 
 @pytest.mark.feature("progress-email-review-gate")

@@ -41,20 +41,20 @@ def limit_with(home: Path, **setting: str) -> str:
 
 
 @pytest.mark.feature("compaction-handoff")
-def test_a_claude_session_compacts_at_600_thousand_and_never_while_idle(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_claude_session_compacts_at_650_thousand_and_never_while_idle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "AUTO_COMPACT_AT", config.DEFAULT_AUTO_COMPACT_AT)
     doc = compaction_limit.apply(claude_base(), "claude")
-    assert doc["autoCompactWindow"] == 633_000
-    assert doc["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "633000"
+    assert doc["autoCompactWindow"] == 683_000
+    assert doc["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "683000"
     assert doc["env"]["DISABLE_AUTO_COMPACT"] == "0"
     assert "DISABLE_COMPACT" not in doc["env"]
     assert doc["idleCompaction"] is False
 
 
 @pytest.mark.feature("compaction-handoff")
-def test_a_codex_session_compacts_at_600_thousand(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_codex_session_compacts_at_650_thousand(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "AUTO_COMPACT_AT", config.DEFAULT_AUTO_COMPACT_AT)
-    assert compaction_limit.apply(codex_base(), "codex")["model_auto_compact_token_limit"] == 600_000
+    assert compaction_limit.apply(codex_base(), "codex")["model_auto_compact_token_limit"] == 650_000
 
 
 @pytest.mark.feature("compaction-handoff")
@@ -82,11 +82,11 @@ def test_a_layer_can_neither_raise_the_window_nor_turn_idle_compaction_on(monkey
     }
     given = copy.deepcopy(layered)
     doc = compaction_limit.apply(layered, "claude")
-    assert (doc["autoCompactWindow"], doc["idleCompaction"]) == (633_000, False)
-    assert doc["env"] == {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "633000", "DISABLE_AUTO_COMPACT": "0", "KEPT": "yes"}
+    assert (doc["autoCompactWindow"], doc["idleCompaction"]) == (683_000, False)
+    assert doc["env"] == {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "683000", "DISABLE_AUTO_COMPACT": "0", "KEPT": "yes"}
     assert layered == given
     assert compaction_limit.apply({"model_auto_compact_token_limit": 900_000}, "codex") == {
-        "model_auto_compact_token_limit": 600_000
+        "model_auto_compact_token_limit": 650_000
     }
 
 
@@ -117,7 +117,7 @@ def test_both_ways_of_rendering_the_settings_write_the_limit(monkeypatch: pytest
 
 @pytest.mark.feature("compaction-handoff")
 def test_a_value_he_set_himself_wins(tmp_path: Path) -> None:
-    assert limit_with(tmp_path) == "600"
+    assert limit_with(tmp_path) == "650"
     assert limit_with(tmp_path, **{VARIABLE: "400"}) == "400"
     (tmp_path / ".env").write_text(f"{VARIABLE}=700\n")
     assert limit_with(tmp_path) == "700"
@@ -130,7 +130,7 @@ def test_the_check_is_registered_and_holds_on_this_code() -> None:
 
 
 @pytest.mark.feature("compaction-handoff")
-@pytest.mark.parametrize("limit,passes", [(600, True), (900, False)])
+@pytest.mark.parametrize("limit,passes", [(650, True), (900, False)])
 def test_the_check_fails_on_another_limit(monkeypatch: pytest.MonkeyPatch, limit: int, passes: bool) -> None:
     monkeypatch.setattr(config, "AUTO_COMPACT_AT", limit)
     assert compaction_handoff.held() is passes
@@ -140,7 +140,7 @@ def test_the_check_fails_on_another_limit(monkeypatch: pytest.MonkeyPatch, limit
 def test_the_shipped_list_and_the_docs_name_the_one_default() -> None:
     default = config.DEFAULT_AUTO_COMPACT_AT
     shipped = json.loads((BASE / "env.defaults.json").read_text())
-    assert shipped[VARIABLE] == str(default) == "600"
+    assert shipped[VARIABLE] == str(default) == "650"
     words = " ".join((ROOT / "docs/reference/compaction-handoff.md").read_text().split())
     assert f"`{VARIABLE}`" in words
     assert f"default {default}" in words

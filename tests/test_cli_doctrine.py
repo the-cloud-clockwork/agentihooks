@@ -68,6 +68,8 @@ def test_canary_forwards_its_options_and_exit_code(monkeypatch: pytest.MonkeyPat
                 "question-from-the-doctrine",
                 "--tries",
                 "3",
+                "--bundle",
+                str(tmp_path / "bundle"),
                 "--out",
                 str(tmp_path),
                 "--report",
@@ -84,6 +86,7 @@ def test_canary_forwards_its_options_and_exit_code(monkeypatch: pytest.MonkeyPat
         "disclosure": ["off", "on"],
         "case": ["release-dance", "question-from-the-doctrine"],
         "tries": 3,
+        "bundle": tmp_path / "bundle",
         "out": tmp_path,
         "report": report,
     }

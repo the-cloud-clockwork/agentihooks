@@ -106,17 +106,13 @@ async def test_server_failures_use_the_mcp_log_without_argument_or_exception_val
 
 
 @pytest.mark.feature("mcp-middleware-observability")
-async def test_the_log_names_the_tool_and_the_document_read_and_no_other_argument(
+async def test_the_log_names_the_tool_or_the_document_read_and_no_other_argument(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from fastmcp import Client
 
     monkeypatch.setenv("AGENTIHOOKS_MCP_LOG", "1")
     server = build_server([])
-
-    @server.tool
-    def doctrine_read(id: str, home: str = "") -> str:
-        return id
 
     @server.tool
     def other(id: str) -> str:
@@ -127,10 +123,6 @@ async def test_the_log_names_the_tool_and_the_document_read_and_no_other_argumen
         return name
 
     async with Client(server) as client:
-        await client.call_tool("doctrine_read", {"id": "CI Manifesto §7.5", "home": "/private/home"})
-        await client.call_tool("doctrine_read", {"id": "doctrine://ci/7.5"})
-        await client.call_tool("doctrine_read", {"id": "https://private.example/7.5"})
-        await client.call_tool("doctrine_read", {"id": "two\nlines"})
         await client.call_tool("other", {"id": "private-example-value"})
         await client.read_resource("doctrine://CI-MANIFESTO")
         await client.read_resource("doctrine://private=example")
@@ -140,15 +132,38 @@ async def test_the_log_names_the_tool_and_the_document_read_and_no_other_argumen
         part for message in starts if "event=request_start" in message for part in message.split() if "target=" in part
     ]
     assert targets == [
-        "target=doctrine_read:CI_Manifesto_§7.5",
-        "target=doctrine_read:doctrine://ci/7.5",
-        "target=doctrine_read",
-        "target=doctrine_read",
         "target=other",
         "target=doctrine://CI-MANIFESTO",
         "target=doctrine://",
     ]
-    assert "private" not in text and "lines" not in text
+    assert "private" not in text
+
+
+@pytest.mark.feature("mcp-middleware-observability")
+async def test_the_log_names_the_document_of_a_real_doctrine_resource_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from collections import OrderedDict
+
+    from hooks.mcp import _library, _session
+    from tests.mcp_homes import caller, write_home
+
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
+    monkeypatch.setattr(_library.LIBRARY, "_homes", OrderedDict())
+    monkeypatch.setattr(_library.LIBRARY, "_changed", set())
+    monkeypatch.setattr(_library.LIBRARY, "_left", {})
+    monkeypatch.setenv("AGENTIHOOKS_MCP_LOG", "1")
+    home = write_home(tmp_path / "home", {"rule/one": "# One rule\nRULE\n"})
+    server = build_server(["doctrine", "disclosure"])
+
+    async with caller(server, home) as client:
+        await client.read_resource("doctrine://docs/rule/one")
+    text = (tmp_path / "logs" / "mcp.log").read_text()
+    starts = [json.loads(line)["message"] for line in text.splitlines()]
+    targets = [
+        part for message in starts if "event=request_start" in message for part in message.split() if "target=" in part
+    ]
+    assert "target=doctrine://docs/rule/one" in targets
 
 
 @pytest.mark.parametrize("operation", ["connector_refresh", "doctrine_reload"])

@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -135,3 +136,48 @@ def test_web_literals_without_whitespace_are_skipped_while_sentences_and_text_no
         "Orders",
     ]
     assert all(source[item["start"] : item["end"]] == item["text"] for item in findings)
+
+
+@pytest.mark.feature("page-text-filter-wordless-literals")
+@pytest.mark.parametrize(
+    ("text", "graded"),
+    [
+        ("{a}", False),
+        ("{{ row.name }}", False),
+        ("{a}}", False),
+        ("{a + b}", False),
+        ("{a. b}", False),
+        ("{a\n}", False),
+        ("{[a]}", False),
+        ("{a[b] c}", False),
+        ("{row['two words']}", False),
+        ('{row["two words"]}', False),
+        ("{row['a}']}", False),
+        ("{ a }{b}", False),
+        ("{a b}", True),
+        ("{a", True),
+        ("{a} b", True),
+        ("{}a", True),
+        ("{a {b}", True),
+        ("{é}", True),
+        ("{row[two words]}", True),
+        ("{row['a]}", True),
+    ],
+)
+def test_placeholder_grades_stay(text: str, graded: bool) -> None:
+    from hooks.filters.finders.string_literals import find
+
+    found = find(f"<p>{text}</p>", "page.html", "Write")
+    assert [item["text"] for item in found] == ([text] if graded else [])
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("page-text-filter-wordless-literals")
+@pytest.mark.parametrize("part", ["{", "{a ", "{['", "{a}", ". "])
+def test_a_long_unclosed_placeholder_line_is_read_in_linear_time(part: str) -> None:
+    from hooks.filters.finders.string_literals import find
+
+    source = "<p>{" + part * 40_000 + "</p>"
+    started = time.perf_counter()
+    find(source, "page.html", "Write")
+    assert time.perf_counter() - started < 1

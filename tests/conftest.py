@@ -514,10 +514,11 @@ def _isolate_real_user_paths(
         "_SYNC_LOCK_FILE": fake_state_dir / "sync.lock",
         "AGENTIHOOKS_ROOT": tmp_path / "_repo",
     }
+    confined = tmp_path.resolve()
     for module in (install, package_install):
         for name, value in installer_paths.items():
             monkeypatch.setattr(module, name, value)
-            assert Path(getattr(module, name)).resolve().is_relative_to(tmp_path.resolve()), (
+            assert Path(getattr(module, name)).resolve().is_relative_to(confined), (
                 f"{module.__name__}.{name} escapes the test directory — refusing to run"
             )
     monkeypatch.setattr(installer_isolation, "WRITE_ROOT", tmp_path.resolve())
@@ -556,7 +557,7 @@ def _isolate_real_user_paths(
         ("kubeconfig", Path(os.environ["KUBECONFIG"])),
     ):
         resolved = Path(value).resolve()
-        assert not any(resolved.is_relative_to(root) for root in installer_isolation.PROTECTED_PATHS), (
+        assert {resolved, *resolved.parents}.isdisjoint(installer_isolation.PROTECTED_PATHS), (
             f"{label}() still resolves to a live install path ({value}) — refusing to run"
         )
         swarm_v2_isolation.confine_resolved(tmp_path, label, resolved)

@@ -5,7 +5,7 @@ import logging
 import os
 import re
 import time
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from hooks import common, config
 
@@ -15,8 +15,6 @@ if TYPE_CHECKING:
 
 DOCTRINE = "doctrine://"
 ADDRESS = re.compile(r"doctrine://(?:[\w./#:§-]|%20|%23|%C2%A7){0,200}")
-DOCTRINE_TOOL = "doctrine_read"
-DOCUMENT = re.compile(r"[\w./# §-]{1,120}")
 
 
 def log(message: str, payload: dict[str, Any] | None = None) -> None:
@@ -29,16 +27,11 @@ class ServerLog(logging.Handler):
 
 
 def _target(message: Any) -> str:
-    """The tool a request calls and the doctrine document it reads; every other argument and address stays out."""
+    """The doctrine document a resource read reaches, or the tool a request calls; every other argument stays out."""
     address = str(getattr(message, "uri", ""))
     if address.startswith(DOCTRINE):
         return address if ADDRESS.fullmatch(address) else DOCTRINE
-    tool = str(getattr(message, "name", ""))
-    given = cast("dict[str, object]", getattr(message, "arguments", None) or {})
-    document = str(given.get("id") or "")
-    if tool == DOCTRINE_TOOL and (DOCUMENT.fullmatch(document) or ADDRESS.fullmatch(document)):
-        return f"{tool}:{document.replace(' ', '_')}"
-    return tool
+    return str(getattr(message, "name", ""))
 
 
 def middleware() -> list[Middleware]:

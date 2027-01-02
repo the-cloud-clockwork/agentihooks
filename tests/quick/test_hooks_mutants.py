@@ -74,6 +74,29 @@ def test_quick_instructions_cites_this_seats_learned_path(tmp_path: Path) -> Non
     assert str(paths.learned(tmp_path, "eng-1")) in text
 
 
+@pytest.mark.feature("master-grace-compaction-word-wins")
+def test_the_limit_text_carries_the_recycle_reason_and_the_ordered_text_does_not(tmp_path: Path) -> None:
+    seat = registry.Seat(1, "eng-1", "w1:p2", "claude", "quick-abc-eng-1")
+    found = member.Member(tmp_path, registry.Swarm("quick-abc", "/work", (seat,)), seat)
+    assert "agentihooks quick handoff --reason recycle" in recycle.quick_instructions(found)
+    assert "agentihooks quick handoff --reason recycle" not in recycle.ordered_quick(tmp_path)
+    assert "agentihooks quick handoff" in recycle.ordered_quick(tmp_path)
+    assert "agentihooks quick handoff --reason quota" in recycle.quick_instructions(found, reason=" --reason quota")
+
+
+@pytest.mark.feature("master-grace-compaction-word-wins")
+def test_quick_refusal_reads_the_document_past_a_reason_flag(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(recycle.quick_handoff, "resolver", lambda folder: f"resolver:{folder}")
+    monkeypatch.setattr(recycle.handoff_check, "problems", lambda text, resolver: ["p1"])
+    monkeypatch.setattr(recycle.handoff_check, "refusal", lambda problems: f"refusal:{problems}")
+    doc = tmp_path / "doc.md"
+    doc.write_text("TEXT", encoding="utf-8")
+    seat = registry.Seat(1, "eng-1", "w1:p2", "claude", "quick-abc-eng-1")
+    found = member.Member(tmp_path, registry.Swarm("quick-abc", "/work", (seat,)), seat)
+    result = recycle._quick_refusal(["--reason", "recycle", str(doc)], found)
+    assert result == "BLOCKED: refusal:['p1']"
+
+
 def test_the_quick_gate_boundary_is_strict_and_the_head_shows_exact_k_values(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

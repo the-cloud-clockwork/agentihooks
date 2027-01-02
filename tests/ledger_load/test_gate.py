@@ -635,6 +635,7 @@ def test_the_load_server_trusts_its_writer_but_refuses_an_unrelated_project(monk
         "else:\n"
         "    raise AssertionError('unrelated writer was trusted')\n"
         "listener = socket.socket()\n"
+        "listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
         "listener.bind(('127.0.0.1', int(os.environ['LEDGER_PORT'])))\n"
         "listener.listen()\n"
         "while True:\n"

@@ -33,6 +33,9 @@ def test_every_owner_and_refusal_equals_the_answer_over_the_whole_crew(
 
 def steps(repository: Any, folder: Path, departed: int, monkeypatch: pytest.MonkeyPatch) -> tuple[int, list[str]]:
     """The database steps, in hundreds, of one gate read over a crew with that many departed members."""
+    from scripts.swarm_ledger.repository import gate_read
+
+    monkeypatch.setattr(gate_read, "lead", lambda slug: cases.MASTER)
     slug, _ = cases.stored(repository, cases.large_crew(departed), cases.EVENTS)
     count = [0]
 

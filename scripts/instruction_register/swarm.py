@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
+from itertools import islice
 from typing import TYPE_CHECKING, Any
 
 from scripts.instruction_register.engine import FailFastEmbedder, Register
 from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker, settings
-from scripts.instruction_register.model import Instruction, Outcome
+from scripts.instruction_register.model import Instruction, Outcome, Vector
 from scripts.instruction_register.ports import Embedder, Source
 from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.instruction_register.swarm_sources import CultureSource, NoteSource, culture_entries, note_namespace
+
+NOTE_BACKFILL_LIMIT = 5
 
 if TYPE_CHECKING:
     from scripts.inbox.seats import SeatMemory, SwarmCulture
@@ -34,22 +38,70 @@ def fail_fast() -> FailFastEmbedder:
 
 
 def index_missing(
-    engine: Register, client: Any, namespace: str, incoming: str, embedder: Embedder | None = None
+    engine: Register,
+    client: Any,
+    namespace: str,
+    incoming: str,
+    embedder: Embedder | None = None,
+    limit: int | None = None,
 ) -> tuple[Outcome, ...]:
     backfill = engine.embedder if embedder is None else embedder
     known = set(RedisVectorStore(client).references(namespace))
+    missing = (entry for entry in engine.source.entries(namespace) if entry.ref != incoming and entry.ref not in known)
     failed: list[Outcome] = []
-    for entry in engine.source.entries(namespace):
-        if entry.ref != incoming and entry.ref not in known:
+    for entry in islice(missing, limit):
+        try:
+            vector = backfill.embed(entry.text)
+        except Exception as error:
+            failed.append(Outcome(entry, reason=f"embed: {error}", failed_stages=("embed",)))
+            continue
+        try:
+            put_missing(engine, namespace, entry, vector)
+        except Exception as error:
+            failed.append(Outcome(entry, reason=f"store: {error}", failed_stages=("store",)))
+    return tuple(failed)
+
+
+def put_missing(engine: Register, namespace: str, entry: Instruction, vector: Vector) -> None:
+    source = engine.source
+    if not isinstance(source, NoteSource):
+        engine.store.put(namespace, entry, vector)
+        return
+    from scripts.inbox.seats import LEARNED_WRITE_ATTEMPTS, SeatError
+    from scripts.storage.errors import Changed
+
+    key = source.memory.key(source.address, "learned")
+    for _ in range(LEARNED_WRITE_ATTEMPTS):
+        with source.memory.redis.pipeline() as pipe:
             try:
-                vector = backfill.embed(entry.text)
-            except Exception as error:
-                failed.append(Outcome(entry, reason=f"embed: {error}", failed_stages=("embed",)))
+                pipe.watch(key)
+                raw = pipe.lindex(key, int(entry.ref) - 1)
+                if raw is None:
+                    return
+                current = json.loads(raw)
+                if "retired" in current or current["text"] != entry.text:
+                    return
+                pipe.multi()
+                RedisVectorStore(pipe).put(namespace, entry, vector)
+                pipe.execute()
+                return
+            except Changed:
                 continue
-            try:
-                engine.store.put(namespace, entry, vector)
-            except Exception as error:
-                failed.append(Outcome(entry, reason=f"store: {error}", failed_stages=("store",)))
+    raise SeatError(f"seat {source.address} kept changing; note vector could not be written")
+
+
+def fill_notes(memory: SeatMemory, slug: str) -> tuple[Outcome, ...]:
+    embedder = fail_fast()
+    failed: list[Outcome] = []
+    addresses: list[str] = sorted(memory.redis.smembers(memory.learned_index(slug)))
+    for address in addresses:
+        source = NoteSource(memory, address)
+        try:
+            engine = build(memory.redis, source, embedder)
+        except ValueError as error:
+            failed.extend(configuration_outcome(entry, error) for entry in source.entries(source.namespace))
+            continue
+        failed.extend(index_missing(engine, memory.redis, source.namespace, ""))
     return tuple(failed)
 
 
@@ -89,7 +141,7 @@ def register_note(
     except ValueError as error:
         collect(failed, configuration_outcomes(memory.redis, source, Instruction(str(number), note["text"]), error))
         return ()
-    missing = index_missing(engine, memory.redis, source.namespace, str(number), fail_fast())
+    missing = index_missing(engine, memory.redis, source.namespace, str(number), fail_fast(), NOTE_BACKFILL_LIMIT)
     outcome = engine.register(source.namespace, note["text"], str(number))
     collect(failed, (*missing, outcome))
     return tuple(int(ref) for ref in outcome.removed)

@@ -953,7 +953,10 @@ it by name, so every Codex seat the tick offers is one `agentihooks codex
   default login is a distinct ChatGPT account. `balance --current` marks this
   session's account `(current)`. Sessions on
   names that are not listed accounts are counted in one last line,
-  `+N sessions on unlisted account names`, only when there are any. `quota
+  `+N sessions on unlisted account names: <harness> <account> <count>, ...`,
+  only when there are any. A Codex session counts only while its server runs:
+  each machine counts its own and the hive reports add the others. A Codex
+  login expired for over seven days has no row unless a session runs on it. `quota
   --json` gives the same fields per row with `harness`. `balance --fable` prints
   the Claude rows (api slot included) with `FABLE LEFT` and `FABLE RESET`
   columns.
@@ -1158,6 +1161,20 @@ on becomes the refresh authority.
   `codex refresh kick skipped: agentihooks is not on PATH` and retries at the
   next session start. Cron or a Kubernetes CronJob can run the same
   command.
+- Every other machine takes the renewed pair over from OpenBao while its own copy
+  is still alive. At a session start and in the hive's loop, at most every 15
+  minutes, it compares the end date of each login it keeps with the one in
+  OpenBao; a later one replaces the pair in `~/.agentihooks/codex/<slug>/auth.json`
+  and the token in the rc block. It needs `OPENBAO_URL` and `OPENBAO_TOKEN`, asks
+  for no renewal and writes nothing to OpenBao. A copy as new or newer, the login
+  of another account under the same name and a login the machine does not keep
+  stay as they are. The line `<slug>: took the newer login from OpenBao, it ends
+  <date>` lands in `~/.agentihooks/logs/async-hooks.log`.
+- An open Codex session does not ask with a used key. One that agentihooks started
+  on an account holds the access token alone and ends with it. One on a saved
+  login reads `auth.json` again before it renews, five minutes before its token
+  ends or after a refused request, and takes a newer pair it finds there instead
+  (Codex 0.162.0, `login/src/auth/manager.rs`).
 - Known gap: when the server rotates the refresh token but its response is lost,
   the stored refresh token is spent and every later grant is refused. Recover
   with a fresh `agentihooks codex login <slug>`.

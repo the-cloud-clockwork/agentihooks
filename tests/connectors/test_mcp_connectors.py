@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
+from urllib.parse import quote
 
 import pytest
 
@@ -15,7 +16,7 @@ from hooks.connectors.host import Caller
 from hooks.mcp import _session, connectors
 from tests.connectors.conftest import Homes, Install
 from tests.connectors.fakes import Fake
-from tests.mcp_homes import caller, reply
+from tests.mcp_homes import caller, read_text, reply, text_of
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -175,14 +176,14 @@ async def test_the_project_rules_resource_lists_the_rule_files_of_the_callers_re
     for name in ("b.md", "a.md", "README.md"):
         (repo / ".claude" / "rules" / name).write_text(name)
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    uri, sent = "project://project_rules/rules", {_session.header("PWD"): str(repo)}
+    uri, sent = "project://rules", {_session.header("PWD"): str(repo)}
     server = _server()
     async with caller(server, home(named), sent=sent) as client:
         assert uri in (await _seen(client))["resources"]
-        (content,) = await client.read_resource(uri)
-        assert json.loads(getattr(content, "text", "")) == {
+        assert json.loads(await read_text(client, uri)) == {
             "root": str(repo),
             "rules": [".claude/rules/a.md", ".claude/rules/b.md"],
+            "addresses": ["project://rules/a.md", "project://rules/b.md"],
         }
     async with caller(server, home(named)) as client:
         with pytest.raises(Exception, match="which folder the caller works in"):
@@ -192,6 +193,120 @@ async def test_the_project_rules_resource_lists_the_rule_files_of_the_callers_re
         assert uri not in (await _seen(client))["resources"]
         with pytest.raises(Exception, match="(?i)not found|unknown"):
             await client.read_resource(uri)
+
+
+def _repository(root: Path, **rules: str) -> Path:
+    (root / ".claude" / "rules").mkdir(parents=True)
+    for name, text in rules.items():
+        (root / ".claude" / "rules" / f"{name}.md").write_text(text)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    return root
+
+
+@pytest.mark.feature("connector-project-rules")
+@pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
+async def test_a_rule_file_is_read_at_its_address_and_no_tool_reads_it(
+    target: str, home: Homes, tmp_path: Path
+) -> None:
+    from hooks.mcp import build_server
+
+    repo = _repository(tmp_path / "repo", flow="ours\n")
+    other = _repository(tmp_path / "other repo", flow="theirs\n", more="more\n")
+    root = home({"project-rules": {}}, target=target)
+    variable = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "copilot": "COPILOT_HOME"}[target]
+    named = {"PWD": str(repo), _session.TARGET: target, variable: str(root)}
+    sent = {_session.header(name): value for name, value in named.items()}
+    server = build_server(["connectors", "doctrine", "disclosure"])
+    async with caller(server, None, sent=sent) as client:
+        assert not [tool.name for tool in await client.list_tools() if tool.name.startswith("project_rules")]
+        templates = {found.uri_template: found.mime_type for found in await client.list_resource_templates()}
+        assert templates["project://rules/{name}{?folder}"] == "text/markdown"
+        assert templates["project://rules{?folder}"] == "application/json"
+        assert await read_text(client, "project://rules/flow.md") == "ours\n"
+        assert await text_of(client, "read_resource", uri="project://rules/flow.md") == "ours\n"
+        for folder in (quote(str(other), safe=""), quote("../other repo")):
+            listed = json.loads(await read_text(client, f"project://rules?folder={folder}"))
+            assert listed["root"] == str(other)
+            assert listed["rules"] == [".claude/rules/flow.md", ".claude/rules/more.md"]
+            assert [await read_text(client, uri) for uri in listed["addresses"]] == ["theirs\n", "more\n"]
+            assert await read_text(client, f"project://rules/flow.md?folder={folder}") == "theirs\n"
+
+
+@pytest.mark.feature("connector-project-rules")
+async def test_a_name_the_repository_does_not_hold_is_refused_with_the_names_it_holds(
+    home: Homes, tmp_path: Path
+) -> None:
+    repo, root = _repository(tmp_path / "repo", a="a", b="b"), home({"project-rules": {}})
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    server = _server()
+    async with caller(server, root, sent={_session.header("PWD"): str(repo)}) as client:
+        for name in ("gone.md", "..%2F..%2Fsecret.md"):
+            with pytest.raises(Exception, match=r"no rule .*; there are: a\.md, b\.md"):
+                await client.read_resource(f"project://rules/{name}")
+        with pytest.raises(Exception, match=r"no rule a\.md; there are: none"):
+            await client.read_resource(f"project://rules/a.md?folder={quote(str(bare), safe='')}")
+    async with caller(server, root) as client:
+        with pytest.raises(Exception, match="which folder the caller works in"):
+            await client.read_resource("project://rules/a.md")
+
+
+def _nested(tmp_path: Path) -> tuple[Path, Path]:
+    """A repository with a package that has rules of its own, and a folder deep inside that package."""
+    repo = _repository(tmp_path / "repo", flow="root\n", top="top\n")
+    rules = repo / "packages" / "hub" / ".claude" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "flow.md").write_text("nearest\n")
+    (rules / "own.md").write_text("own\n")
+    (rules / "shared.md").symlink_to(repo / ".claude" / "rules" / "top.md")
+    (tmp_path / "secret.md").write_text("private")
+    (rules / "secret.md").symlink_to(tmp_path / "secret.md")
+    deep = repo / "packages" / "hub" / "src" / "deep"
+    deep.mkdir(parents=True)
+    (repo / "packages" / "hub" / "src" / ".claude").mkdir()
+    return repo, deep
+
+
+@pytest.mark.feature("connector-project-rules")
+@pytest.mark.parametrize("asked", ["the caller's own", "absolute", "relative"])
+async def test_the_rules_folder_nearest_to_the_asked_folder_is_served_beside_the_root(
+    asked: str, home: Homes, tmp_path: Path
+) -> None:
+    repo, deep = _nested(tmp_path)
+    works_in, folder = {
+        "the caller's own": (deep, ""),
+        "absolute": (repo, str(deep)),
+        "relative": (repo, "packages/hub/../hub/src/deep"),
+    }[asked]
+    query = f"?folder={quote(folder, safe='')}" if folder else ""
+    sent = {_session.header("PWD"): str(works_in)}
+    async with caller(_server(), home({"project-rules": {}}), sent=sent) as client:
+        listed = json.loads(await read_text(client, f"project://rules{query}"))
+        assert listed["root"] == str(repo)
+        assert listed["rules"] == [
+            "packages/hub/.claude/rules/flow.md",
+            "packages/hub/.claude/rules/own.md",
+            "packages/hub/.claude/rules/shared.md",
+            ".claude/rules/top.md",
+        ]
+        texts = ["nearest\n", "own\n", "top\n", "top\n"]
+        assert [await read_text(client, uri) for uri in listed["addresses"]] == texts
+        assert await read_text(client, f"project://rules/own.md{query}") == "own\n"
+
+
+@pytest.mark.feature("connector-project-rules")
+async def test_a_nested_folder_serves_nothing_from_outside_the_repository(home: Homes, tmp_path: Path) -> None:
+    repo, deep = _nested(tmp_path)
+    (tmp_path / "outside").mkdir()
+    (repo / "away").symlink_to(tmp_path / "outside")
+    sent = {_session.header("PWD"): str(deep)}
+    async with caller(_server(), home({"project-rules": {}}), sent=sent) as client:
+        for name in ("gone.md", "secret.md", "..%2F..%2F..%2F..%2F..%2Fsecret.md"):
+            with pytest.raises(Exception, match=r"no rule .*; there are: flow\.md, own\.md, shared\.md, top\.md"):
+                await client.read_resource(f"project://rules/{name}")
+        for folder in (repo, repo / "away"):
+            listed = json.loads(await read_text(client, f"project://rules?folder={quote(str(folder), safe='')}"))
+            assert listed["rules"] == [".claude/rules/flow.md", ".claude/rules/top.md"]
 
 
 STARTED = """

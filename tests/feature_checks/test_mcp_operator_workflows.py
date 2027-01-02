@@ -34,6 +34,7 @@ def test_workflow_check_is_registered_and_passes() -> None:
         "p.release_section = lambda: ''",
         "p.joined = lambda arguments: {'request': (arguments or {}).get('request', '')}",
         "p.WORDS = ()",
+        "from hooks.context import project_bridge as b; b.served_rules = lambda root, asked: b.rule_files(root)",
         "from scripts.routing import claude_ai; original = claude_ai.session; "
         "claude_ai.session = lambda environ, target, found: {key: value for key, value in "
         "original(environ, target, found).items() if key != 'AGENTIHOOKS_CALLER_CWD'}",

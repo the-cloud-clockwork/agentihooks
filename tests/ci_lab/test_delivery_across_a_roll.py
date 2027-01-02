@@ -28,6 +28,7 @@ from tests.ci_lab.test_worker import (
     scheduler,
     sink,
 )
+from tests.held_port import held_port
 from tests.joined_server import joined
 
 __all__ = ["clock", "jobs", "lab", "scheduler", "sink"]
@@ -143,12 +144,11 @@ class Port:
 
     lab: Counted
     sink: Sink
-    number: int = 0
+    number: int = field(default_factory=held_port)
     server: ThreadingHTTPServer | None = None
 
     def open(self) -> None:
         self.server = joined(lease_api.serve("127.0.0.1", self.number, self.lab, Signer(self.sink.url)))
-        self.number = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def close(self) -> None:

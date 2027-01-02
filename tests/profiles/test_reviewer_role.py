@@ -42,7 +42,7 @@ def test_reviewer_renders_for_claude_and_codex_with_its_skill(world: dict[str, A
     assert claude is not None and codex is not None
 
     assert (ROLE / "CLAUDE.md").read_text().strip() in (claude / "CLAUDE.md").read_text()
-    assert all(copied(home / "skills" / "swarm-reviewer", SKILL) for home in (claude, codex))
+    assert all(copied(home / "doctrine" / "skills" / "swarm-reviewer", SKILL) for home in (claude, codex))
     posture = tomllib.loads((codex / "config.toml").read_text())
     assert (posture["approval_policy"], posture["sandbox_mode"]) == ("never", "danger-full-access")
     assert render.stamp("reviewer")["chain"] == ["reviewer"]

@@ -1,6 +1,5 @@
 import hashlib
 import json
-import socket
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -12,6 +11,7 @@ from hooks.memory.embedding_process import Provider
 from scripts.ledger_knowledge import cli, embedders
 from scripts.ledger_knowledge.chunks import Chunk
 from scripts.ledger_knowledge.index import HashEmbedder, KnowledgeIndex
+from tests.held_port import held_port
 
 CONCEPTS = {
     "reboot": 0,
@@ -132,9 +132,7 @@ def test_semantic_vectors_are_unit_length_so_ranking_is_cosine(server: str) -> N
 def test_cli_reports_a_provider_outage_without_a_traceback(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], no_proxy: None
 ) -> None:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = held_port()
     environ = semantic_environ(f"http://127.0.0.1:{port}/v1/embeddings", AGENTIHOOKS_HOME=str(tmp_path))
     assert cli.main(["refresh", "--ledger", "rig"], environ, lambda slug: {"title": "t"}, lambda: 1.0) == 1
     captured = capsys.readouterr()

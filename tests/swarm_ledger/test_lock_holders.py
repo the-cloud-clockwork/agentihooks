@@ -1,4 +1,5 @@
 import ast
+import inspect
 import json
 import os
 import threading
@@ -166,38 +167,136 @@ def test_a_stuck_look_never_holds_the_write_and_adds_nothing_later() -> None:
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_a_failed_or_refused_look_says_so_without_an_address() -> None:
+    asked: list[int] = []
+    seen: list[dict[str, Any]] = []
+
     def look(backend: int) -> Generator[Rows]:
+        asked.append(backend)
         raise OSError("PRIVATE CONNECTION ADDRESS")
         yield []
 
-    assert watched(look, 0.3) == [{"where": "database", "failed": "OSError"}]
-    with lock_timing.NAMING:
-        assert watched(look, 0.3) == [{"where": "database", "failed": "another look runs"}]
+    lock_timing._name(look, 42, seen, threading.Event(), lock_timing.NAME_AFTER_S)
+
+    assert asked == [42]
+    assert seen == [{"where": "database", "failed": "OSError"}]
+    assert lock_timing.NAMING.acquire(blocking=False)
+    lock_timing.NAMING.release()
 
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")
-def test_a_lock_granted_in_time_is_never_looked_at(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lock_timing, "NAME_AFTER_S", 30)
+def test_a_held_naming_lock_refuses_a_second_look_without_reading() -> None:
     asked: list[int] = []
+    seen: list[dict[str, Any]] = []
 
     def look(backend: int) -> Generator[Rows]:
         asked.append(backend)
         yield []
 
-    assert watched(look, 0) == [] and asked == []
+    with lock_timing.NAMING:
+        lock_timing._name(look, 42, seen, threading.Event(), lock_timing.NAME_AFTER_S)
+        assert lock_timing.NAMING.locked()
+
+    assert seen == [{"where": "database", "failed": "another look runs"}]
+    assert asked == []
+
+
+@pytest.mark.feature("ledger-lock-wait-names-holder")
+def test_a_lock_granted_in_time_is_never_looked_at() -> None:
+    asked: list[int] = []
+    seen: list[dict[str, Any]] = []
+    ended = threading.Event()
+    ended.set()
+
+    def look(backend: int) -> Generator[Rows]:
+        asked.append(backend)
+        yield []
+
+    lock_timing._name(look, 42, seen, ended, lock_timing.NAME_AFTER_S)
+
+    assert seen == []
+    assert asked == []
+    assert not lock_timing.NAMING.locked()
+
+
+@pytest.mark.feature("ledger-lock-wait-names-holder")
+def test_a_hold_that_ends_in_the_pause_after_an_answer_asks_no_second_time() -> None:
+    ended = threading.Event()
+    asked: list[str] = []
+
+    class Seen(list[dict[str, Any]]):
+        def append(self, found: dict[str, Any]) -> None:
+            super().append(found)
+            ended.set()
+
+    def look() -> Generator[Rows]:
+        asked.append("first")
+        yield [row(7, "t1", "warm_writer@hive-one", 300, "apply_ops")]
+        asked.append("second")
+        yield []
+
+    answers, seen = look(), Seen()
+    lock_timing._name(lambda backend: answers, 42, seen, ended, lock_timing.NAME_AFTER_S)
+
+    assert [(each["process"], each["program"], each["operation"]) for each in seen] == [
+        (300, "warm_writer@hive-one", "apply_ops")
+    ]
+    assert asked == ["first"]
+    assert inspect.getgeneratorstate(answers) == inspect.GEN_CLOSED
+    assert not lock_timing.NAMING.locked()
+
+
+@pytest.mark.feature("ledger-lock-wait-names-holder")
+def test_a_hold_that_ends_while_an_answer_arrives_notes_nothing() -> None:
+    ended = threading.Event()
+    seen: list[dict[str, Any]] = []
+
+    def look() -> Generator[Rows]:
+        ended.set()
+        yield [row(7, "t1", "late@host", 300, "apply_ops")]
+
+    answers = look()
+    lock_timing._name(lambda backend: answers, 42, seen, ended, lock_timing.NAME_AFTER_S)
+
+    assert seen == []
+    assert inspect.getgeneratorstate(answers) == inspect.GEN_CLOSED
+    assert not lock_timing.NAMING.locked()
+
+
+@pytest.mark.feature("ledger-lock-wait-names-holder")
+def test_a_look_that_fails_after_the_hold_ended_adds_nothing() -> None:
+    ended = threading.Event()
+    asked: list[int] = []
+    seen: list[dict[str, Any]] = []
+
+    def look(backend: int) -> Generator[Rows]:
+        asked.append(backend)
+        ended.set()
+        raise OSError("the connection closed with the hold")
+        yield []
+
+    lock_timing._name(look, 42, seen, ended, lock_timing.NAME_AFTER_S)
+
+    assert asked == [42]
+    assert seen == []
+    assert not lock_timing.NAMING.locked()
 
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")
 def test_a_named_writer_marks_its_process_and_operation_in_the_lock_statement_itself() -> None:
     named, plain = Raw(Clock()), Raw(Clock())
-    with lock_timing.named("apply_ops", "leave"):
-        marked = lock_timing.marked(postgres.LEDGER_WRITE)
-        connection(named).lock_ledger("one")
-    connection(plain).lock_ledger("one")
-    assert (named.queries[0], plain.queries[0]) == (marked, postgres.LEDGER_WRITE)
-    assert marked.startswith("SELECT ") and marked.endswith(postgres.LEDGER_WRITE.removeprefix("SELECT "))
-    assert f"({lock_timing.PROCESS_MARK}, {os.getpid()})" in marked
-    assert marked.count(f"({lock_timing.NAME_MARK}, ") == 2
+    named_connection, plain_connection = connection(named), connection(plain)
+    try:
+        with lock_timing.named("apply_ops", "leave"):
+            marked = lock_timing.marked(postgres.LEDGER_WRITE)
+            named_connection.lock_ledger("one")
+        plain_connection.lock_ledger("one")
+        assert (named.queries[0], plain.queries[0]) == (marked, postgres.LEDGER_WRITE)
+        assert marked.startswith("SELECT ") and marked.endswith(postgres.LEDGER_WRITE.removeprefix("SELECT "))
+        assert f"({lock_timing.PROCESS_MARK}, {os.getpid()})" in marked
+        assert marked.count(f"({lock_timing.NAME_MARK}, ") == 2
+    finally:
+        plain_connection.rollback()
+        named_connection.rollback()
 
 
 @pytest.mark.feature("ledger-lock-wait-names-holder")

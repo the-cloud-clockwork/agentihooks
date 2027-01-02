@@ -110,6 +110,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | inbox wake | wrapper metrics | slow | 2 | 60 | page relay | none | none |
 | knowledge warm | wrapper metrics | slow | 2 | 60 | none | host | tick-knowledge-warm |
 | metrics record | wrapper metrics | slow | 29 | 600 | health findings | none | metrics-report-process |
+| note index fill | wrapper metrics | slow | 2 | 60 | none | host | note-write-bounded-index |
 | snapshot job | wrapper metrics | tick | 2 | 600 | none | none | none |
 | delivery week | wrapper phases | slow | 2 | 600 | none | host | swarm-weekly-delivery-metrics |
 | dependency audit | wrapper phases | tick | 2 | 60 | none | none | swarm-ordering-dependency-audit |

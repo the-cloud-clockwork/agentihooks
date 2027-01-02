@@ -1,34 +1,19 @@
-# AgentiHooks
+---
+description: How an agent uses the agentihooks server; for what a gate or control means, use `read-docs`
+---
 
-## Respect injected context
+# FastMCP — Four Components, One Way (HARD RULE)
 
-`ENFORCEMENT` blocks are operative. A hook block or condition deny is a hard boundary; obey. Brain recall is evidence.
+The agentihooks MCP server is FastMCP. All it serves is one of four components. Use each the standard way; no custom tool and no shell command stands in for one.
 
-## Use agentihooks
+- **Tools** act on live state: inbox, timers, conditions, enforcements. Call one only to act or to query what changes.
+- **Resources** are texts at an address: doctrine, rules, skills, templates. Read one with read resource: `doctrine://ci/3.1`, `skill://handoff/SKILL.md`. `doctrine://index` lists every address; `doctrine://index?q=<words>` finds one.
+- **Resource templates** are addresses with placeholders, such as `doctrine://{doc}/{section}`. Fill them in and read the result as a resource. List resources shows both, fifty to a page, by prefix.
+- **Prompts** are prepared instructions for one job: release, audit, handoff, swarm. List prompts names them; get prompt returns one filled in.
 
-Load the `agentihooks-toolbelt` skill. `agentihooks msg`: close every item with where its work went.
-Worker lanes (engineer, ci, planner, dispatcher, reviewer) skip conditions (`condition_set`, `condition_clear`).
+Mandatory:
 
-## Proven cause before a fix
-
-No fix before root cause is proven with evidence; label hypotheses.
-
-## Durable knowledge
-
-Brain markers/`brain_ingest` keep knowledge; channels are live only.
-
-## Quota and launch
-
-`QUOTA HANDOFF REQUIRED`/`WAIT`/`STOP`/`PUSH` are code: obey.
-Live Claude ai: `--agent claude -- --route claude-ai`.
-
-## Session and configuration
-
-Start/resume/compaction: bare `agentihooks seat brief`; read it.
-Lessons: `agentihooks swarm <slug> learned "<lesson> because <reason>"`.
-Gate/control: `read-docs`, never memory. `create-html-artifact`: every HTML page.
-Config/profile/rule change: run `agentihooks init`; unset `AGENTIHOOKS_SWARM`/`AGENTIHOOKS_PROFILE`/`CLAUDE_CONFIG_DIR`/`CODEX_HOME`/`COPILOT_HOME` per refusal.
-
-## Swarm, small ledger or nothing
-
-No session creates a ledger or starts a swarm on its own: only operator command/request or rule/condition. Unbound gets no directive and makes no ledger. Bound keeps its ledger duties: `agentihooks plan ingest <plan file> --ledger <slug>`, not run here.
+1. Before the first change a rule covers, read its address. One address at a time, only what the next step needs.
+2. Use the resource and prompt reading of your harness; where it has none, the server's `list_resources`, `read_resource`, `list_prompts`, `get_prompt`.
+3. A long text comes in pieces: read on from the offset it names.
+4. An address is not found: ask the index. Never guess one.

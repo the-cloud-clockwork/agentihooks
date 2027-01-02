@@ -175,7 +175,9 @@ def _load_row(label: str, size: Size) -> str:
     return f"{label:<14}{size.bytes:>8} bytes {size.characters:>8} characters {size.lines:>6} lines"
 
 
-def render_scratch(name: str, agent: str, scratch: Path, environ: Mapping[str, str] | None = None) -> Path:
+def render_scratch(
+    name: str, agent: str, scratch: Path, environ: Mapping[str, str] | None = None, *, bundle: Path | None = None
+) -> Path:
     if not name or name in {".", ".."} or Path(name).name != name:
         raise MeasureError(f"invalid profile name: {name!r}")
     home = scratch / "profiles" / name / agent
@@ -191,6 +193,7 @@ def render_scratch(name: str, agent: str, scratch: Path, environ: Mapping[str, s
         agent,
         "--out",
         str(scratch),
+        *(["--bundle", str(bundle)] if bundle else []),
     ]
     env = {**os.environ, **(environ or {})}
     result = subprocess.run(argv, cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, env=env)
@@ -233,7 +236,7 @@ def _persona(home: Path) -> bytes:
 
 
 def static(home: Path) -> list[str]:
-    from scripts.profiles import doctrine
+    from scripts.profiles import doctrine, named_skills
 
     persona = _persona(home)
     whole = _size(persona)
@@ -258,7 +261,9 @@ def static(home: Path) -> list[str]:
         lines.extend(_inline_load(persona))
     lines.append(f"{_load_row('on demand', held)} {documents} docs")
     skills = sorted((home / "skills").glob("*/SKILL.md"))
-    described = "".join(doctrine.describe(path.read_text()) for path in skills)
+    named = named_skills.named(home)
+    names = {path: path.parent.name for path in skills}
+    described = "".join(name if name in named else doctrine.describe(path.read_text()) for path, name in names.items())
     listed = Size(len(described.encode()), len(described), len(skills))
     lines.append(f"{_load_row('skills listed', listed)} {len(skills)} skills")
     return lines
@@ -274,15 +279,22 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--agent", choices=tuple(PERSONAS), default="claude")
     parser.add_argument("--without", action="append", choices=LAYERS, default=[])
     parser.add_argument("--breakdown", action="store_true")
+    parser.add_argument(
+        "--chars", action="store_true", help="Count rendered characters and bytes without starting a harness"
+    )
     parser.add_argument("--static", action="store_true", help="Measure the rendered files without starting a harness")
 
 
 def main(args: argparse.Namespace) -> int:
-    if args.agent == "copilot" and not args.static:
+    if args.agent == "copilot" and not (args.static or args.chars):
         print("ERROR: copilot has only a static measure; add --static", file=sys.stderr)
         raise SystemExit(2)
     try:
-        if args.static:
+        if args.chars:
+            if args.without:
+                raise MeasureError("--chars cannot be combined with --without")
+            lines = static_load(args.name, args.agent)
+        elif args.static:
             if args.breakdown or args.without:
                 raise MeasureError("--static cannot be combined with --breakdown or --without")
             lines = static_load(args.name, args.agent)

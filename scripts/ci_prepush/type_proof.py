@@ -40,7 +40,7 @@ def newest(runs: list[dict[str, Any]], push: Push, proof: str = "type-gate") -> 
     unfinished = earlier = ("", "")
     for run in runs:
         suite, link = run["checkSuite"], run["url"]
-        if proof == "landing" and suite["branch"] == {"name": "dev"}:
+        if suite["branch"] == {"name": "dev"}:
             continue
         checks = "landingChecks" if proof == "landing" else "checkRuns"
         jobs = suite.get(checks, {}).get("nodes", [])

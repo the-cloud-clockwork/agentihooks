@@ -1,0 +1,19 @@
+{
+  "id": "codex-count-living-servers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-balance-shows-only-what-lives",
+  "behaviour": "The Codex session count takes a saved connection record only on its own machine and only while its server, or its launcher before the server starts, runs; a record of unknown machine or server identity keeps its slot. Each tick ends the records of unlisted agents that were quiet for 24 hours on a machine in no live hive, and a Codex launch ends a dead record of its machine also when the runtime folder is gone.",
+  "seam": "hooks.context.account_sessions.managed_held, scripts.codex_session.binding.BindingStore.sweep_ended and scripts.codex_session.supervisor.reclaim_homes",
+  "tests": [
+    "tests/context/test_codex_count_living.py::test_a_record_counts_only_while_its_own_server_runs",
+    "tests/context/test_codex_count_living.py::test_a_record_of_another_machine_is_left_to_the_report_of_its_hive",
+    "tests/context/test_codex_count_living.py::test_a_launch_counts_before_its_server_starts_while_its_launcher_runs",
+    "tests/context/test_codex_count_living.py::test_a_record_of_unknown_machine_or_server_identity_keeps_its_slot",
+    "tests/feature_checks/test_balance_living.py::test_the_check_fails_once_dead_records_or_dead_logins_show_again",
+    "tests/codex_session/test_gone_machines.py::test_a_tick_ends_the_records_of_machines_in_no_live_hive",
+    "tests/codex_session/test_gone_machines.py::test_a_tick_ends_no_record_while_no_hive_is_live",
+    "tests/codex_session/test_gone_machines.py::test_a_launch_ends_a_dead_record_whose_runtime_folder_is_gone",
+    "tests/codex_session/test_gone_machines.py::test_a_launch_keeps_the_record_of_a_running_server_whose_folder_is_gone",
+    "tests/codex_session/test_gone_machines.py::test_a_busy_claim_leaves_a_gone_machine_to_the_next_tick"
+  ]
+}

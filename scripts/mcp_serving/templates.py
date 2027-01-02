@@ -71,7 +71,7 @@ def _entries(layers: Sequence[Path]) -> dict[str, _Entry]:
             if (
                 not file.is_file()
                 or file.is_symlink()
-                or any(part.startswith(".") for part in file.relative_to(root).parts)
+                or any(part.startswith(".") or part == "__pycache__" for part in file.relative_to(root).parts)
             ):
                 continue
             relative = file.relative_to(directory)
@@ -101,8 +101,14 @@ def _entries(layers: Sequence[Path]) -> dict[str, _Entry]:
     return found
 
 
+def _chain(home: Path) -> list[str]:
+    from scripts.profiles.doctrine_check import home_chain
+
+    return home_chain(home)
+
+
 def _caller_entries(home: Path) -> dict[str, _Entry] | None:
-    chain = profile_chain.rendered_chain(home)
+    chain = _chain(home)
     if not chain:
         return None
     if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]*", name) or ".." in name for name in chain):
@@ -192,7 +198,7 @@ class TemplatesProvider(Provider):
     async def _list_resource_templates(self) -> Sequence[ResourceTemplate]:
         if self.layers is None:
             home = await caller_home()
-            if home is None or not await asyncio.to_thread(profile_chain.rendered_chain, home.root):
+            if home is None or not await asyncio.to_thread(_chain, home.root):
                 return []
         return [ResourceTemplate.from_function(self.read, TEMPLATE, name="template", tags={"template"})]
 

@@ -118,6 +118,7 @@ POLICIES = {
         60,
         "retire",
         "remove verified directory",
+        ends=True,
     ),
     "container": Policy(
         "container",

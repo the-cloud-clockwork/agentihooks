@@ -1,0 +1,11 @@
+{
+  "id": "documentation-doctrine-reading-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-seven-roles-inside-limit",
+  "behaviour": "Documentation keeps its isolated kit and gains the canonical agentihooks server for document reading. Its caller may list and read resources and prompts through their four standard tools and native protocol operations; every other agentihooks tool stays hidden and direct calls are refused.",
+  "seam": "Documentation native home rendering and caller-aware MCP component visibility",
+  "tests": [
+    "tests/test_documentation_role.py::test_documentation_home_names_the_canonical_document_server",
+    "tests/test_mcp_visibility.py::test_documentation_caller_can_read_but_cannot_call_other_tools"
+  ]
+}

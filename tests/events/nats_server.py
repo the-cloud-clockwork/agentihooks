@@ -19,6 +19,7 @@ from nats.errors import Error as NatsError
 from nats.js.errors import APIError
 
 from scripts.events import nats
+from tests.held_port import held_port, reserve_port
 from tests.memory_room import free_bytes
 
 REQUIRED_ENV = "NATS_SERVER_REQUIRED"
@@ -44,14 +45,8 @@ def binary() -> str:
     return found
 
 
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 def closed_url() -> str:
-    return f"nats://127.0.0.1:{free_port()}"
+    return f"nats://127.0.0.1:{held_port()}"
 
 
 def _failed(what: str, log: Path | None) -> RuntimeError:
@@ -78,10 +73,12 @@ def wait_listening(port: int, process: subprocess.Popen, deadline_s: float = 10,
 def on_free_port(command: Callable[[int], list[str]], log: Path) -> Iterator[int]:
     """Run the server `command` names for a free port and yield the port.
 
-    Another process can take the port before the server does; for that reason alone a second port is tried.
+    The port is held from before the start, and a process that asks for it by number can still take it; for that
+    reason alone a second port is tried.
     """
     for again in (True, False):
-        port = free_port()
+        hold = reserve_port()
+        port = int(hold.getsockname()[1])
         with log.open("w") as out:
             process = subprocess.Popen(command(port), stdout=out, stderr=out)
         try:
@@ -96,6 +93,7 @@ def on_free_port(command: Callable[[int], list[str]], log: Path) -> Iterator[int
         finally:
             process.terminate()
             process.wait(10)
+            hold.close()
 
 
 def wait_logged(log: Path, text: str, deadline_s: float = 10) -> None:
@@ -204,15 +202,6 @@ def _replicated(url: str, size: int, deadline_s: float = 30) -> None:
     asyncio.run(probe())
 
 
-def _held_port() -> socket.socket:
-    """Return a socket bound to a free port and never listening, so no other bind takes the port while a server that
-    sets SO_REUSEADDR, as nats-server does, still binds it."""
-    hold = socket.socket()
-    hold.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    hold.bind(("127.0.0.1", 0))
-    return hold
-
-
 class Servers(list[str]):
     """The client urls of the running servers of a cluster, in the order they were started."""
 
@@ -292,7 +281,7 @@ def cluster(
     executable = binary()
     ports = root / "ports"
     ports.mkdir(parents=True, exist_ok=True)
-    holds = [_held_port() for _ in range(size)]
+    holds = [reserve_port() for _ in range(size)]
     listens = [f"127.0.0.1:{hold.getsockname()[1]}" for hold in holds]
     processes: list[subprocess.Popen] = []
     held = nullcontext(root / "stores") if on_disk else storage(root / "stores")

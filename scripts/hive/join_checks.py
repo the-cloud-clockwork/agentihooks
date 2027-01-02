@@ -111,9 +111,11 @@ def headed_checks(report: dict[str, Any]) -> dict[str, bool]:
 
 
 def transcript_ready(folder: str) -> bool:
+    """Claude makes the folder with its first transcript, so a missing one is judged by its nearest existing parent."""
     if not folder:
         return False
-    with TemporaryFile(dir=folder):
+    path = Path(folder)
+    with TemporaryFile(dir=next(place for place in (path, *path.parents) if os.path.lexists(place))):
         return True
 
 

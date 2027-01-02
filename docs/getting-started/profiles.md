@@ -281,6 +281,9 @@ Model, effort, and other Claude Code defaults come from `~/.claude/settings.json
    ```bash
    cp -r profiles/default profiles/myprofile
    ```
+   The copy says `disclosure: on`, as `default` does: its `CLAUDE.md` holds at most about 2,500 characters, and longer
+   passages go into `role-sections.md`, which its `doctrine.yaml` names. See
+   [progressive disclosure](../reference/progressive-disclosure.md#numbered-sections-of-a-profile).
 
 2. Set the profile's own mandatory `otel.agent_class` in `profiles/myprofile/profile.yml`
    using the declaration above, then edit `profiles/myprofile/CLAUDE.md` with your custom system prompt.

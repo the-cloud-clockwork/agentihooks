@@ -56,7 +56,7 @@ def test_the_start_persona_holds_the_floors_the_role_and_the_index_only(disclose
     assert all(marker in persona for marker in INLINE)
     assert not [marker for marker in ON_DEMAND if marker in persona]
     assert "# Doctrine on demand" in persona
-    assert f"agentihooks doctrine read <id> --home {disclosed}" in persona
+    assert "doctrine://<row>" in persona and "read resource" in persona
     assert "- shared/baseline — Baseline" in persona
     assert "- skill/pkg-skill — A package skill" in persona
     assert "/eng-skill" in persona and "/swarm-engineer" in persona
@@ -114,7 +114,7 @@ def test_large_start_index_keeps_every_id_and_full_descriptions_remain_queryable
     detailed = doctrine.index_text(rows, tmp_path, commands=True)
     assert len(inline) < 7200
     assert all(f"- {doc_id} — Read the task" in inline for doc_id, _ in rows)
-    assert all(f"{doc_id} — {description} — read: agentihooks doctrine read {doc_id}" in detailed for doc_id, _ in rows)
+    assert all(f"- {doc_id} — {description} — read resource doctrine://{doc_id}" in detailed for doc_id, _ in rows)
 
 
 @pytest.mark.feature("profile-disclosure-start-persona")
@@ -131,16 +131,17 @@ def test_numbered_start_index_groups_documents_without_losing_titles(tmp_path: P
     compact = doctrine.index_text(rows, tmp_path)
     detailed = doctrine.index_text(rows, tmp_path, commands=True)
     for name in names:
-        assert compact.count(name) == 1
-        assert f"- {name}#" in compact
+        prefix = name.casefold().removesuffix("-manifesto")
+        assert compact.count(f"{prefix}/") == 1
+        assert f"- {prefix}/" in compact
         for number in ("preamble", "2", "3", "4", "8.1"):
             title = f"{number} A complete section title for the delivery index"
             previous = doctrine.index_text([(f"rule/{number}", title)], tmp_path)
             label = previous.split(f"- rule/{number} — ", 1)[1]
             assert f"  - {number} — {label}" in compact
-            assert f"{name}#{number} — {title} — read: agentihooks doctrine read " in detailed
+            assert f"{name}#{number} — {title} — read resource doctrine://" in detailed
     assert "- rule/retained — A standalone…" in compact
-    assert "<document>#<section>" in compact
+    assert "a row joins it with `/`" in compact
 
 
 @pytest.mark.feature("profile-disclosure-start-persona")
@@ -200,7 +201,7 @@ def test_the_index_says_when_a_document_is_read_between_the_read_line_and_the_fi
     rows = [("rule/one", "One rule")]
     for text in (doctrine.index_text(rows, tmp_path), doctrine.index_text(rows, tmp_path, commands=True)):
         assert text.count(WHEN_TO_READ) == 1
-        assert text.index("Read: `agentihooks doctrine read") < text.index(WHEN_TO_READ) < text.index("- rule/one")
+        assert text.index("Each row's address is") < text.index(WHEN_TO_READ) < text.index("- rule/one")
     persona = (disclosed / "CLAUDE.md").read_text()
     assert WHEN_TO_READ in persona[persona.index("# Doctrine on demand") :]
     assert WHEN_TO_READ in doctrine.index(disclosed)

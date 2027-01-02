@@ -17,6 +17,8 @@ RULE = PACKAGE / "rules" / "tick-pattern.md"
 ENGINEER = PACKAGE / "roles" / "engineer" / ".claude" / "skills" / "swarm-engineer" / "SKILL.md"
 MASTER = PACKAGE / "roles" / "master" / ".claude" / "skills" / "swarm-master" / "SKILL.md"
 ROLES = tuple(sorted(path.parent.name for path in (PACKAGE / "roles").glob("*/profile.yml")))
+SWITCHED = ("judge",)
+LISTED = tuple(role for role in ROLES if role not in SWITCHED)
 COMMANDS = (
     "python -m scripts.tick.new_step",
     'python -m scripts.tick_pattern --base "$BASE"',
@@ -111,16 +113,29 @@ def test_role_list_covers_every_package_role_folder() -> None:
     assert ROLES == tuple(sorted(path.name for path in folders))
 
 
-@pytest.mark.parametrize("role", ROLES)
+@pytest.mark.parametrize("role", LISTED)
 def test_tick_pattern_rule_folds_into_every_role_persona(world: dict, role: str) -> None:
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     world["install"]._save_state({})
     out = render.render_claude(role)
     assert out is not None
-    persona = (out / "CLAUDE.md").read_text()
 
-    assert persona.count(f"<!-- rule: tick-pattern.md (rule) -->\n{RULE.read_text().strip()}") == 1
+    assert doctrine.read(out, "rule/tick-pattern") == RULE.read_text()
+    assert RULE.read_text().strip() not in (out / "CLAUDE.md").read_text()
+
+
+@pytest.mark.feature("judge-home-compiled-start")
+@pytest.mark.parametrize("role", SWITCHED)
+def test_a_switched_role_reads_the_tick_pattern_rule_at_its_address(world: dict, role: str) -> None:
+    from scripts.profiles import doctrine, render
+
+    world["install"]._save_state({})
+    out = render.render_claude(role)
+
+    assert out is not None
+    assert doctrine.read(out, "rule/tick-pattern") == RULE.read_text()
+    assert RULE.read_text().strip() not in (out / "CLAUDE.md").read_text()
 
 
 def test_swarm_engineer_loads_tick_step_first_for_a_tick_task() -> None:

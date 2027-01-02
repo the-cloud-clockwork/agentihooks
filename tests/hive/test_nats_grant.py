@@ -495,7 +495,7 @@ def test_a_failed_push_keeps_the_revocation_for_the_next_push(admin, signer, mon
         signer.operator,
         signer.account,
         signer.system_credentials,
-        f"nats://127.0.0.1:{nats_server.free_port()}",
+        nats_server.closed_url(),
         signer.trusted_operator,
     )
     with pytest.raises(TimeoutError):

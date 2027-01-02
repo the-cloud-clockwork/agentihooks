@@ -176,8 +176,8 @@ def test_refused_and_duplicate_rows_judge_expiry_at_the_table_time_not_the_clock
 
 
 def test_a_refused_row_counts_only_the_sessions_running_on_it() -> None:
-    environ = {"AH_CX_TOKEN_old": _expiring_at("acct-3", 50), "AH_CX_TOKEN_new": _expiring_at("acct-4", 10**6)}
-    rows = agents_quota.refused_rows(environ, {"other": 4}, 10**6 + 100.0)
+    environ = {"AH_CX_TOKEN_old": _expiring_at("acct-3", 50), "AH_CX_TOKEN_new": _expiring_at("acct-4", 6 * DAY)}
+    rows = agents_quota.refused_rows(environ, {"other": 4}, 6 * DAY + 100.0)
     assert sorted((row.account, row.state, row.sessions) for row in rows) == [
         ("new", agents_quota.EXPIRED, 0),
         ("old", agents_quota.EXPIRED, 0),

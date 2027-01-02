@@ -233,7 +233,8 @@ forwarding needs: endpoint protocol generation one, `surface_interest`,
 `health_check` and `detached_server_daemon`). herdr 0.9.5 reports
 `detached_server_daemon` true only when the server leads its own session, and
 `herdr machine add` refuses any other server as not ready for saved machines; the
-supervisor and the probe both start `herdr server` in a new session.
+supervisor, the probe and the helper of a hive each start their server in a new
+session.
 `scripts.swarm_v2.herdr.capabilities` (SV2-HDR-01) holds that contract and the
 remote operation matrix; `python -m scripts.swarm_v2.herdr.capabilities TARGET
 INCARNATION` qualifies a saved machine before any remote terminal is promised

@@ -1,0 +1,17 @@
+{
+  "id": "hive-start-quota-one-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-start-steps-over-eight-seconds",
+  "behaviour": "An agent start on a hive asks the record store for everything its quota rows need in one round, as the hub does, and looks the live masters up once for both harnesses. A store that does not answer leaves the rows read one by one as before.",
+  "seam": "scripts.swarm.capacity.worker_accounts",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.start_quota_unblocked"
+  ],
+  "tests": [
+    "tests/swarm/test_worker_capacity.py::test_the_quota_rows_of_a_hive_start_are_asked_for_together",
+    "tests/swarm/test_worker_capacity.py::test_a_hive_start_still_reads_its_quota_rows_when_the_store_does_not_answer",
+    "tests/test_start_quota_unblocked.py::test_the_check_fails_once_the_live_masters_are_looked_up_for_each_harness"
+  ]
+}

@@ -6,6 +6,7 @@ import time
 
 from scripts.hive import headroom, registry, starts
 from scripts.hive.orders import Consumer
+from scripts.packaging.failover_patience import late_answers
 from scripts.swarm import lease
 from scripts.swarm.capacity import Account
 from scripts.swarm.controller import FencedRuntime
@@ -133,10 +134,11 @@ def controller() -> None:
 
 def main() -> None:
     mode = sys.argv[1]
-    if mode == "ready":
-        assert connect().redis.exists(READY)
-    else:
-        {"worker": worker, "agent": agent, "controller": controller}[mode]()
+    with late_answers():
+        if mode == "ready":
+            assert connect().redis.exists(READY)
+        else:
+            {"worker": worker, "agent": agent, "controller": controller}[mode]()
 
 
 if __name__ == "__main__":

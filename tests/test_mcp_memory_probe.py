@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import socket
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler
@@ -11,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts import mcp_memory_probe
+from tests.held_port import held_port
 from tests.joined_server import JoinedServer
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
@@ -90,9 +90,7 @@ def test_the_soak_lasts_as_long_as_the_load(health: tuple[JoinedServer, list[str
 
 @pytest.mark.feature("mcp-daemon-memory-topology")
 def test_the_first_health_request_without_a_reply_ends_the_soak() -> None:
-    with socket.socket() as silent:
-        silent.bind(("127.0.0.1", 0))
-        assert mcp_memory_probe.soak(silent.getsockname()[1], 1_000, threading.Event()) == (0, 1)
+    assert mcp_memory_probe.soak(held_port(), 1_000, threading.Event()) == (0, 1)
 
 
 @pytest.mark.feature("mcp-daemon-memory-topology")

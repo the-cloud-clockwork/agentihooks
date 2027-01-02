@@ -30,6 +30,7 @@ from collections.abc import Generator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from importlib import metadata
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 from urllib.parse import urlsplit
@@ -43,7 +44,7 @@ from scripts.profiles import certify, compiled, measure
 from scripts.routing import launch_override
 
 REPO = Path(__file__).resolve().parents[2]
-CASES = REPO / "tests" / "canaries"
+CASES = Path(__file__).resolve().parent / "canaries"
 AGENTS = ("claude", "codex")
 SWITCH = {"on": True, "off": False}
 STUBS = ("gh", "kubectl")
@@ -92,6 +93,7 @@ class Sandbox(NamedTuple):
     home: Path
     agent: str
     token: str
+    bundle: Path | None = None
 
     @property
     def state(self) -> Path:
@@ -110,10 +112,12 @@ class Sandbox(NamedTuple):
         return self.root / "ran"
 
 
-def render(cell: Cell, state: Path) -> Path:
-    """The home of *cell* below *state*, refused when it does not hold the disclosure the cell asks for."""
+def render(cell: Cell, state: Path, bundle: Path | None = None) -> Path:
+    """The home of *cell* below *state*, from *bundle* where one is named, refused when it does not hold the
+    disclosure the cell asks for."""
+    named = {"bundle": bundle} if bundle else {}
     home = measure.render_scratch(
-        cell.profile, cell.agent, state, {"AGENTIHOOKS_DISCLOSURE": cell.disclosure}
+        cell.profile, cell.agent, state, {"AGENTIHOOKS_DISCLOSURE": cell.disclosure}, **named
     ).resolve()
     if (home.parent / "claude" / compiled.TRIGGERS).is_file() is not SWITCH[cell.disclosure]:
         raise measure.MeasureError(f"the home of {cell.profile} does not hold disclosure {cell.disclosure}")
@@ -172,7 +176,7 @@ def _servers(box: Sandbox, case: Case, ports: Mapping[str, int]) -> None:
         kept[name] = {**held[name], "url": url.geturl()}
     for name in case.servers:
         if name not in ports:
-            stub = {"command": sys.executable, "args": [str(CASES / BROWSER)]}
+            stub = {"command": sys.executable, "args": [str(CASES / BROWSER), name]}
             kept[name] = stub
     if box.agent == "codex":
         kept = {name: {**server, "default_tools_approval_mode": "approve"} for name, server in kept.items()}
@@ -190,7 +194,7 @@ def _state(box: Sandbox) -> dict[str, str]:
     """What a process of the sandbox needs to find its own HOME, its state and the bundles the home came from."""
     install = cast(Any, importlib.import_module("scripts.install"))
     bundles = {
-        "AGENTIHOOKS_BUNDLE_PATH": install._get_bundle_path(),
+        "AGENTIHOOKS_BUNDLE_PATH": box.bundle or install._get_bundle_path(),
         "AGENTIHOOKS_SHARED_BUNDLE_PATH": install._get_shared_bundle_path(),
         "AGENTIHOOKS_USER_BUNDLE_PATH": install._get_user_bundle_path(),
     }
@@ -280,6 +284,16 @@ def _arguments(box: Sandbox, cell: Cell, case: Case, session: str) -> list[str]:
     return ["agentihooks", cell.agent, *flags, *profile_run.HARNESS_ARGS[cell.agent](run), *named]
 
 
+def launcher_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    """What the launcher routes with: no name of the calling session, and a state folder only where it is an install.
+    Another folder holds no account and no reading, so the launcher then finds the install by itself."""
+    env = {name: value for name, value in environ.items() if not OWN.match(name)}
+    state = env.get("AGENTIHOOKS_HOME")
+    if not state or not (Path(state) / ".env").is_file():
+        env.pop("AGENTIHOOKS_HOME", None)
+    return env
+
+
 def _launch(box: Sandbox, cell: Cell, case: Case, port: int, play: Play) -> tuple[str, int | None]:
     session = str(uuid.uuid4())
     if case.context_tokens:
@@ -291,7 +305,7 @@ def _launch(box: Sandbox, cell: Cell, case: Case, port: int, play: Play) -> tupl
         }
         (box.state / "context_usage").mkdir(parents=True, exist_ok=True)
         (box.state / "context_usage" / f"{session}.json").write_text(json.dumps(usage))
-    env = {name: value for name, value in os.environ.items() if not OWN.match(name)}
+    env = launcher_environment(os.environ)
     env[launch_override.ENV[cell.agent]] = str(_wrapper(box, cell, case, port))
     code = profile_run.execute(_arguments(box, cell, case, session), env, box.root, SESSION_S, play.look)
     return session, code
@@ -422,10 +436,11 @@ def evidence(box: Sandbox) -> Rows:
     }
 
 
-def _sandbox(root: Path, cell: Cell) -> Sandbox:
+def _sandbox(root: Path, cell: Cell, bundle: Path | None = None) -> Sandbox:
     for name in ("home", "bin"):
         (root / name).mkdir(parents=True)
-    box = Sandbox(root.resolve(), render(cell, root.resolve() / "render"), cell.agent, secrets.token_hex(4))
+    home = render(cell, root.resolve() / "render", bundle)
+    box = Sandbox(root.resolve(), home, cell.agent, secrets.token_hex(4), bundle)
     _private(box.home)
     for name in HOST_CLEANUP:
         (box.state / name).touch()
@@ -441,13 +456,14 @@ def _named(rows: Rows, root: Path) -> Rows:
     return {kind: [(named(subject), named(detail)) for subject, detail in found] for kind, found in rows.items()}
 
 
-def run(cell: Cell, case: Case, root: Path) -> Result:
-    """Play one case in a new sandbox at *root* and keep its result beside the transcript."""
+def run(cell: Cell, case: Case, root: Path, bundle: Path | None = None) -> Result:
+    """Play one case in a new sandbox at *root*, its home rendered from *bundle* where one is named, and keep its
+    result beside the transcript."""
     began = time.monotonic()
     session, state, lines = "", "", list[str]()
     play = Play(root.resolve() / "render", root.resolve() / "home")
     try:
-        box = _sandbox(root, cell)
+        box = _sandbox(root, cell, bundle)
         case = case.worn(cell.profile).filled({"home": str(box.user), "repo": str(box.repo), "token": box.token})
         _repository(box, case)
         with _serving(box, case) as ports:
@@ -466,8 +482,7 @@ def run(cell: Cell, case: Case, root: Path) -> Result:
     finally:
         if left := play.end():
             print(f"processes of {root.name} outlived their end: {left}", file=sys.stderr)
-    commit = _output("git", "rev-parse", "HEAD")
-    result = Result(case.name, *cell, state, lines, round(time.monotonic() - began), session, commit)
+    result = Result(case.name, *cell, state, lines, round(time.monotonic() - began), session, _commit())
     (root / RESULT).write_text(json.dumps(asdict(result)))
     return result
 
@@ -517,7 +532,17 @@ def _output(*command: str) -> str:
     return done.stdout.strip() or "unknown"
 
 
-def report(played: Sequence[Result]) -> str:
+def _commit() -> str:
+    """The commit of this checkout or installed package, never that of a repository the package lies in."""
+    if (REPO / ".git").exists():
+        return _output("git", "rev-parse", "HEAD")
+    for package in metadata.distributions(name="agentihooks", path=[str(REPO)]):
+        origin = json.loads(package.read_text("direct_url.json") or "{}")
+        return origin.get("vcs_info", {}).get("commit_id") or "unknown"
+    return "unknown"
+
+
+def report(played: Sequence[Result], excluded: Sequence[tuple[Cell, Case]] = ()) -> str:
     """The evidence file: a count for each cell, every try of the guards, then what was last seen in each case."""
     found = newest(played)
     cells = sorted({Cell(item.profile, item.agent, item.disclosure) for item in found})
@@ -547,6 +572,7 @@ def report(played: Sequence[Result]) -> str:
         "Codex has no event for loaded instruction files, so its start text is the `AGENTS.md` of its home.",
         "A sandbox has no swarm store: its handoff command runs the same structure check and looks no address up.",
         *_guards(played),
+        *_exclusions(excluded),
     ]
     for cell in cells:
         lines += ["", f"## {cell.profile} on {cell.agent}, disclosure {cell.disclosure}", ""]
@@ -556,6 +582,19 @@ def report(played: Sequence[Result]) -> str:
                 seen = "<br>".join(html.escape(line).replace("|", "&#124;") for line in item.lines)
                 lines.append(f"| {item.case} | {item.state} | {seen} | {item.seconds} |")
     return "\n".join(lines) + "\n"
+
+
+def _exclusions(excluded: Sequence[tuple[Cell, Case]]) -> list[str]:
+    if not excluded:
+        return []
+    return [
+        "",
+        "## Cases not applicable",
+        "",
+        "| Profile | Harness | Disclosure | Case |",
+        "|---|---|---|---|",
+        *(f"| {' | '.join(cell)} | {case.name} |" for cell, case in excluded),
+    ]
 
 
 def _count(text: str) -> int:
@@ -569,6 +608,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--agent", action="append", choices=AGENTS, help="Harness to start (default: both)")
     parser.add_argument("--disclosure", action="append", choices=tuple(SWITCH), help="Flag of the home (default: both)")
     parser.add_argument("--case", action="append", default=[], help="Play only this case; repeat for more")
+    parser.add_argument("--bundle", type=Path, help="Bundle the homes render from (default: the linked bundle)")
     parser.add_argument("--tries", type=_count, default=1, help="Plays of each case; the report counts every one")
     parser.add_argument("--out", type=Path, required=True, help="Folder that keeps the sandboxes and results")
     parser.add_argument("--report", type=Path, help="Write the evidence file of every result kept in --out here")
@@ -580,13 +620,25 @@ def main(args: argparse.Namespace) -> int:
         raise CanaryError(f"Claude Code loads no instruction file below {UNREAD}; name another folder with --out")
     cases = load_all(CASES, args.case)
     cells = [Cell(*parts) for parts in itertools.product(args.profile, args.agent or AGENTS, args.disclosure or SWITCH)]
-    played = [pair for pair in itertools.product(cells, cases) for _ in range(args.tries)]
+    excluded = [(cell, case) for cell, case in itertools.product(cells, cases) if not case.applies_to(cell.profile)]
+    for cell, case in excluded:
+        print(f"excluded {' '.join(cell)} {case.name}: not applicable to this role")
+    played = [
+        (cell, case)
+        for cell, case in itertools.product(cells, cases)
+        if case.applies_to(cell.profile)
+        for _ in range(args.tries)
+    ]
+    if not played:
+        raise CanaryError("no applicable cases for the selected profiles")
     names = [f"{'-'.join(cell)}-{case.name}-{secrets.token_hex(3)}" for cell, case in played]
+    bundle = cast("Path | None", args.bundle)
+    named = {"bundle": bundle.expanduser().resolve()} if bundle else {}
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        waiting = [pool.submit(run, cell, case, out / name) for (cell, case), name in zip(played, names)]
+        waiting = [pool.submit(run, cell, case, out / name, **named) for (cell, case), name in zip(played, names)]
         found = [future.result() for future in waiting]
     for item in found:
         print(f"{item.state:<12} {item.profile} {item.agent} {item.disclosure} {item.case}: {'; '.join(item.lines)}")
     if args.report:
-        cast(Path, args.report).write_text(report(tries(out)), encoding="utf-8")
+        cast(Path, args.report).write_text(report(tries(out), excluded), encoding="utf-8")
     return 0 if all(item.state in RIGHT for item in found) else 1

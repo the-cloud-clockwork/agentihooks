@@ -3,6 +3,7 @@ import json
 import socket
 import subprocess
 from collections.abc import Awaitable, Callable
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -13,6 +14,7 @@ import pytest
 from nats.js.api import StreamConfig
 
 from tests.events import nats_server
+from tests.held_port import reserve_port
 
 
 def test_a_listening_port_does_not_make_an_unstarted_child_ready(monkeypatch, tmp_path):
@@ -25,7 +27,6 @@ def test_a_listening_port_does_not_make_an_unstarted_child_ready(monkeypatch, tm
     )
     listener = Mock()
     monkeypatch.setattr(nats_server, "binary", lambda: "nats-server")
-    monkeypatch.setattr(nats_server, "free_port", lambda: 4222, raising=False)
     monkeypatch.setattr(nats_server.subprocess, "Popen", lambda *args, **kwargs: process)
     monkeypatch.setattr(nats_server.socket, "create_connection", listener)
 
@@ -104,13 +105,15 @@ def test_a_port_that_was_taken_is_changed_once(monkeypatch: pytest.MonkeyPatch, 
     def command(port: int) -> list[str]:
         return [nats_server.binary(), "-a", "127.0.0.1", "-p", str(port)]
 
-    free = nats_server.free_port()
-    with socket.create_server(("127.0.0.1", 0)) as held:
-        taken = held.getsockname()[1]
-        monkeypatch.setattr(nats_server, "free_port", Mock(side_effect=[taken, free]))
+    free, first, second, third = (reserve_port() for _ in range(4))
+    chosen = free.getsockname()[1]
+    with ExitStack() as listeners:
+        for taken in (first, second, third):
+            listeners.enter_context(socket.create_server(taken.getsockname()))
+        monkeypatch.setattr(nats_server, "reserve_port", Mock(side_effect=[first, free]))
         with nats_server.on_free_port(command, tmp_path / "nats.log") as port:
-            assert port == free
-        monkeypatch.setattr(nats_server, "free_port", Mock(side_effect=[taken, taken]))
+            assert port == chosen
+        monkeypatch.setattr(nats_server, "reserve_port", Mock(side_effect=[second, third]))
         with pytest.raises(RuntimeError, match=nats_server.PORT_TAKEN):
             with nats_server.on_free_port(command, tmp_path / "nats.log"):
                 pytest.fail("another process's listener counts as the server")

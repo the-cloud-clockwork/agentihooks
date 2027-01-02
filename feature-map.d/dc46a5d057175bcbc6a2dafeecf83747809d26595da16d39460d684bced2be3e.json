@@ -27,11 +27,14 @@
     "tests/swarm/test_progress_email_reading_session.py::test_missing_helper_identity_retains_the_seat_rule",
     "tests/swarm/test_progress_email_reading_session.py::test_another_seats_helper_can_save_its_review",
     "tests/swarm/test_progress_email_reading_session.py::test_claude_helper_consumes_only_the_hook_issued_reference",
+    "tests/swarm/test_progress_email_reading_session.py::test_claude_helper_reference_never_reads_as_an_option",
     "tests/swarm/test_progress_email_reading_session.py::test_forged_receipt_reference_does_not_make_a_helper",
     "tests/hooks/test_progress_email_review.py::test_only_an_actual_unambiguous_review_command_can_issue_proof",
     "tests/hooks/test_progress_email_review.py::test_other_tools_do_not_issue_proof",
     "tests/swarm/test_progress_email_reading_session.py::test_fresh_check_plays_the_installed_command_without_sending_mail",
     "tests/swarm/test_progress_email_reading_session.py::test_a_helper_that_holds_the_send_lock_cannot_review_itself",
-    "tests/swarm/test_progress_email_reading_session.py::test_fresh_check_refuses_a_bridge_that_loses_the_helper"
+    "tests/swarm/test_progress_email_reading_session.py::test_fresh_check_refuses_a_bridge_that_loses_the_helper",
+    "tests/integration/front_door_drill/test_front_door_drill.py::test_the_drill_mail_is_approved_by_another_reader_then_sent_once",
+    "tests/integration/front_door_drill/test_front_door_drill.py::test_a_drill_mail_with_no_review_never_reaches_the_outbox"
   ]
 }

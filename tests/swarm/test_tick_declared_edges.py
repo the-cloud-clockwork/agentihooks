@@ -63,7 +63,14 @@ TODAY = {
         "hive rollout halt",
         "deliver pending scope",
     ],
-    "wrapper metrics": ["metrics record", "bottleneck status", "inbox wake", "snapshot job", "knowledge warm"],
+    "wrapper metrics": [
+        "metrics record",
+        "bottleneck status",
+        "inbox wake",
+        "snapshot job",
+        "knowledge warm",
+        "note index fill",
+    ],
     "closing": ["last tick", "heartbeat", "status publish", "step starvation"],
 }
 EDGES = (

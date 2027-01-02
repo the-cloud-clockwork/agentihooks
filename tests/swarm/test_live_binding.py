@@ -1753,6 +1753,73 @@ def test_hosted_agent_without_a_join_report_is_never_retired_on_its_home(
     assert (report["state"], report["differences"]) == ("matching", {})
 
 
+WORKER_HOME = "/home/worker/.agentihooks/cx/e35d109f8db94c93/codex"
+
+
+def _unreported(hive: str) -> AgentRecord:
+    """An agent the hub admitted onto ``hive`` as its record stands while its launch report has no answer."""
+    return AgentRecord("old", "eng", "one", state="working", pane_id="w2:p9", launched_at=100, hive=hive)
+
+
+def _worker_facts() -> dict[str, Any]:
+    launched = {"harness": "codex", "profile": "engineer", "model": "gpt", "effort": "high", "account": "team"}
+    return {**launched, "home": WORKER_HOME, "hooks": True}
+
+
+@pytest.mark.feature("unreported-start-keeps-its-claim")
+def test_tick_keeps_a_started_agent_whose_launch_report_got_no_answer(
+    launched: tuple[RedisStore, FakeRuntime, FakeLedger], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import commands
+    from scripts.swarm.tick import tick
+
+    store, runtime, ledger = launched
+    tick("sw", store, ledger, runtime, 100)
+    monkeypatch.setattr(commands, "hive_id", lambda: "controller")
+    old = next(a for a in store.agents("sw") if a.lane == "eng")
+    started = replace(_unreported("stable"), name=old.name, seat=old.seat, started_at=old.started_at)
+    started = store.start_execution("sw", started, old.execution_id)
+    runtime.bindings = lambda agents: {a.name: _worker_facts() for a in agents if a.name == old.name}
+    for late in (False, True):
+        if late:
+            decision = {
+                "harness": "codex",
+                "profile": "engineer",
+                "profile_decision": {"validation": {"home": WORKER_HOME}},
+            }
+            assert store.execution_registry.set_launch("sw", started.execution_id, decision)
+        tick("sw", store, ledger, runtime, 300 if late else 200)
+        report = json.loads(store.redis.hget(store.key("sw", "live-bindings"), old.name))
+        assert (report["state"], report["differences"]) == ("matching", {})
+        assert old.name not in runtime.killed
+        assert store.claimant("sw", "one") == ledger.rows["one"]["claimed_by"] == old.name
+
+
+@pytest.mark.feature("unreported-start-keeps-its-claim")
+@pytest.mark.parametrize("field", ["model", "effort", "account", "hooks", "profile"])
+def test_an_unreported_start_still_differs_on_what_its_record_holds(
+    monkeypatch: pytest.MonkeyPatch, field: str
+) -> None:
+    from scripts.swarm import commands
+
+    monkeypatch.setattr(commands, "hive_id", lambda: "controller")
+    agent = live_binding.fill(_unreported("stable"), _worker_facts())
+    assert live_binding.compare(agent, _worker_facts()) == {}
+    assert list(live_binding.compare(agent, {**_worker_facts(), field: "other"})) == [field]
+
+
+@pytest.mark.feature("unreported-start-keeps-its-claim")
+def test_an_unreported_start_on_this_hive_still_expects_the_profile_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.swarm import commands
+
+    monkeypatch.setattr(commands, "hive_id", lambda: "controller")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    agent = live_binding.fill(_unreported("controller"), _worker_facts())
+    assert list(live_binding.compare(agent, _worker_facts())) == ["home"]
+
+
 def test_local_agent_without_validation_still_expects_the_profile_home(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

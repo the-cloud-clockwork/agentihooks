@@ -226,7 +226,8 @@ class Session:
         return True
 
     def status_mail(self, store: Any) -> None:
-        """Write the status mail to the drill's own outbox, when the shared record says it is due and gives the lock."""
+        """Write the status mail to the drill's own outbox, when the shared record says it is due, gives the lock and
+        approves the mail a played second reader reviewed."""
         from scripts.swarm import progress_email
 
         repo, home, now = Path(os.environ["DRILL_REPO"]).name, Path.home(), time.time()
@@ -235,11 +236,15 @@ class Session:
             return
         if not change(store, repo, home, lambda kept: progress_email.lock(kept, self.name, now)):
             return
+        report: dict[str, Any] = {"left": 1, "commits": [], "digest": f"drill {now}"}
+        proven = [{"fact": "one line is left", "verdict": "right", "looked_at": "the drill"}]
+        review = {**report, "facts": proven, "verdict": "ok", "doc_at": now, "left_at": now}
+        change(store, repo, home, lambda kept: progress_email.review_save(kept, review, now, "drill reader"))
+        change(store, repo, home, lambda kept: progress_email.approve(kept, report, now, self.name))
         kept = progress_email.read(store, repo, home)
         to = kept["state"]["recipient"] if kept else ""
         with (folder() / "outbox.jsonl").open("a") as outbox:
             outbox.write(json.dumps({"to": to, "by": self.name, "seat": self.seat, "at": now}) + "\n")
-        report: dict[str, Any] = {"left": 1, "commits": []}
         change(store, repo, home, lambda kept: progress_email.sent(kept, report, time.time(), (self.seat, self.name)))
         note("sent", name=self.name, seat=self.seat, to=to)
 

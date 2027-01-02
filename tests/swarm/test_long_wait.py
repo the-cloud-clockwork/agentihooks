@@ -4,6 +4,7 @@ import itertools
 import json
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -339,6 +340,120 @@ def test_a_bare_wait_ends_with_its_time(rig: Callable[..., Rig]) -> None:
     held.run()
     [waiting] = held.waiting()
     assert held.run(NOW + 45 * MINUTE) == [f"closed the waiting task {waiting}: its time passed"]
+
+
+GREEN = PullRequest("OPEN", None, NOW, False, resolved=True, draft=True)
+
+
+def minutes_away(minutes: int) -> dict[str, Any]:
+    moment = datetime.fromtimestamp(NOW / 1000 + minutes * 60, UTC)
+    return {"kind": "time", "target": moment.isoformat()}
+
+
+def drafted(rig: Callable[..., Rig], pull: PullRequest | None = GREEN) -> Rig:
+    """A CI agent whose task records the pull request ``pull``."""
+    held = rig("enforce", "ci")
+    held.rows["t1"] |= {"state": "pr", "pr_url": URL}
+    if pull:
+        held.pulls[URL] = pull
+    return held
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_green_draft_that_waits_for_its_minute_frees_the_seat_and_comes_back_at_that_minute(
+    rig: Callable[..., Rig],
+) -> None:
+    held = drafted(rig)
+    held.wait(26, minutes_away(26))
+    assert len(held.run()) == 1
+    [waiting] = held.waiting()
+    [text] = held.asked()
+    assert held.rows["t1"]["depends_on"] == ["t0", waiting] and f"its draft {URL} is green" in text
+    held.store.drop_agent("sw", ME)
+    assert held.run(NOW + 25 * MINUTE) == []
+    assert held.run(NOW + 26 * MINUTE) == [f"closed the waiting task {waiting}: its time passed"]
+    assert held.rows["t1"]["state"] == "pr" and held.pulls[URL].draft
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_green_draft_that_waits_for_a_word_comes_back_with_the_answer(rig: Callable[..., Rig]) -> None:
+    held = drafted(rig)
+    asked = held.inbox.send(ME, "slave@sw", "may it merge now?")
+    held.wait(720, {"kind": "reply", "target": asked.id})
+    assert held.run(NOW + 10 * MINUTE) == []
+    assert len(held.run(NOW + 11 * MINUTE)) == 1
+    [waiting] = held.waiting()
+    assert "wait --on reply <id>" in held.asked()[0]
+    assert held.run(NOW + 30 * MINUTE) == []
+    held.inbox.reply(asked.id, asked.address, "merge now")
+    [closed] = held.run(NOW + 31 * MINUTE)
+    assert closed.startswith(f"closed the waiting task {waiting}: message {asked.id}, now done")
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize(
+    ("minutes", "on", "age", "long"),
+    [
+        (10, minutes_away(10), 0, False),
+        (11, minutes_away(11), 0, True),
+        (25, None, 10, False),
+        (25, None, 11, True),
+        (720, {"kind": "merge", "target": "https://github.com/o/r/pull/8"}, 11, True),
+        (720, CHECKS, 700, False),
+        (720, {"kind": "lab", "target": "https://github.com/o/r/runs/7"}, 700, False),
+    ],
+)
+def test_what_a_wait_beside_a_green_draft_is_on_decides_when_it_is_long(
+    rig: Callable[..., Rig], minutes: int, on: dict[str, Any] | None, age: int, long: bool
+) -> None:
+    held = drafted(rig)
+    held.wait(minutes, on)
+    assert bool(held.run(NOW + age * MINUTE)) is long
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize(
+    "pull",
+    [
+        replace(GREEN, resolved=False, running=True),
+        replace(GREEN, red=True),
+        replace(GREEN, running=True),
+        replace(GREEN, checks_pending=True),
+        replace(GREEN, merge_problem="has a merge conflict"),
+        replace(GREEN, draft=False),
+        replace(GREEN, state="MERGED"),
+        None,
+    ],
+    ids=[
+        "checks running",
+        "red",
+        "a run started again",
+        "a check outside the gate pending",
+        "conflict",
+        "no draft",
+        "merged",
+        "GitHub gave no answer",
+    ],
+)
+def test_only_a_green_draft_shortens_the_mark(rig: Callable[..., Rig], pull: PullRequest | None) -> None:
+    held = drafted(rig, pull)
+    held.wait(26, minutes_away(26))
+    assert held.run(NOW + 20 * MINUTE) == [] and held.asked() == [] and held.waiting() == []
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize(
+    ("minutes", "on", "age", "reads"),
+    [(720, CHECKS, 20, 0), (240, TIME, 20, 0), (720, REPLY, 10, 0), (720, REPLY, 61, 0), (720, REPLY, 11, 1)],
+)
+def test_only_a_wait_the_shorter_mark_decides_reads_the_pull_request(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch, minutes: int, on: dict[str, Any], age: int, reads: int
+) -> None:
+    held, asked = drafted(rig), list[str]()
+    monkeypatch.setattr(held, "pulls", SimpleNamespace(get=lambda url: asked.append(url) or GREEN))
+    held.wait(minutes, on)
+    held.run(NOW + age * MINUTE)
+    assert asked == [URL] * reads
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")

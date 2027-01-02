@@ -116,14 +116,27 @@ def ensure_skills_root(root: Path) -> None:
     _exclude_locally(root, "/.agents/")
 
 
-def rule_files(root: Path) -> dict[str, Path]:
-    """The rule files of a repository by name; a file that leads out of the repository is no rule."""
-    files = sorted((root / RULES).glob("*.md"))
+def rule_files(root: Path, folder: Path | None = None) -> dict[str, Path]:
+    """The rule files of a folder of a repository by name, its root when none is given.
+
+    A file that leads out of the repository is no rule.
+    """
+    files = sorted(((folder or root) / RULES).glob("*.md"))
     return {
         path.name: path
         for path in files
         if path.name != "README.md" and path.is_file() and path.resolve().is_relative_to(root.resolve())
     }
+
+
+def served_rules(root: Path, asked: str) -> dict[str, Path]:
+    """The rule files at the root and in the rules folder nearest to the asked folder, which wins on a name."""
+    top, folder = root.resolve(), Path(asked).resolve()
+    if not folder.is_relative_to(top):
+        return rule_files(root)
+    while folder != top and not (folder / RULES).is_dir():
+        folder = folder.parent
+    return dict(sorted((rule_files(root) | rule_files(root, root / folder.relative_to(top))).items()))
 
 
 def memory_file(root: Path, environ: Mapping[str, str] | None = None) -> Path | None:

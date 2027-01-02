@@ -9,6 +9,7 @@ receipt.
 
 import contextlib
 import copy
+import functools
 import http.client
 import itertools
 import json
@@ -23,6 +24,7 @@ from collections.abc import Callable, Collection, Generator, MutableMapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -54,6 +56,7 @@ HISTORY = 5000
 WAITS = "it waits for a session started after its release to show its fix check {check}"
 NAMELESS = "closes only on a registered fresh session check"
 UNBUILT = "is not in this build yet, so the task waits for the next update"
+UNSURE = ", and it is not known here whether dev registers it, so the next try asks again"
 NOWHERE = "is not registered on dev either, so no update brings it"
 LISTING = "agentihooks ledger fresh-checks"
 CLOSEST = 5
@@ -1011,6 +1014,22 @@ def runtime(source: Path = SOURCE, run: Runner = subprocess.run) -> Runtime | No
     return Runtime(remote.group(1).lower(), revision, int(moved.group(1)) * 1000)
 
 
+@functools.cache
+def revision() -> str:
+    """The commit this process runs from, empty when it cannot say."""
+    found = runtime()
+    return found.revision if found else ""
+
+
+def build() -> str:
+    """The build that judges whether a named check is registered: the commit of this process and the checks it or the
+    hosted ledger service knows. Empty when that service did not answer."""
+    names = served()
+    if names is None:
+        return ""
+    return sha256(json.dumps([revision(), sorted({*CHECKS, *names})]).encode()).hexdigest()
+
+
 def contains(source: Path, found: Runtime, pr_url: str, run: Runner = subprocess.run) -> bool:
     """Whether the runtime revision holds the fix: the landed commit its url names, not reverted since, or a pull
     request's squash merge into dev, with more commits whose subject ends with its number than reverts of them."""
@@ -1271,7 +1290,7 @@ def on_dev(check: str) -> bool | None:
 def _ask_dev(task: dict[str, Any], names: Collection[str] | None) -> None:
     """Ask dev about a named check none of names is, for the write that judges the task under the ledger lock."""
     check = task.get(FIELD) or ""
-    if check and names is not None and check not in names:
+    if check and (names is None or check not in names):
         on_dev(check)
 
 
@@ -1281,9 +1300,10 @@ def _unlisted(task: dict[str, Any], held: str, known: Callable[[str], bool | Non
     check = task.get(FIELD) or ""
     if not check:
         return f"a fix {NAMELESS}{held}: {_naming_hint(task)}"
-    if known(check) is False:
+    registered = known(check)
+    if registered is False:
         return f"a fix {NAMELESS}{held}: {check} {NOWHERE}; {_naming_hint({'id': check})}"
-    return f"a fix {NAMELESS}{held}: {check} {UNBUILT}"
+    return f"a fix {NAMELESS}{held}: {check} {UNBUILT}{UNSURE if registered is None else ''}"
 
 
 class Unregistered(SwarmError):
@@ -1303,9 +1323,18 @@ def _known(task: dict[str, Any], kept_s: float) -> Collection[str] | None:
     return frozenset((*(names or ()), *checks)) if checks else names
 
 
-def _receipted(redis: Any, slug: str, task: dict[str, Any], names: Collection[str] | None) -> bool:
-    """Whether the task's check is one of names and its receipt passed."""
-    return names is not None and (task.get(FIELD) or "") in names and passed(redis, slug, task)
+def _receipted(
+    redis: Any,
+    slug: str,
+    task: dict[str, Any],
+    names: Collection[str] | None,
+    known: Callable[[str], bool | None],
+) -> bool:
+    """Whether the task's receipt passed for a check that is one of names or that dev registers, as known says."""
+    check = task.get(FIELD) or ""
+    if not check or not passed(redis, slug, task):
+        return False
+    return names is not None and check in names or known(check) is True
 
 
 def _landing_key(task: dict[str, Any]) -> tuple[str, str, str]:
@@ -1337,8 +1366,10 @@ def ask_landings(slug: str, tasks: list[dict[str, Any]]) -> Landings:
         redis = store.connect().redis
         for task in landed:
             names = _known(task, SERVED_TTL_S)
-            if not _unloaded(redis, task["pr_url"]) and not _receipted(redis, slug, task, names):
-                _ask_dev(task, names)
+            if _unloaded(redis, task["pr_url"]):
+                continue
+            _ask_dev(task, names)
+            if not _receipted(redis, slug, task, names, kept_on_dev):
                 key = _landing_key(task)
                 kept = _gathered(slug, key)
                 answer = kept[1] if kept else _github_landing(task)
@@ -1396,7 +1427,8 @@ def require(
         return ""
     check = task.get(FIELD) or ""
     names = _known(task, kept_s)
-    if _receipted(redis, slug, task, names):
+    known = kept_on_dev if landing is kept_landing else on_dev
+    if _receipted(redis, slug, task, names, known):
         return ""
     shown = landing(task)
     if isinstance(shown, str):
@@ -1405,7 +1437,7 @@ def require(
         return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
     if check not in names:
         held = f" for {shown.path} ({shown.why})" if shown else ""
-        return _unlisted(task, held, kept_on_dev if landing is kept_landing else on_dev)
+        return _unlisted(task, held, known)
     entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}
     waits = f"tasks/{task['id']} {WAITS.format(check=check)}"
     try:

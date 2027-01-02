@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts import dep_manifest
 from tests.dep_inputs import DepInputs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -148,6 +149,33 @@ def test_a_test_that_reads_outside_the_repository_keeps_its_mark(tmp_path: Path)
         "test_scratch": [],
         "test_system": [],
     }
+
+
+@pytest.mark.feature("dep-follows-the-file-type-table")
+def test_the_file_type_table_an_import_reads_is_recorded_by_its_digest_without_a_mark(tmp_path: Path) -> None:
+    root, table = tmp_path / "repository", tmp_path / "mime.types"
+    root.mkdir()
+    table.write_text("text/x-first first\n")
+    (tmp_path / "outside.txt").write_text("x")
+    (tmp_path / "scratch").mkdir()
+    modules = {
+        "types_user.py": f"import mimetypes\nmimetypes.knownfiles = [{str(table)!r}]\nmimetypes.init()\n",
+        "test_sample.py": (
+            "import types_user\nfrom pathlib import Path\n"
+            "def test_table():\n    assert types_user.mimetypes.guess_type('a.first')[0]\n"
+            "def test_other():\n    assert Path('../outside.txt').read_text()\n"
+        ),
+        "test_plain.py": "def test_plain():\n    pass\n",
+    }
+    found = marks(root, modules, TMPDIR=str(tmp_path / "scratch"))
+    assert found == {"test_table": [], "test_other": [("read.outside", "test_sample.py")], "test_plain": []}
+    manifest = dep_manifest.build(root / ".coverage", list((root / "inputs").glob("*.jsonl")), root, "c", "e")
+    readers = {"test_sample.py::test_table", "test_sample.py::test_other"}
+    assert dep_manifest.outdated(manifest) == set()
+    table.write_text("text/x-second second\n")
+    assert dep_manifest.outdated(manifest) == readers
+    table.unlink()
+    assert dep_manifest.outdated(manifest) == readers
 
 
 @pytest.mark.feature("dep-marks-what-a-test-does")

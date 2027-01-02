@@ -40,6 +40,11 @@ on:
         type: boolean
         required: false
         default: false
+      gate_options:
+        description: Run a tests proof with the coverage options, recorders, reruns and workers of a unit part of the full gate
+        type: boolean
+        required: false
+        default: false
       stats_pairs:
         description: Run three matched mutation statistics pairs instead of one diagnostic profile
         type: boolean
@@ -439,8 +444,10 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Refuse a head that is already on dev
+        env:
+          ON_DEV: ${{ github.ref == 'refs/heads/dev' }}
         run: |
-          if git merge-base --is-ancestor HEAD origin/dev; then
+          if [[ "$ON_DEV" != true ]] && git merge-base --is-ancestor HEAD origin/dev; then
             echo "::error::This commit is already on dev, so the proof would compare it with itself and always pass. Run it on the task branch before it lands: gh workflow run proofs.yml --ref <branch> -f proof=type-gate"
             exit 1
           fi
@@ -464,6 +471,7 @@ jobs:
       - name: Use the test environment
         run: echo "$(readlink -f "$HOME/venv")/bin" >> "$GITHUB_PATH"
       - name: Check out dev's grader and the merge base with dev
+        id: base
         run: |
           git worktree add --detach "$RUNNER_TEMP/grader" origin/dev
           git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base origin/dev HEAD)"
@@ -473,8 +481,11 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/grader"
           python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
+      - name: Hold the strict type checker's whole tree errors to its own baseline
+        if: github.ref == 'refs/heads/dev'
+        run: python -m scripts.type_gate --tree
       - name: Refuse a check step dropped or silenced without a record
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
         run: |
           if [[ -f "$RUNNER_TEMP/grader/scripts/kept_steps.py" ]]; then
             cd "$RUNNER_TEMP/grader"
@@ -574,7 +585,7 @@ jobs:
         env:
           CONFIGS: ${{ runner.temp }}/grader/.semgrep
           EXCLUDE_RULES: hive-thread-mock-alive-leaks
-          TEST_RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-server-close-leaves-request-threads.yml .semgrep-incidents/package-copy-takes-the-python-cache.yml .semgrep-incidents/module-constant-assigned-twice.yml .semgrep-incidents/terminal-size-stub-refuses-fallback.yml .semgrep-incidents/supervision-clock-replaced-process-wide.yml .semgrep-incidents/test-wait-bound-under-ten-seconds.yml
+          TEST_RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-server-close-leaves-request-threads.yml .semgrep-incidents/package-copy-takes-the-python-cache.yml .semgrep-incidents/module-constant-assigned-twice.yml .semgrep-incidents/terminal-size-stub-refuses-fallback.yml .semgrep-incidents/supervision-clock-replaced-process-wide.yml .semgrep-incidents/test-port-let-go-before-use.yml .semgrep-incidents/test-wait-bound-under-ten-seconds.yml
           TIMEOUT: "30"
         run: |
           unreadable=0

@@ -41,17 +41,18 @@ def _skill(role: str, name: str) -> str:
 @pytest.mark.feature("package-rules-fold-into-every-role-persona")
 @pytest.mark.parametrize("role", RENDERED_ROLES)
 def test_every_package_rule_folds_into_every_role_persona_once(world: dict[str, Any], role: str) -> None:
-    from scripts.profiles import render
+    from scripts.profiles import doctrine, render
 
     world["install"]._save_state({})
     out = render.render_claude(role)
     assert out is not None
-    persona = (out / "CLAUDE.md").read_text()
+    held = [row["id"] for row in doctrine.record(out)["docs"]]
 
     rules = sorted(path for path in (PACKAGE / "rules").glob("*.md") if path.name != "README.md")
     assert rules
     for rule in rules:
-        assert persona.count(f"<!-- rule: {rule.name} (rule) -->\n{rule.read_text().strip()}") == 1
+        assert held.count(f"rule/{rule.stem}") == 1
+        assert doctrine.read(out, f"rule/{rule.stem}") == rule.read_text()
 
 
 @pytest.mark.feature("engineer-and-ci-personas-keep-the-scouter-first-act")

@@ -9,13 +9,6 @@ custom profile or bundle when you need opinionated rules (e.g. `anton`, `brain`)
 - Prefer editing existing files over creating new ones.
 - Keep responses concise. No preamble, no trailing summaries.
 
-## Retry Circuit Breaker (CRITICAL)
-- 5+ identical failures → stop. Launch 2 `error-researcher` (haiku) agents in
-  parallel: one for the exact error, one for tool + common causes. Apply
-  findings with a DIFFERENT approach.
-- If error-researcher is unavailable, use WebSearch directly.
-- Hook system hard-blocks at 10 consecutive failures.
-
 ## Dependency Policy
 - Missing pip/npm/cargo dep → install it AND add to the requirements file.
 - Missing system dep requiring `sudo` → install it in a pane you open; the operator only types the password there.

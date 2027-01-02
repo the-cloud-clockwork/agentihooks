@@ -640,6 +640,49 @@ def test_a_recovery_over_its_budget_names_its_time_and_every_step(docker: Docker
     assert "vm drain 1.0s, workstation graceful 1.0s, vm resume 81.0s, vm receive 1.0s" in str(refused.value)
 
 
+def late_answers(world: World, seconds: dict[str, float]) -> Callable[[tuple[str, ...]], tuple[int, str, str] | str]:
+    def answer(args: tuple[str, ...]) -> tuple[int, str, str] | str:
+        said = world.answer(args)
+        if args[-1] not in seconds or args[:2] == ("run", "-d"):
+            return said
+        return json.dumps({**json.loads(said), "slowest_answer": seconds[args[-1]]})
+
+    return answer
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_case_names_its_slowest_answer_and_the_step_that_waited(docker: Docker, clock: Clock) -> None:
+    world = World(docker, clock)
+    docker.answer = late_answers(world, {"seed": 0.2, "recover": 11.0, "receive": 3.0, "services": 0.1, "return": 1.5})
+    result = drill.Drill("net", "image", 3).run("stale-return")
+    assert result["slowest_answer"] == {"seconds": 11.0, "step": "vm recover"}
+    assert result["grade"]["rows"] == 17
+    assert "slowest_answer" not in json.dumps([result["rows"], result["return"]])
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_the_returning_host_is_measured_too(docker: Docker, clock: Clock) -> None:
+    docker.answer = late_answers(World(docker, clock), {"recover": 2.0, "return": 9.0})
+    result = drill.Drill("net", "image", 3).run("stale-return")
+    assert result["slowest_answer"] == {"seconds": 9.0, "step": "returning return"}
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_late_answer_that_breaks_the_budget_is_named_and_still_red(docker: Docker, clock: Clock) -> None:
+    late = late_answers(World(docker, clock), {"resume": 14.2})
+
+    def answer(args: tuple[str, ...]) -> tuple[int, str, str] | str:
+        if args[-1] == "resume":
+            clock.sleep(80)
+        return late(args)
+
+    docker.answer = answer
+    with pytest.raises(EvidenceError, match="^recovery exceeded budget; ") as refused:
+        drill.Drill("net", "image", 3).run("drain")
+    assert str(refused.value).endswith("; slowest answer 14.2s in vm resume; counted 85.0s")
+    assert json.loads(refused.value.__notes__[0])["slowest_answer"] == {"seconds": 14.2, "step": "vm resume"}
+
+
 def slow_recovery(
     docker: Docker, clock: Clock, seconds: float, due_wait: Any, host: str = "fallback", action: str = "recover"
 ) -> None:

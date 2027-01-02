@@ -1,6 +1,7 @@
 """The optional brief of a doctrine search: hidden by default, bounded, and silent about what opens its gateway."""
 
 import json
+import re
 import sys
 import urllib.request
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any
 import pytest
 
 from hooks.mcp import _session
-from tests.mcp_homes import caller, reply, text_of, write_home
+from tests.mcp_homes import caller, read_text, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -53,17 +54,25 @@ def _server(monkeypatch: pytest.MonkeyPatch, settings: dict[str, str]) -> Any:
     return build_server(["disclosure"])
 
 
+async def _brief(client: Any, q: str) -> dict[str, Any]:
+    result = (await client.read_resource(f"doctrine://brief?q={q}"))[0]
+    return json.loads(getattr(result, "text", ""))
+
+
 @pytest.mark.feature("mcp-doctrine-brief")
 async def test_without_a_sampler_the_refusal_names_the_setting() -> None:
     from fastmcp.exceptions import ToolError
 
-    from scripts.mcp_serving.sampler import NoSampler, configured
+    from scripts.mcp_serving.sampler import CallerSampler, NoSampler, complete, configured, lends, refusal
 
-    sampler = configured({})
-    assert sampler == NoSampler()
+    assert configured({}) == NoSampler()
+    assert refusal({}) == f"no model is configured: set {SETTING}"
+    assert not lends({})
     with pytest.raises(ToolError) as refused:
-        await sampler.complete("system", "text", 20)
-    assert str(refused.value) == f"no model is configured: set {SETTING}"
+        await complete({}, "system", "text", 20)
+    assert str(refused.value) == refusal({})
+    assert lends({SETTING: "borrow_caller_model"})
+    assert not hasattr(NoSampler, "complete") and not hasattr(CallerSampler, "complete")
 
 
 class Gateway:
@@ -116,27 +125,35 @@ def _gateway(monkeypatch: pytest.MonkeyPatch, content: str | None) -> Gateway:
 async def test_the_brief_is_hidden_and_refused_unless_a_sampler_is_configured(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], settings: dict[str, str]
 ) -> None:
+    from mcp.shared.exceptions import MCPError
+
     from scripts.mcp_serving.sampler import NoSampler, configured
 
     assert configured(settings) == NoSampler()
     server = _server(monkeypatch, settings)
     assert ("serves no brief" in capsys.readouterr().err) is bool(settings)
     async with caller(server, home) as client:
-        assert "doctrine_brief" not in {tool.name for tool in await client.list_tools()}
-        assert (await client.call_tool_mcp("doctrine_brief", {"words": "landing"})).is_error is True
+        templates = {item.uri_template for item in await client.list_resource_templates()}
+        assert "doctrine://brief{?q}" not in templates
+        with pytest.raises(MCPError):
+            await client.read_resource("doctrine://brief?q=landing")
 
 
 @pytest.mark.feature("mcp-doctrine-brief")
 async def test_the_brief_of_the_gateway_holds_three_sections_in_four_hundred_characters(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from mcp.shared.exceptions import MCPError
+
     gateway = _gateway(monkeypatch, "word " * 200)
     server = _server(monkeypatch, GATEWAY)
     async with caller(server, home) as client:
-        brief = next(tool for tool in await client.list_tools() if tool.name == "doctrine_brief")
-        assert set((brief.meta or {})["fastmcp"]["tags"]) == {"doctrine", "sampling"}
-        answer = await reply(client, "doctrine_brief", words="landing")
-        nothing = await reply(client, "doctrine_brief", words="zebra")
+        templates = {item.uri_template: item for item in await client.list_resource_templates()}
+        brief_template = templates["doctrine://brief{?q}"]
+        assert set((brief_template.meta or {})["fastmcp"]["tags"]) == {"doctrine", "sampling"}
+        answer = await _brief(client, "landing")
+        with pytest.raises(MCPError, match="no document matches zebra"):
+            await _brief(client, "zebra")
     asked = gateway.asked[0]
     assert len(answer["brief"]) == 400
     assert answer["sources"] == ["rule/r0", "rule/r1", "rule/r2"]
@@ -144,7 +161,6 @@ async def test_the_brief_of_the_gateway_holds_three_sections_in_four_hundred_cha
     assert gateway.options["api_key"] == PLANTED
     assert asked["model"] == "small" and asked["messages"][0]["content"].count("<section") == 3
     assert asked["max_tokens"] == 200 and "at most 400 characters" in asked["system"]
-    assert nothing == {"success": False, "error": "no document matches zebra"}
     assert len(gateway.asked) == 1
 
 
@@ -157,92 +173,87 @@ async def test_no_answer_of_the_server_holds_what_opens_the_gateway(
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    from mcp.shared.exceptions import MCPError
+
     _gateway(monkeypatch, content)
     server = _server(monkeypatch, GATEWAY)
     async with caller(server, home) as client:
-        brief = await text_of(client, "doctrine_brief", words="landing")
+        if content is None or content == PLANTED:
+            with pytest.raises(MCPError) as failure:
+                await client.read_resource("doctrine://brief?q=landing")
+            brief = str(failure.value)
+        else:
+            brief = await read_text(client, "doctrine://brief?q=landing")
         tools = str(await client.list_tools())
     assert PLANTED not in brief and PLANTED not in tools
     captured = capsys.readouterr()
     assert PLANTED not in captured.err + captured.out + caplog.text
-    assert json.loads(brief)["success"] is (content is not None and content != PLANTED)
 
 
 @pytest.mark.feature("mcp-doctrine-brief")
-async def test_the_callers_model_is_borrowed_only_where_the_client_lends_it(
-    home: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("settings", "present"), [({}, False), ({SETTING: "borrow_caller_model"}, False), (GATEWAY, True)]
+)
+async def test_the_brief_resource_is_listed_for_the_gateway_kind_only(
+    home: Path, monkeypatch: pytest.MonkeyPatch, settings: dict[str, str], present: bool
 ) -> None:
-    from fastmcp import Client
-
-    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", True)
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
-    server = _server(monkeypatch, {SETTING: "borrow_caller_model"})
-    asked: list[str] = []
-
-    async def lend(_messages: Any, params: Any, _context: Any) -> str:
-        asked.append(params.system_prompt)
-        return "from the caller"
-
-    async with Client(server, sampling_handler=lend, mode="legacy") as client:
-        lent = await reply(client, "doctrine_brief", words="landing")
-    async with Client(server, mode="legacy") as client:
-        without = await reply(client, "doctrine_brief", words="landing")
-    async with Client(server, sampling_handler=lend) as client:
-        modern = await reply(client, "doctrine_brief", words="landing")
-    assert modern["brief"] == "from the caller"
-    assert len(asked) == 1 and "at most 400 characters" in asked[0]
-    for refused in (lent, without):
-        assert refused["success"] is False and "lends no model" in refused["error"]
-
-
-@pytest.mark.feature("mcp-doctrine-brief")
-async def test_modern_sampling_returns_a_request_and_consumes_only_its_answer(
-    home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from fastmcp import Client
     from mcp.shared.exceptions import MCPError
-    from mcp.types import CallToolResult, CreateMessageRequest, CreateMessageResult, InputRequiredResult, TextContent
 
-    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", True)
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
-    server = _server(monkeypatch, {SETTING: "borrow_caller_model"})
+    server = _server(monkeypatch, settings)
+    async with caller(server, home) as client:
+        templates = {item.uri_template for item in await client.list_resource_templates()}
+        assert ("doctrine://brief{?q}" in templates) is present
+        if not present:
+            with pytest.raises(MCPError):
+                await client.read_resource("doctrine://brief?q=landing")
 
-    async def lend(_messages: Any, _params: Any, _context: Any) -> str:
-        raise AssertionError("raw call must return its sampling request")
 
-    async with Client(server, sampling_handler=lend) as client:
-        first = await client.session.call_tool("doctrine_brief", {"words": "landing"}, allow_input_required=True)
-        assert isinstance(first, InputRequiredResult)
-        assert first.input_requests and first.request_state
-        key, request = next(iter(first.input_requests.items()))
-        assert isinstance(request, CreateMessageRequest)
-        assert request.params.max_tokens == 200 and request.params.system_prompt
-        assert isinstance(request.params.messages[0].content, TextContent)
-        answer = CreateMessageResult(
-            role="assistant", model="caller", content=TextContent(type="text", text="borrowed")
-        )
-        resumed = await client.session.call_tool(
-            "doctrine_brief",
-            {"words": "landing"},
-            input_responses={key: answer},
-            request_state=first.request_state,
-            allow_input_required=True,
-        )
-        assert isinstance(resumed, CallToolResult)
-        content = resumed.content[0]
-        assert isinstance(content, TextContent)
-        assert json.loads(content.text)["brief"] == "borrowed"
-        with pytest.raises(MCPError, match="Invalid or expired requestState"):
-            await client.session.call_tool(
-                "doctrine_brief",
-                {"words": "worktree"},
-                input_responses={key: answer},
-                request_state=first.request_state,
-                allow_input_required=True,
-            )
-    async with Client(server) as client:
-        refused = await reply(client, "doctrine_brief", words="landing")
-        assert refused["success"] is False
+@pytest.mark.feature("mcp-doctrine-brief")
+@pytest.mark.parametrize(
+    ("settings", "reason"),
+    [
+        ({}, f"no model is configured: set {SETTING}"),
+        ({SETTING: "borrow_caller_model"}, "this client's own model writes the brief: get prompt brief"),
+    ],
+)
+async def test_a_brief_address_no_gateway_serves_is_refused_with_its_reason(
+    home: Path, monkeypatch: pytest.MonkeyPatch, settings: dict[str, str], reason: str
+) -> None:
+    from mcp.shared.exceptions import MCPError
+
+    server = _server(monkeypatch, settings)
+    async with caller(server, home) as client:
+        with pytest.raises(MCPError, match=re.escape(reason)):
+            await client.read_resource("doctrine://brief?q=landing")
+        with pytest.raises(MCPError, match=re.escape(reason)):
+            await client.read_resource("doctrine://brief?words=landing")
+
+
+@pytest.mark.feature("mcp-doctrine-brief")
+async def test_the_brief_prompt_answers_for_the_caller_kind_and_is_absent_otherwise(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mcp.shared.exceptions import MCPError
+
+    caller_server = _server(monkeypatch, {SETTING: "borrow_caller_model"})
+    async with caller(caller_server, home) as client:
+        assert "brief" in {prompt.name for prompt in await client.list_prompts()}
+        filled = await client.get_prompt("brief", {"q": "landing"})
+    text = getattr(filled.messages[0].content, "text", "")
+    assert "at most 400 characters" in text and text.count("<section") == 3
+
+    monkeypatch.delenv(SETTING, raising=False)
+    no_sampler_server = _server(monkeypatch, {})
+    async with caller(no_sampler_server, home) as client:
+        assert "brief" not in {prompt.name for prompt in await client.list_prompts()}
+        with pytest.raises(MCPError):
+            await client.get_prompt("brief", {"q": "landing"})
+
+    gateway_server = _server(monkeypatch, GATEWAY)
+    async with caller(gateway_server, home) as client:
+        assert "brief" not in {prompt.name for prompt in await client.list_prompts()}
+        with pytest.raises(MCPError):
+            await client.get_prompt("brief", {"q": "landing"})
 
 
 @pytest.mark.feature("mcp-doctrine-brief")
@@ -259,11 +270,11 @@ async def test_complete_sampler_query_and_sampling_tag(home: Path, monkeypatch: 
     monkeypatch.setattr(sampler, "configured", lambda _env: Fake())
     server = _server(monkeypatch, {})
     async with caller(server, home) as client:
-        tools = {tool.name: tool for tool in await client.list_tools()}
-        meta = tools["doctrine_brief"].meta
+        templates = {item.uri_template: item for item in await client.list_resource_templates()}
+        meta = templates["doctrine://brief{?q}"].meta
         assert meta is not None
         assert "sampling" in meta["fastmcp"]["tags"]
-        answer = await reply(client, "doctrine_brief", query="landing")
+        answer = await _brief(client, "landing")
     assert answer["brief"] == "a fake brief"
     assert len(calls) == 1 and calls[0][2] == 200 and calls[0][1].count("<section") == 3
 
@@ -285,7 +296,7 @@ async def test_sampling_settings_use_the_named_environment_key(
     gateway = _gateway(monkeypatch, "new settings brief")
     server = _server(monkeypatch, settings)
     async with caller(server, home) as client:
-        assert (await reply(client, "doctrine_brief", query="landing"))["brief"] == "new settings brief"
+        assert (await _brief(client, "landing"))["brief"] == "new settings brief"
     assert gateway.options["api_key"] == PLANTED
     for missing in ("AGENTIHOOKS_SAMPLING_BASE_URL", "AGENTIHOOKS_SAMPLING_API_KEY_ENV", NAMED):
         assert isinstance(configured({k: v for k, v in settings.items() if k != missing}), NoSampler)

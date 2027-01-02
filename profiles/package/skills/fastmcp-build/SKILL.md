@@ -5,9 +5,8 @@ description: Builds, extends, migrates and tests MCP servers and clients with th
 
 # FastMCP Build
 
-1. **Read the contract and installed release.** Read `doctrine://fastmcp/1` with
-   the resource reader or its doctrine reader tool equivalent. Read other numbered
-   sections only for the component being changed. Print the installed FastMCP
+1. **Read the contract and installed release.** Read resource `doctrine://fastmcp/1`.
+   Read other numbered sections only for the component being changed. Print the installed FastMCP
    and MCP versions and every signature you will use with the server interpreter.
    Older releases require [references/migration.md](references/migration.md).
    Done when the root contract and every planned call are verified.

@@ -1,0 +1,59 @@
+rules:
+  - id: test-port-let-go-before-use
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A test picks a free port and lets it go before its server binds it, so another process can take it in between:
+      on 2 January a release gate went red on Errno 98 that way. Take the port with held_port() of
+      tests/held_port.py, which keeps it while the server of the test still binds it, or with reserve_port() where the
+      test ends the hold itself. A port nothing may listen on is held the same way. A socket that listens, is returned
+      or is kept in a list is no finding.
+    paths:
+      include:
+        - /tests/
+        - test-port-let-go-before-use.py
+    pattern-either:
+      - patterns:
+          - pattern: $SOCKET.bind(($HOST, 0))
+          - pattern-not-inside: |
+              $SOCKET.bind(($HOST, 0))
+              ...
+              $SOCKET.listen(...)
+          - pattern-not-inside: |
+              $SOCKET.bind(($HOST, 0))
+              ...
+              return $SOCKET
+          - pattern-not-inside: |
+              $SOCKET.bind(($HOST, 0))
+              ...
+              $KEPT.append($SOCKET)
+      - patterns:
+          - pattern: return <... $SOCKET.getsockname() ...>
+          - pattern-inside: |
+              with $OPEN(...) as $SOCKET:
+                  ...
+      - patterns:
+          - pattern-either:
+              - pattern: $PORT = $SERVER.server_address[1]
+              - pattern: $PORT = $SERVER.server_port
+          - pattern-either:
+              - pattern-inside: |
+                  $PORT = ...
+                  ...
+                  $SERVER.server_close()
+                  ...
+                  return <... $PORT ...>
+              - pattern-inside: |
+                  $PORT = ...
+                  ...
+                  $SERVER.server_close()
+                  ...
+                  $TARGET = <... $PORT ...>
+              - pattern-inside: |
+                  $PORT = ...
+                  ...
+                  $SERVER.server_close()
+                  ...
+                  <... $CALL(..., <... $PORT ...>, ...) ...>
+      - pattern: scripts.profiles.certify.free_port()
+      - pattern: scripts.swarm.seat_words_smoke.free_port()

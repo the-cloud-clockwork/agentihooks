@@ -72,6 +72,7 @@ from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.health import (
     activity,
     checks,
+    counted_leftovers,
     early_ends,
     focus_unclaimed,
     fresh_wait,
@@ -300,6 +301,7 @@ def gather_findings(
         lambda: hive_writes.findings(store.redis, hives, inside),
         lambda: quiet_hives.findings(store.redis, now_ms(), hives, inside),
         lambda: missing_pods.findings(hives, now_ms(), inside),
+        lambda: counted_leftovers.findings(store, slug, hives, now_ms()),
         lambda: missing_ledger.findings(store, now_ms()),
         lambda: slow_links.findings(hives, now_ms(), inside),
         lambda: restore_wait.findings(store, slug, now_ms()),

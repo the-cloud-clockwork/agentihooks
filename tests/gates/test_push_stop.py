@@ -99,7 +99,7 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         return git(tmp_path, "ls-remote", str(origin), f"refs/heads/{BRANCH}").split("\t")[0]
 
     def inbox():
-        return [item.text for item in InboxStore(store.redis).inbox(ME)]
+        return [item.text for item in InboxStore(store.redis).inbox(ME) if not item.fyi]
 
     rig = type("Rig", (), {})()
     rig.store, rig.ledger, rig.gate, rig.tree, rig.origin, rig.root = store, ledger, gate, tree, origin, root
@@ -144,6 +144,20 @@ def test_commits_ahead_of_origin_are_pushed_by_the_hook_and_recorded_on_the_task
     assert rig.ledger.comments == [("demo", "t1", record, "swarm")]
     mark = Progress(rig.store.redis, SLUG).read(ME)
     assert (mark.outcome, mark.outcome_at) == ("pushed", NOW)
+
+
+@pytest.mark.feature("push-pause-passes-held-commit")
+def test_the_agent_is_told_once_of_a_push_the_hook_made_and_when_its_next_may_go(rig: Any) -> None:
+    head = rig.commit()
+    assert not rig.stop().allowed
+    rig.stop()
+
+    [line] = [item for item in InboxStore(rig.store.redis).inbox(ME) if item.fyi]
+    assert (line.sender, line.text) == (
+        "swarm",
+        f"The stop hook pushed commit {head[:10]} to {BRANCH}. The next new commit may be pushed from 01:28:20 UTC.",
+    )
+    assert not push_stop.is_notice(line)
 
 
 def test_a_clean_pushed_worktree_stops_freely_and_pushes_nothing_again(rig):
@@ -221,7 +235,7 @@ def test_a_later_stop_that_passes_closes_the_open_template_item_with_its_outcome
     git(rig.tree, "add", "new")
     git(rig.tree, "commit", "-m", "new")
     assert rig.stop().allowed
-    [item] = InboxStore(rig.store.redis).inbox(ME)
+    [item] = [item for item in InboxStore(rig.store.redis).inbox(ME) if not item.fyi]
     assert (item.state, item.reason) == ("done", f"done: {push_stop.SETTLED}")
     assert rig.stop().allowed
 

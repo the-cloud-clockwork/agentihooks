@@ -1,0 +1,10 @@
+{
+  "id": "hub-launch-report-timing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-answers-start-report-in-time",
+  "behaviour": "Each hub launch report emits one completion timing line on success, refusal or failure, with queue wait, total duration, read and write stages and existing store wait details. Measurement preserves one launch save and the existing write order and propagates save failures.",
+  "seam": "Admission.launched with its existing step timer and record wait counters",
+  "tests": [
+    "tests/hub/test_launch_checks.py::test_a_launch_report_times_its_reads_and_single_ordered_save"
+  ]
+}

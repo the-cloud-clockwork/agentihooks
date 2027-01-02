@@ -1850,6 +1850,31 @@
    "49d3a46c12621ba2"
   ]
  },
+ "tests/test_kubectl_mutation_guard.py::test_a_long_unreadable_helm_line_is_read_in_linear_time": {
+  "assertions": 2,
+  "calls": 8,
+  "cases": 1,
+  "texts": [
+   "6b23f1d56617274f",
+   "f35374b1203c7e60"
+  ],
+  "retired": [
+   {
+    "test": "tests/test_kubectl_mutation_guard.py::test_a_long_unreadable_helm_line_is_read_in_linear_time",
+    "text": "c49b05c652a555f9",
+    "successor": "c5bf5053bf5bb68b",
+    "reason": "Measure process CPU time with the same one second limit: loaded runner wall time was 1.373841747 seconds; the historical quadratic reader still fails at 3.686623022 CPU seconds in Proofs 53324128744.",
+    "task": "promo-53314215997-6"
+   },
+   {
+    "test": "tests/test_kubectl_mutation_guard.py::test_a_long_unreadable_helm_line_is_read_in_linear_time",
+    "text": "c5bf5053bf5bb68b",
+    "successor": "f35374b1203c7e60",
+    "reason": "A fixed processor time bound depends on the machine and the lint refuses it. The test now reads 2000 and 8000 repeats and holds the growth below 8: the linear reader grows 4.0 times, the historical quadratic reader 16.3 times.",
+    "task": "promo-53308854279-6"
+   }
+  ]
+ },
  "tests/test_kubectl_mutation_guard.py::test_allowed_commands_are_not_blocked": {
   "assertions": 1,
   "calls": 1,
@@ -1900,6 +1925,23 @@
   "cases": 5,
   "texts": [
    "4a3cef457b6cd0eb"
+  ]
+ },
+ "tests/test_kubectl_mutation_guard.py::test_an_unreadable_helm_command_without_a_deployment_passes": {
+  "assertions": 1,
+  "calls": 1,
+  "cases": 9,
+  "texts": [
+   "2820c18cb1db6b8a"
+  ]
+ },
+ "tests/test_kubectl_mutation_guard.py::test_an_unreadable_helm_deployment_is_refused": {
+  "assertions": 2,
+  "calls": 1,
+  "cases": 8,
+  "texts": [
+   "2c1cdbf2a1aad57b",
+   "bea489b1319c27bd"
   ]
  },
  "tests/test_kubectl_mutation_guard.py::test_blocked_commands_are_blocked": {
@@ -2001,6 +2043,23 @@
   "cases": 4,
   "texts": [
    "a695596cd4045cda"
+  ]
+ },
+ "tests/test_kubectl_mutation_guard.py::test_helm_deployments_remain_refused": {
+  "assertions": 2,
+  "calls": 2,
+  "cases": 39,
+  "texts": [
+   "2c1cdbf2a1aad57b",
+   "bea489b1319c27bd"
+  ]
+ },
+ "tests/test_kubectl_mutation_guard.py::test_helm_note_text_is_not_a_deployment": {
+  "assertions": 1,
+  "calls": 1,
+  "cases": 9,
+  "texts": [
+   "2820c18cb1db6b8a"
   ]
  },
  "tests/test_kubectl_mutation_guard.py::test_malformed_allowlist_entry_blocks_nothing_extra": {

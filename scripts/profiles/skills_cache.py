@@ -21,7 +21,8 @@ from typing import Any, cast
 Row = dict[str, Any]
 KEY = "managed_skills"
 LINKS = "managed_links"
-RECORDS = (KEY, LINKS)
+NAMED = "named_skills"
+RECORDS = (KEY, LINKS, NAMED)
 KIND = "skills"
 CACHE = "__pycache__"
 SKILL_FILE = "SKILL.md"

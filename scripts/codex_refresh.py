@@ -17,7 +17,7 @@ from typing import Any, NamedTuple, cast
 
 from hooks import config
 from hooks.context.account_sessions import CODEX_TOKEN_PREFIX
-from scripts import aicode_tokens, codex_login, codex_router, openbao_kv, term_colors
+from scripts import aicode_tokens, codex_login, codex_router, openbao_kv, operator_env, term_colors
 
 PROG = "agentihooks codex refresh"
 TOKEN_URL = "https://auth.openai.com/oauth/token"
@@ -60,6 +60,9 @@ UNUSABLE = "{name}: not refreshed, the name cannot become a slug; sign in again 
 UNRENEWABLE = "{slug}: {env} cannot be renewed here, {why}; sign in with agentihooks codex login {slug}"
 NO_LOGIN = "no Codex login under {root}"
 NO_BAO_REFRESH = "OpenBao holds no refresh token for it"
+REMOVING = "{slug}: login expired {days:.0f} days ago and cannot be renewed; removing its saved copies"
+REFUSALS = frozenset({400, 401})
+TAKEN = "{slug}: took the newer login from OpenBao, it ends {ends}"
 
 
 class GrantError(RuntimeError):
@@ -110,6 +113,8 @@ class Run:
     deps: Deps
     creds: str = openbao_kv.CODEX_CREDS
     tokens: tuple[str, ...] = ()
+    exported: Mapping[str, str] = field(default_factory=dict[str, str])
+    unrenewable: dict[str, str] = field(default_factory=dict[str, str])
 
 
 class Outcome(NamedTuple):
@@ -139,6 +144,76 @@ def _failed(slug: str, reason: str) -> dict[str, Any]:
     return {}
 
 
+def _ended(token: str | None, now: float) -> bool:
+    return codex_router.long_expired(_expiry(token), now)
+
+
+def _note_ended(run: Run, slug: str, access: str | None, tried: str) -> None:
+    """Keep the renewal key that was refused, empty where there was none, for a login that ended long ago."""
+    if not run.force and _ended(access, run.deps.now()):
+        run.unrenewable[slug] = tried
+
+
+def _copies(names: tuple[str, ...], secret: Mapping[str, str]) -> list[str]:
+    """Every access token saved under these names: in their folders, in the shell block and in OpenBao."""
+    block, root = operator_env.block_tokens(), codex_login.homes()
+    folders = [codex_login._tokens(root / name) for name in names]  # pyright: ignore[reportPrivateUsage]
+    found = [str(tokens.get("access_token") or "") for tokens in folders]
+    found += [store.get(f"{CODEX_TOKEN_PREFIX}{name}", "") for name in names for store in (block, secret)]
+    return [token for token in found if token]
+
+
+def _remove(
+    slug: str, secret: Mapping[str, str], bao: openbao_kv.OpenBao | None, environ: Mapping[str, str], now: float
+) -> tuple[str, ...]:
+    """Sign a login out once its every saved copy ended long ago, under each spelling of its name, and return the
+    names that left. OpenBao keeps its copy when none is given."""
+    from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
+    from scripts import codex_logout
+
+    try:
+        names = codex_logout.spellings(slug)
+    except aicode_tokens.SlugError:
+        return ()
+    saved = _copies(names, secret)
+    if not saved or not all(_ended(token, now) for token in saved):
+        return ()
+    line = REMOVING.format(slug=slug, days=-max(_days_left(token, now) for token in saved))
+    print(term_colors.yellow(line))
+    log(line)
+    done: list[bool] = []
+    _attempt(slug, lambda: done.append(codex_logout.remove(names, bao, environ)))
+    return names if done == [True] else ()
+
+
+def _remove_ended(run: Run, environ: Mapping[str, str]) -> list[str]:
+    """Remove each login this run found ended and not renewable, and return the names that left. One OpenBao holds
+    another renewal key for stays, as nobody tried that key."""
+    secret: Mapping[str, str] = {}
+    if run.unrenewable and run.bao is not None:
+        try:
+            secret, _ = openbao_kv.read(run.bao, run.creds)
+        except openbao_kv.OpenBaoError as exc:
+            print(term_colors.red(f"OpenBao read failed: {exc}"))
+            return []
+    return [
+        name
+        for slug, tried in sorted(run.unrenewable.items())
+        if secret.get(f"{codex_login.REFRESH_PREFIX}{slug}", tried) == tried
+        for name in _remove(slug, secret, run.bao, environ, run.deps.now())
+    ]
+
+
+def _forget_slots(names: list[str]) -> None:
+    """Empty the slots of removed logins, outside the renewal lock: a sign in takes the slot lock first."""
+    from scripts import codex_slots
+
+    try:
+        codex_slots.forget(names)
+    except codex_router.RoutingError as exc:
+        print(term_colors.red(f"{PROG}: {exc}"))
+
+
 def _renew(slug: str, access: str | None, refresh: str | None, run: Run) -> dict[str, Any] | None:
     now = run.deps.now()
     left = _days_left(access, now)
@@ -146,10 +221,13 @@ def _renew(slug: str, access: str | None, refresh: str | None, run: Run) -> dict
         print(OK.format(slug=slug, left=left))
         return None
     if not refresh:
+        _note_ended(run, slug, access, "")
         return _failed(slug, NO_REFRESH)
     try:
         fresh = run.deps.grant(refresh)
     except GrantError as exc:
+        if exc.status in REFUSALS:
+            _note_ended(run, slug, access, refresh)
         return _failed(slug, str(exc))
     if not fresh.get("access_token"):
         return _failed(slug, NO_ACCESS)
@@ -229,6 +307,7 @@ def _unrenewable(run: Run, renewable: list[str], why: str) -> None:
         if slug not in renewable:
             env = f"{CODEX_TOKEN_PREFIX}{slug}"
             print(term_colors.yellow(UNRENEWABLE.format(slug=slug, env=env, why=why)))
+            _note_ended(run, slug, run.exported.get(env), "")
 
 
 def _attempt(slug: str, action: Callable[[], object]) -> bool:
@@ -343,6 +422,66 @@ def run_openbao(run: Run) -> int:
     return [_refresh_bao(run, secret, slug) for slug in slugs].count(False)
 
 
+def _newer(mine: str, theirs: str) -> bool:
+    """Whether theirs is of the same account as mine and ends later; a token that names neither date nor account is
+    never the newer one."""
+    from scripts import codex_slots
+
+    own, other = _expiry(mine), _expiry(theirs)
+    owners = [codex_slots._owner({"access_token": token}) for token in (mine, theirs)]  # pyright: ignore[reportPrivateUsage]
+    same = codex_slots._same(*owners)  # pyright: ignore[reportPrivateUsage]
+    return own is not None and other is not None and own < other and same is True
+
+
+def _take(slug: str, access: str, refresh: str, exported: str, now: float) -> bool:
+    """Put a pair from OpenBao over each older copy this machine keeps of that login."""
+    home, env_name = codex_login.homes() / slug, f"{CODEX_TOKEN_PREFIX}{slug}"
+    tokens = codex_login._tokens(home)  # pyright: ignore[reportPrivateUsage]
+    fresh = {"access_token": access, "refresh_token": refresh}
+    done: list[bool] = []
+    if _newer(str(tokens.get("access_token") or ""), access):
+        done.append(_attempt(slug, lambda: _save_auth(home / codex_login.AUTH, fresh, now)))
+    if _newer(exported, access):
+        rc = aicode_tokens.rc_file()
+        done.append(_attempt(slug, lambda: aicode_tokens.update_existing(rc, {env_name: access})))
+    if not done or not all(done):
+        return False
+    ends = time.strftime(codex_login.EXPIRY_FORMAT, time.gmtime(_expiry(access)))
+    print(TAKEN.format(slug=slug, ends=ends))
+    return True
+
+
+def take_over(environ: Mapping[str, str] | None = None, deps: Deps | None = None) -> int:
+    """Take each login another machine renewed from OpenBao while the older copy here is still alive, and return how
+    many were taken. The older copy holds a used renewal key, and a Codex session that reads it again before it renews
+    finds the newer pair and asks for nothing. The machine that renews takes none."""
+    environ, deps = os.environ if environ is None else environ, deps or Deps()
+    bao = openbao_kv.from_env(environ, deps.opener)
+    if bao is None or aicode_tokens.refresh_authority(environ):
+        return 0
+    with exclusive() as held:
+        if not held:
+            print(term_colors.yellow(BUSY))
+            return 0
+        try:
+            secret, _ = openbao_kv.read(bao, openbao_kv.codex_creds(environ))
+        except openbao_kv.OpenBaoError as exc:
+            print(term_colors.red(f"OpenBao read failed: {exc}"))
+            return 0
+        exported = operator_env.block_tokens()
+        named = [name for name in exported if name.startswith(CODEX_TOKEN_PREFIX)]
+        slugs = {*_logins(codex_login.homes()), *(name.removeprefix(CODEX_TOKEN_PREFIX) for name in named)}
+        taken, left = 0, list[str]()
+        for slug in sorted(slugs):
+            env_name = f"{CODEX_TOKEN_PREFIX}{slug}"
+            access, refresh = secret.get(env_name), secret.get(f"{codex_login.REFRESH_PREFIX}{slug}")
+            if access and refresh:
+                taken += _take(slug, access, refresh, exported.get(env_name, ""), deps.now())
+            left += _remove(slug, secret, None, environ, deps.now())
+    _forget_slots(left)
+    return taken
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=PROG)
     parser.add_argument("--force")
@@ -385,7 +524,7 @@ def _settings(args: list[str], environ: Mapping[str, str], deps: Deps) -> tuple[
     tokens = tuple(
         sorted(slug for slug in named - {"", codex_router.API_ACCOUNT} if environ[CODEX_TOKEN_PREFIX + slug])
     )
-    return store, Run(force, _days(options.days, environ), bao, deps, openbao_kv.codex_creds(environ), tokens)
+    return store, Run(force, _days(options.days, environ), bao, deps, openbao_kv.codex_creds(environ), tokens, environ)
 
 
 def main(args: list[str], environ: Mapping[str, str] | None = None, deps: Deps | None = None) -> int:
@@ -406,4 +545,6 @@ def main(args: list[str], environ: Mapping[str, str] | None = None, deps: Deps |
             print(term_colors.yellow(BUSY))
             return 0
         failures = run_openbao(run) if store == OPENBAO else run_local(run)
+        left = _remove_ended(run, environ)
+    _forget_slots(left)
     return 1 if failures else 0

@@ -1,5 +1,5 @@
 """Live check that the own text of each swarm role, compiled from the linked bundle, fits the limit of a role text, and
-that every numbered section of the master's profiles answers whole through the doctrine read command."""
+that every numbered section of the master's profiles answers whole through the doctrine CLI's ``read`` subcommand."""
 
 import io
 import tempfile
@@ -59,11 +59,9 @@ def _answers(bundle: Path, chain: Chain) -> bool:
     """Whether a home of the chain, kept in a scratch folder, has numbered sections and gives each whole, with the
     notice of a held correction where a home writes one."""
     from hooks.context import quarantine
-    from scripts.instruction_register import operator_rules
     from scripts.profiles import doctrine, render
 
-    ended = operator_rules.lapsed(bundle)
-    sections = {name: quarantine.passages(ended.drop(text)) for name, text in _numbered(bundle, chain).items()}
+    sections = {name: quarantine.passages(text) for name, text in _numbered(bundle, chain).items()}
     with tempfile.TemporaryDirectory() as scratch:
         home = Path(scratch)
         plan = render.native_plan(chain, home, on=True)

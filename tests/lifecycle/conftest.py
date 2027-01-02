@@ -67,7 +67,8 @@ def repo(tmp_path, monkeypatch) -> Repo:
         "GIT_COMMITTER_EMAIL": "t@t",
     }.items():
         monkeypatch.setenv(key, value)
-    origin, primary = tmp_path / "origin.git", tmp_path / "primary"
+    base = tmp_path / "wt-half-merged"
+    origin, primary = base / "origin.git", base / "primary"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "dev", str(origin)], check=True)
     subprocess.run(["git", "clone", "-q", str(origin), str(primary)], check=True, capture_output=True)
     git(primary, "checkout", "-q", "-b", "dev")
@@ -75,4 +76,4 @@ def repo(tmp_path, monkeypatch) -> Repo:
     git(primary, "add", "README")
     git(primary, "commit", "-q", "-m", "init")
     git(primary, "push", "-q", "origin", "dev")
-    return Repo(origin, primary, tmp_path / "trees")
+    return Repo(origin, primary, base / "trees")

@@ -203,13 +203,13 @@ def test_handoff_with_no_problems_reports_where_the_successor_starts(
     monkeypatch.setattr(cli, "_member", lambda environ: found)
     monkeypatch.setattr(cli.recovery, "refusal", lambda found, base, bare: "")
 
-    def accept(member_arg: member.Member, document_arg: Path | None) -> list[str]:
-        calls["args"] = (member_arg, document_arg)
+    def accept(member_arg: member.Member, document_arg: Path | None, reason_arg: str) -> list[str]:
+        calls["args"] = (member_arg, document_arg, reason_arg)
         return []
 
     monkeypatch.setattr(cli.handoff, "accept", accept)
     assert cli.main(["handoff"], {"HOME": str(tmp_path)}) == 0
-    assert calls["args"] == (found, None)
+    assert calls["args"] == (found, None, "")
     out = "handoff accepted: this session ends at its next stop and its successor starts in w1:p3\n"
     assert capsys.readouterr().out == out
 
@@ -222,7 +222,7 @@ def test_handoff_with_a_given_document_expands_its_path(monkeypatch: pytest.Monk
     monkeypatch.setattr(cli, "_member", lambda environ: found)
     monkeypatch.setattr(cli.recovery, "refusal", lambda found, base, bare: "")
 
-    def accept(member_arg: member.Member, document_arg: Path | None) -> list[str]:
+    def accept(member_arg: member.Member, document_arg: Path | None, reason_arg: str) -> list[str]:
         calls["document"] = document_arg
         return []
 
@@ -239,7 +239,9 @@ def test_handoff_with_problems_refuses_and_lists_them_on_stderr(
     found = member.Member(tmp_path, swarm, seat)
     monkeypatch.setattr(cli, "_member", lambda environ: found)
     monkeypatch.setattr(cli.recovery, "refusal", lambda found, base, bare: "")
-    monkeypatch.setattr(cli.handoff, "accept", lambda member_arg, document_arg: ["missing seams", "stale notes"])
+    monkeypatch.setattr(
+        cli.handoff, "accept", lambda member_arg, document_arg, reason_arg: ["missing seams", "stale notes"]
+    )
     assert cli.main(["handoff"], {"HOME": str(tmp_path)}) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
