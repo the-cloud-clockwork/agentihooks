@@ -61,7 +61,11 @@ def holds_lab(held: dict[str, Any], head: str | None, now_ms: int) -> bool:
     if not head:
         return False
     on = held.get("on") or {}
-    return on.get("kind") == "lab" and on.get("target", "").endswith(f"/grades/{head}") and held["until"] > now_ms
+    return (
+        on.get("kind") == "lab"
+        and on.get("target", "").removesuffix("#lint").endswith(f"/grades/{head}")
+        and held["until"] > now_ms
+    )
 
 
 def holds_own_checks(held: dict[str, Any], now_ms: int) -> bool:

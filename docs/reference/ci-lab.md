@@ -4743,6 +4743,11 @@ holds a green proof of the current candidate tree, checked again after rebase. A
 still refuses; pending lint still requests its exact protected grade. Explicit `publish --via lab` retains
 its refusal when grades cannot be read.
 
+Pending protected lint prints its wait target with `#lint`. A swarm wait on that target reads
+only completed lint for the exact commit; green or red lint ends it even while mutation remains
+queued. Missing or running lint holds it. The fragment is omitted from the HTTP request. Bare
+grade URLs continue to wait for the whole grade; landing rechecks its protected grader before pushing.
+
 Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 
 The head's required check names static and unit test coverage separately. Its Details link opens this

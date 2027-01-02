@@ -271,5 +271,5 @@ def check(root: Path, slug: str) -> str | None:
             request(root, head, base)
         reason = " (unserved units; requested again)" if unserved else ""
         raise SwarmError(
-            f"protected lint compatibility is pending at {url}{reason}; wait for lint, then run land again"
+            f"protected lint compatibility is pending at {url}#lint{reason}; wait for lint, then run land again"
         )

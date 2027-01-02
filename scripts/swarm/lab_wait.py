@@ -1,5 +1,5 @@
 """Lab waits: a wait on a check run, such as a lab or lab shadow gate's, ends when GitHub reports it completed, and a
-wait on a lab grade url, which the lab remote prints for each pushed grade ref, ends when the lab closes its grades."""
+wait on a lab grade url ends when the lab closes its grades, or its lint check for an explicit #lint target."""
 
 import json
 import re
@@ -12,7 +12,7 @@ from scripts.swarm import run_wait
 CHECK_URL = re.compile(
     r"https://github\.com/([\w.-]+/[\w.-]+)/(?:runs/([0-9]+)|pull/[0-9]+/checks\?check_run_id=([0-9]+))"
 )
-GRADE_URL = re.compile(r"https?://[^\s?#]+/grades/[0-9a-f]{40}(?:[0-9a-f]{24})?")
+GRADE_URL = re.compile(r"https?://[^\s?#]+/grades/[0-9a-f]{40}(?:[0-9a-f]{24})?(?:#lint)?")
 TIMEOUT_S = 3
 PASSED = ("success", "neutral", "skipped")
 
@@ -20,7 +20,8 @@ PASSED = ("success", "neutral", "skipped")
 def address(url: str) -> str:
     """Where a grade url is read: on the metrics port of the host it names, without its own port and path prefix, since
     a hosted lab closes the lease port its urls name to the swarm; a url naming no valid port raises ValueError."""
-    return contract.grade_url(url, url.rsplit("/", 1)[-1])
+    plain = url.removesuffix("#lint")
+    return contract.grade_url(plain, plain.rsplit("/", 1)[-1])
 
 
 def grades(url: str) -> list[dict[str, Any]]:
@@ -33,6 +34,16 @@ def grades(url: str) -> list[dict[str, Any]]:
     return found  # pyright: ignore[reportUnknownVariableType]
 
 
+def _lint_resolution(live: list[dict[str, Any]], outcome: str) -> str:
+    checks = [grade.get("checks", {}).get("lint", {}) for grade in live]
+    completed = [check.get("conclusion") for check in checks if check.get("status") == "completed"]
+    if any(conclusion not in (None, "success") for conclusion in completed):
+        return f"{outcome}, now red; failed lint"
+    if checks and len(completed) == len(checks) and all(conclusion == "success" for conclusion in completed):
+        return f"{outcome}, now green"
+    return ""
+
+
 def grade_resolution(target: str) -> str:
     """What ended the wait on the lab grade at target, in plain words, or '' while a live grade of its head is open."""
     outcome = f"lab grade {target}"
@@ -40,11 +51,17 @@ def grade_resolution(target: str) -> str:
         found = grades(target)
     except (OSError, ValueError):
         return ""
+    lint_only = target.endswith("#lint")
+    if lint_only:
+        head = target.removesuffix("#lint").rsplit("/", 1)[-1]
+        found = [grade for grade in found if grade.get("head") == head and grade.get("graded_commit", head) == head]
     live = [grade for grade in found if not (grade.get("superseded") or grade.get("expired"))]
     if any(grade.get("expired") for grade in found) and not live:
         return f"{outcome}, closed; the lab expired its grade state, so read its check runs on GitHub"
     if found and not live:
         return f"{outcome}, superseded; a newer head replaced it"
+    if lint_only:
+        return _lint_resolution(live, outcome)
     if not live or any(grade.get("conclusion") is None for grade in live):
         return ""
     if all(grade.get("conclusion") == "success" for grade in live):

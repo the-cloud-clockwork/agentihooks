@@ -5934,6 +5934,12 @@ Every GitHub request the machine is charged for is one row of `~/.agentihooks/gi
 
 #### A checked wait ends the turn
 
+A protected lint landing prints a grade URL ending in `#lint`. Use that full target with
+`wait --on lab '<grade-url>#lint'`: completed lint on the exact commit ends the wait, including
+failed lint, while queued mutation work continues. Missing or running lint keeps it open.
+The fragment is removed before the HTTP request. A grade URL without `#lint` waits for the
+whole grade, including publication through the lab.
+
 A checked wait (`--on checks|merge|reply|task|intent|lab|time|install`) that the command accepts prints one JSON line with a `next` field:
 
 ```bash
