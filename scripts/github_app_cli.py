@@ -237,6 +237,9 @@ def main(argv: list[str] | None = None) -> int:
             print("GitHub credential wrapper could not execute the command", file=sys.stderr)
             return 127
         return 0
+    except github_diagnostics.Refused as error:
+        print(str(error), file=sys.stderr)
+        return 3
     except (OSError, KeyError, ValueError, GitAuthRefused, jwt.PyJWTError, requests.RequestException):
         print(REFUSED, file=sys.stderr)
         return 1
