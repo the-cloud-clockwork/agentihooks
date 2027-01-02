@@ -101,7 +101,7 @@ def configured(environ: Mapping[str, str]) -> GatewaySampler | NoSampler | Calle
 def refusal(environ: Mapping[str, str]) -> str:
     """Why this server writes no brief, "" where a model gateway does."""
     chosen = configured(environ)
-    return "" if isinstance(chosen, GatewaySampler) else chosen.reason
+    return chosen.reason if isinstance(chosen, NoSampler | CallerSampler) else ""
 
 
 def lends(environ: Mapping[str, str]) -> bool:
@@ -111,6 +111,6 @@ def lends(environ: Mapping[str, str]) -> bool:
 
 async def complete(environ: Mapping[str, str], system: str, prompt: str, max_tokens: int) -> str:
     chosen = configured(environ)
-    if not isinstance(chosen, GatewaySampler):
+    if isinstance(chosen, NoSampler | CallerSampler):
         raise ToolError(chosen.reason)
     return await chosen.complete(system, prompt, max_tokens)
