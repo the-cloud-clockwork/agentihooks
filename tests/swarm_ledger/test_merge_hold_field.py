@@ -103,6 +103,40 @@ def test_a_release_names_the_seat_who_when_and_the_pull_request(value: object) -
 
 
 @pytest.mark.feature("merge-hold-needs-the-seats-word")
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        {"earliest": "2027-01-02T14:54:00Z", "latest": "2027-01-02T15:03:00Z"},
+        {"earliest": "2027-01-02T14:54:00+00:00", "latest": "2027-01-02T15:03:00+00:00"},
+    ],
+)
+def test_a_release_accepts_a_paired_utc_window(bounds: dict[str, str]) -> None:
+    from scripts.swarm_ledger import merge_hold
+
+    merge_hold.check({"merge_release": {"seat": SEAT, "by": SLAVE, "at": 1, "url": URL, **bounds}})
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        {"earliest": "2027-01-02T14:54:00Z"},
+        {"latest": "2027-01-02T15:03:00Z"},
+        {"earliest": "2027-01-02T14:54:00", "latest": "2027-01-02T15:03:00Z"},
+        {"earliest": "2027-01-02T14:54:00+01:00", "latest": "2027-01-02T15:03:00Z"},
+        {"earliest": "tomorrow", "latest": "2027-01-02T15:03:00Z"},
+        {"earliest": "2027-01-02T15:04:00Z", "latest": "2027-01-02T15:03:00Z"},
+        {"earliest": 1, "latest": 2},
+    ],
+)
+def test_a_release_rejects_an_incomplete_or_invalid_window(bounds: dict[str, Any]) -> None:
+    from scripts.swarm_ledger import merge_hold
+
+    with pytest.raises(ValueError, match="merge_release"):
+        merge_hold.check({"merge_release": {"seat": SEAT, "by": SLAVE, "at": 1, "url": URL, **bounds}})
+
+
+@pytest.mark.feature("merge-hold-needs-the-seats-word")
 def test_a_task_is_filed_with_its_hold() -> None:
     op = {**ADD, "merge_hold": SEAT}
     assert schemas.mismatched_field(schemas.operation_schema("task_add"), op) is None

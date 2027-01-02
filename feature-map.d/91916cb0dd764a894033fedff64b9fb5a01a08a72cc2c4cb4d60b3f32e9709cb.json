@@ -29,6 +29,13 @@
     "tests/swarm_ledger/test_merge_hold_field.py::test_a_hold_is_set_on_a_task_that_has_none_and_other_fields_still_change",
     "tests/swarm_ledger/test_merge_hold_field.py::test_a_hold_names_one_seat",
     "tests/swarm_ledger/test_merge_hold_field.py::test_a_release_names_the_seat_who_when_and_the_pull_request",
-    "tests/swarm_ledger/test_merge_hold_field.py::test_a_task_is_filed_with_its_hold"
+    "tests/swarm_ledger/test_merge_hold_field.py::test_a_task_is_filed_with_its_hold",
+    "tests/swarm/test_merge_hold.py::test_a_release_window_is_checked_at_the_merge_clock",
+    "tests/swarm/test_merge_hold.py::test_the_automatic_merge_pass_respects_a_released_window",
+    "tests/swarm/test_merge_hold.py::test_a_release_command_keeps_its_utc_window",
+    "tests/swarm/test_merge_hold.py::test_legacy_releases_and_unrelated_pull_requests_ignore_a_window",
+    "tests/swarm/test_merge_hold.py::test_the_fresh_check_detects_a_guard_ignoring_the_release_window",
+    "tests/swarm_ledger/test_merge_hold_field.py::test_a_release_accepts_a_paired_utc_window",
+    "tests/swarm_ledger/test_merge_hold_field.py::test_a_release_rejects_an_incomplete_or_invalid_window"
   ]
 }
