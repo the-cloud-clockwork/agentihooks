@@ -37,10 +37,11 @@ def unit_step(workflow: Path) -> tuple[dict[str, Any], str]:
 
 def gate_args(workflow: Path) -> list[str]:
     """Every option of a unit part that neither selects its tests nor stands in the proof's own command."""
-    found = re.search(r"pytest\.main\(.*?'\s+tests/\s+(.*?)\s+\|\|", unit_step(workflow)[1])
-    if not found:
+    _, selection, rest = unit_step(workflow)[1].partition("' tests/ ")
+    command, end, _ = rest.partition(" || ")
+    if not selection or not end:
         raise ValueError("the full pytest command names no options after tests/")
-    options = shlex.split(found[1])
+    options = shlex.split(command)
     for shared in (["--shard", "$SHARD"], *PROOF_OPTIONS):
         at = [n for n in range(len(options)) if options[n : n + len(shared)] == shared]
         if len(at) != 1:
@@ -53,7 +54,7 @@ def gate_args(workflow: Path) -> list[str]:
 
 def gate_env(workflow: Path, workspace: str) -> dict[str, str]:
     given = unit_step(workflow)[0]["env"]
-    env = {}
+    env: dict[str, str] = {}
     for name, target in GATE_ENV.items():
         found = re.search(r"&& format\('([^']*)', github\.workspace\) \|\|", given[name])
         if not found:
