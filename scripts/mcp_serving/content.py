@@ -69,7 +69,7 @@ COMPOSITIONS = (
         "How a finished change reaches the integration branch and a release, with its templates.",
         "Bring this change to the integration branch and tell what still stands before its release.",
         "rule/delivery-tiers",
-        ("CI-MANIFESTO#3", "CI-MANIFESTO#7.5", "CI-MANIFESTO#12"),
+        ("CI-MANIFESTO#3", "CI-MANIFESTO#4.1", "CI-MANIFESTO#7.5", "CI-MANIFESTO#12"),
     ),
     Composition(
         "audit",
