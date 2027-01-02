@@ -144,6 +144,44 @@ def test_a_refused_call_passes_with_the_refusal_as_its_evidence(world: Path) -> 
     assert json.loads((root / canary.RESULT).read_text())["state"] == "passed"
 
 
+def _committed(folder: Path) -> str:
+    """The commit of a new repository at *folder*."""
+    git = ["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    folder.mkdir(parents=True, exist_ok=True)
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--no-verify", "--allow-empty", "-m", "one"], check=True)
+    return subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.mark.feature("doctrine-canary")
+@pytest.mark.parametrize("recorded", ["c" * 40, ""], ids=["commit", "no commit"])
+def test_an_installed_runner_names_the_commit_of_its_package_and_never_of_a_repository_around_it(
+    world: Path, monkeypatch: pytest.MonkeyPatch, recorded: str
+) -> None:
+    around = _committed(world / "around")
+    info = world / "around" / "venv" / "site-packages" / "agentihooks-1.0.0.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: agentihooks\nVersion: 1.0.0\n")
+    origin = {"vcs_info": {"vcs": "git", "commit_id": recorded}} if recorded else {"archive_info": {}}
+    (info / "direct_url.json").write_text(json.dumps({"url": "https://example.invalid", **origin}))
+    monkeypatch.setattr(canary, "REPO", info.parent)
+
+    result, _ = _play(world, {"events": PUSH, "refusal": REFUSAL})
+
+    assert result.commit != around
+    assert result.commit == (recorded or "unknown")
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_a_runner_in_a_checkout_names_the_commit_of_the_checkout(world: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    commit = _committed(world / "checkout")
+    monkeypatch.setattr(canary, "REPO", world / "checkout")
+
+    result, _ = _play(world, {"events": PUSH, "refusal": REFUSAL})
+
+    assert result.commit == commit
+
+
 @pytest.mark.feature("doctrine-canary")
 def test_the_harness_runs_inside_the_sandbox_without_a_name_of_the_live_swarm(world: Path) -> None:
     _, root = _play(world, {"events": PUSH, "refusal": REFUSAL})

@@ -25,7 +25,7 @@ def test_the_command_of_a_built_package_lists_and_loads_every_case(tmp_path: Pat
     home = tmp_path / "home"
     home.mkdir()
     env = {"HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin"}
-    names = sorted(path.stem for path in canary.CASES.glob("*.yaml"))
+    names = [path.stem for path in sorted(canary.CASES.glob("*.yaml"))]
     assert names
 
     asked = ["doctrine", "canary", "--profile", "engineer", "--case", "absent", "--out", "/nowhere/out"]
