@@ -24,5 +24,5 @@ def test_a_hive_counts_as_dead_only_after_the_longest_answer_the_drill_waits_for
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "integration"))
-    patience = importlib.import_module("workstation_failover.patience")
+    patience = importlib.import_module("scripts.packaging.failover_patience")
     assert automation_drill.SILENT_SECONDS > patience.ANSWER_S == automation_rides_stall.LONGEST_STALL_SECONDS
