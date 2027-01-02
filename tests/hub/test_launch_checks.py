@@ -516,7 +516,9 @@ def test_a_launch_report_times_its_reads_and_single_ordered_save(
         clock[0] += duration
         if name == "save":
             assert record_waits.CLAIM.get() is not None
-            record_waits.TOTALS.get()["lock"] = (0.003, 1)
+            totals = record_waits.TOTALS.get()
+            assert totals is not None
+            totals["lock"] = (0.003, 1)
             if outcome == "error":
                 raise RuntimeError("save failed")
         return result
