@@ -368,11 +368,12 @@ def test_a_compiled_home_tells_its_agent_to_read_before_it_answers(
     _switch(monkeypatch, True)
     text = (_rendered(target) / name).read_text()
     sentence = (
-        "A row only names a document: say what a rule holds, what to do or what is allowed, or just do it, "
-        "only after reading it."
+        "A row only names a document: read it before you say what a rule holds, what to do or what is allowed, "
+        "or do or refuse a request."
     )
     assert text.count(sentence) == 1
-    assert text.index(sentence) < text.index(" → doctrine://")
+    following = text.partition(f"{sentence}\n\n")[2].splitlines()[0]
+    assert " → doctrine://" in following
 
 
 @pytest.mark.feature("profile-rendered-homes-compiled")

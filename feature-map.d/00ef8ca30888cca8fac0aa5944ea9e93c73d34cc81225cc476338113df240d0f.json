@@ -2,7 +2,7 @@
   "id": "compiled-start-says-when-to-read",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-short-start-reads-before-answering",
-  "behaviour": "A compiled start that names documents on demand prints one sentence as its own paragraph right before the index: a row only names a document, and what a rule holds, what to do or what is allowed, and a request to just do it, is answered only after reading it. A compiled start with nothing on demand does not print it. The sentence stood only in the start that is not compiled; on the first timed batch of the compiled start the right document was read in 5 of 8 golden answers, three of them without one tool call, against all of them in every batch since the sentence first landed, measured on Langfuse on 2 January 2027.",
+  "behaviour": "A compiled start that names documents on demand prints one sentence as its own paragraph right before the index: a row only names a document, and the agent reads it before it says what a rule holds, what to do or what is allowed, or does or refuses a request. A compiled start with nothing on demand does not print it. The sentence stood only in the start that is not compiled; on the first timed batch of the compiled start the right document was read in 5 of 8 golden answers, three of them without one tool call, against all of them in every batch since the sentence first landed, measured on Langfuse on 2 January 2027.",
   "seam": "scripts.doctrine.compile.compile for claude and codex, and the start text of a compiled home rendered for claude and for codex",
   "semgrep_rule": "feature-compiled-start-says-when-to-read",
   "tests": [

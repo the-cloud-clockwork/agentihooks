@@ -3,17 +3,17 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      The compiled start says right before its index that a row only names a document, and that what a rule
-      holds, what to do, what is allowed and a request to just do it are answered only after reading it. Keep
-      every part in READ_FIRST. Without the sentence the timed golden questions read the right document in 5
-      of 8 answers, with it in all of every batch before, measured on Langfuse on 2027-01-02.
+      The compiled start says right before its index that a row only names a document, and to read it before
+      saying what a rule holds, what to do or what is allowed, or doing or refusing a request. Keep every part
+      in READ_FIRST. Without the sentence the eight timed golden questions read the right document in 5 of 8
+      answers; while it stood, every full batch read it in all 8, measured on Langfuse on 2027-01-02.
     patterns:
       - pattern-either:
           - pattern: READ_FIRST = $TEXT
           - pattern: "READ_FIRST: $TYPE = $TEXT"
       - metavariable-regex:
           metavariable: $TEXT
-          regex: (?s)^(?!(?=.*A row only names a document)(?=.*what a rule holds)(?=.*what to do or what is allowed)(?=.*just do it)(?=.*only after reading it)).*$
+          regex: '(?s)^(?!(?=.*A row only names a document: read it before you say)(?=.*what a rule holds)(?=.*what to do or what is allowed)(?=.*or do or refuse a request)).*$'
           constant-propagation: true
     paths:
       include:

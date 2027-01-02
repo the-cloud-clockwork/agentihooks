@@ -24,8 +24,8 @@ from scripts.targets import _common
 
 T = TypeVar("T", bound=Document | Section | KernelEntry | TemplateEntry)
 READ_FIRST = (
-    "A row only names a document: say what a rule holds, what to do or what is allowed, or just do it, "
-    "only after reading it."
+    "A row only names a document: read it before you say what a rule holds, what to do or what is allowed, "
+    "or do or refuse a request."
 )
 MCP_POINTER = f"Read a row with read resource at its doctrine:// address, its name in place of the {index.MARK}"
 
