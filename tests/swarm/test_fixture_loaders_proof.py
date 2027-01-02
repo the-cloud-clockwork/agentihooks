@@ -14,8 +14,6 @@ from tests.swarm.test_tests_only_proof import close, proof
 
 __all__ = ["proof"]
 
-pytestmark = pytest.mark.feature("close-counts-fixture-loaders")
-
 FIXTURE, CHANGED = "tests/lifecycle/conftest.py", "tests/lifecycle/test_enforce.py"
 EVICT, DEEP = "tests/lifecycle/test_evict.py", "tests/lifecycle/below/test_deep.py"
 IMPORTER, OTHER = "tests/judge/test_cli.py", "tests/hub/test_a.py"
@@ -93,6 +91,7 @@ def read_beside_reports(proof: dict[str, Any]) -> set[str]:
     return {path.partition("/o/r/")[2] for path in proof["downloads"] if "/artifacts/" not in path}
 
 
+@pytest.mark.feature("close-counts-fixture-loaders")
 def test_the_recorded_landing_closes_on_the_run_of_its_folder(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -113,6 +112,7 @@ def test_the_recorded_landing_closes_on_the_run_of_its_folder(
     ],
     ids=["folder", "file", "beside-others", "below", "importer", "another-case-skipped"],
 )
+@pytest.mark.feature("close-counts-fixture-loaders")
 def test_a_fixture_alone_closes_on_a_passed_test_that_loads_it(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, selected: list[str], log: str
 ) -> None:
@@ -131,6 +131,7 @@ def test_a_fixture_alone_closes_on_a_passed_test_that_loads_it(
     ],
     ids=["elsewhere", "skipped", "nothing-ran", "not-selected", "unrecorded"],
 )
+@pytest.mark.feature("close-counts-fixture-loaders")
 def test_a_fixture_no_passed_test_loads_stays_refused(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, selected: list[str], log: str
 ) -> None:
@@ -138,6 +139,7 @@ def test_a_fixture_no_passed_test_loads_stays_refused(
     assert f"needs a green dev run that executed {FIXTURE} before it closes" in close()
 
 
+@pytest.mark.feature("close-counts-fixture-loaders")
 def test_a_record_that_lists_no_loaded_files_proves_no_loader(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -146,6 +148,7 @@ def test_a_record_that_lists_no_loaded_files_proves_no_loader(
 
 
 @pytest.mark.parametrize("file", ["tests/lifecycle/data.json", "ci/check.py"])
+@pytest.mark.feature("close-counts-fixture-loaders")
 def test_another_file_still_needs_its_recorded_reader(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, file: str
 ) -> None:
@@ -155,6 +158,7 @@ def test_another_file_still_needs_its_recorded_reader(
     assert close() != ""
 
 
+@pytest.mark.feature("close-counts-fixture-loaders")
 def test_a_selected_scanner_that_did_not_pass_still_holds_the_close(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -163,6 +167,7 @@ def test_a_selected_scanner_that_did_not_pass_still_holds_the_close(
     assert SCANNERS[0] in close()
 
 
+@pytest.mark.feature("close-counts-fixture-loaders")
 def test_a_close_that_passes_on_its_scanner_reads_no_other_log_and_no_archive(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -171,6 +176,7 @@ def test_a_close_that_passes_on_its_scanner_reads_no_other_log_and_no_archive(
     assert read_beside_reports(proof) == {"actions/jobs/2/logs"}
 
 
+@pytest.mark.feature("close-counts-fixture-loaders")
 def test_a_loader_is_looked_for_only_in_the_legs_that_selected_one_and_never_in_the_archive(
     proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
