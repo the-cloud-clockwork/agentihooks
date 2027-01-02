@@ -337,7 +337,9 @@ def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
         ("ruff check", [sys.executable, "-m", "ruff", "check", *held]),
         ("ruff format", [sys.executable, "-m", "ruff", "format", "--check", *held]),
     ]
-    if (root / "scripts/fastmcp_lint.py").is_file() and _is_agentihooks(root):
+    if not _is_agentihooks(root):
+        return steps
+    if (root / "scripts/fastmcp_lint.py").is_file():
         steps.append(("FastMCP source contract", [sys.executable, "-m", "scripts.fastmcp_lint", "--root", str(root)]))
     if (root / "scripts/ci_memory_room.py").is_file():
         steps.append(("test memory room", [sys.executable, "-m", "scripts.ci_memory_room", "--root", str(root)]))
