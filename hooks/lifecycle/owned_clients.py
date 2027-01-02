@@ -125,23 +125,49 @@ def stdio_clients(record: dict[str, Any], proc: Path) -> bool | None:
     if expected is None or expected != record.get("stdio") or identity(pid, proc) != target:
         return None
     try:
-        folder = proc / str(pid) / "fd"
-        peers = [pipe_peer(folder / str(fd), expected[str(fd)], writing=bool(fd)) for fd in (0, 1)]
+        server = proc / str(pid)
+        peers = [pipe_peer(server / "fd" / str(fd), expected[str(fd)], writing=bool(fd)) for fd in (0, 1)]
         if any(peer is True for peer in peers):
             return True
         if any(peer is None for peer in peers):
             return None
-        links = {item.readlink().as_posix() for item in folder.iterdir()}
-        if any(
-            link.startswith("socket:[") or (link.startswith("pipe:[") and link not in expected.values())
-            for link in links
-        ):
-            return None
+        log = (server / "fd" / "2").readlink().as_posix()
+        connected = reached(pid, descendants(pid, proc), proc, frozenset({*expected.values(), log}))
+        if connected is not False:
+            return connected
         if identity(pid, proc) != target or stdio_identity(pid, proc) != expected:
             return None
         return False
-    except (OSError, KeyError, TypeError):
+    except (OSError, KeyError, TypeError, ValueError, IndexError):
         return None
+
+
+def reached(pid: int, inside: set[int], proc: Path, streams: frozenset[str] = frozenset()) -> bool | None:
+    server = proc / str(pid)
+    pipes, sockets = pipes_and_sockets(server)
+    pipes -= streams
+    sockets = {inode for inode in sockets if f"socket:[{inode}]" not in streams}
+    held = held_elsewhere(server, pipes, frozenset(map(str, inside))) if pipes else False
+    if held is not False:
+        return held
+    connected = tcp_clients(sockets, pid, proc) if sockets else False
+    if connected is not None:
+        return connected
+    internal = internal_sockets(pid, sockets, proc)
+    if internal is None:
+        return None
+    sockets -= internal
+    tcp_listeners = {inode for inode in sockets if tcp_clients({inode}, pid, proc) is False}
+    return unix_clients(sockets - tcp_listeners, server)
+
+
+def descendants(pid: int, proc: Path) -> set[int]:
+    found: set[int] = set()
+    pending = children(pid, proc)
+    while pending:
+        found |= pending
+        pending = {below for child in pending for below in children(child, proc)} - found
+    return found
 
 
 def children(pid: int, proc: Path) -> set[int]:
@@ -150,7 +176,6 @@ def children(pid: int, proc: Path) -> set[int]:
 
 
 def undeclared_clients(pid: int, kind: str, proc: Path) -> bool | None:
-    server = proc / str(pid)
     try:
         below = children(pid, proc)
         helpers = {
@@ -160,19 +185,7 @@ def undeclared_clients(pid: int, kind: str, proc: Path) -> bool | None:
         }
         if below != helpers or any(children(helper, proc) for helper in helpers):
             return True
-        pipes, sockets = pipes_and_sockets(server)
-        held = held_elsewhere(server, pipes, frozenset(map(str, helpers))) if pipes else False
-        if held is not False:
-            return held
-        connected = tcp_clients(sockets, pid, proc) if sockets else False
-        if connected is not None:
-            return connected
-        internal = internal_sockets(pid, sockets, proc)
-        if internal is None:
-            return None
-        sockets -= internal
-        tcp_listeners = {inode for inode in sockets if tcp_clients({inode}, pid, proc) is False}
-        return unix_clients(sockets - tcp_listeners, server)
+        return reached(pid, helpers, proc)
     except (OSError, ValueError, IndexError):
         return None
 
