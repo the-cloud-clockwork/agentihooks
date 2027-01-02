@@ -174,7 +174,10 @@ async def inspect(root: Path) -> bool:
     package = repo / "packages" / "hub"
     (package / ".claude" / "rules").mkdir(parents=True)
     (package / ".claude" / "rules" / "workflow.md").write_text("Use this package's workflow.\n")
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    command = ["git", "init", "-q", str(repo)]
+    process = await asyncio.create_subprocess_exec(*command)
+    if returncode := await process.wait():
+        raise subprocess.CalledProcessError(returncode, command)
     set_env_fallback_allowed(False)
     os.chdir(repo)
     child = slot_directory(root, repo)
