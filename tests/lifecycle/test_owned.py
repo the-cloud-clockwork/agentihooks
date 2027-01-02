@@ -560,7 +560,7 @@ def switch_on(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
 
 @pytest.mark.feature("owned-resource-activation")
 def test_the_kinds_whose_log_was_compared_with_live_machines_are_switched_on() -> None:
-    assert {kind for kind, policy in owned().POLICIES.items() if policy.ends} == {*PROCESS_KINDS, "install-folder"}
+    assert {kind for kind, policy in owned().POLICIES.items() if policy.ends} == set(KINDS) - {"herdr-pane"}
 
 
 @pytest.mark.feature("owned-resource-activation")
