@@ -255,7 +255,7 @@ def main() -> int:
         print(json.dumps([p.get("artifact_url") for p in results]))
         return int(any("artifact_url" not in p for p in results))
     if args.search is not None:
-        filters = {
+        filters: dict[str, Any] = {
             "start": args.start,
             "end": args.end,
             "name": args.name,
