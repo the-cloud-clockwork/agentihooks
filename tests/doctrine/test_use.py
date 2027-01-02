@@ -478,3 +478,34 @@ def test_archived_rollouts_under_rendered_homes_are_included(tmp_path: Path) -> 
 
     assert report["sessions"] == 1
     assert report["totals"]["resources"] == 1
+
+
+@pytest.mark.feature("pdo-standard-calls-count")
+def test_the_command_reads_the_seat_homes_of_the_machine_by_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seats = tmp_path / ".agentihooks"
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(seats))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".codex").mkdir()
+    _write(
+        seats / "cx" / "login" / "codex" / "sessions" / "2026" / "12" / "01" / "rollout-2026-12-01T21-05-00-hive.jsonl",
+        _codex(AFTER, ("read_mcp_resource", {"server": "agentihooks", "uri": "doctrine://ci/3.1"})),
+    )
+    _write(
+        seats / "claude-ai" / "seat" / "claude" / "projects" / "repo" / "seat.jsonl",
+        _claude(AFTER, ("mcp__agentihooks__read_resource", {"uri": "doctrine://ci/3.1"})),
+    )
+    _write(
+        seats / "profiles" / ".homes" / "role" / "one" / "claude" / "projects" / "repo" / "role.jsonl",
+        _claude(AFTER, ("mcp__agentihooks__doctrine_read", {"id": "ci.3.1"})),
+    )
+
+    report = use.count(use.transcripts(use.default_roots(), SINCE), SINCE)
+
+    assert report["sessions"] == 3
+    assert report["totals"] == {"old": 1, "resources": 2, "templates": 0, "prompts": 0}
+    assert report["unread"] == 0
