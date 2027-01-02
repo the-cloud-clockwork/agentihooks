@@ -328,12 +328,12 @@ async def test_a_document_declared_under_another_name_than_its_file_is_read_by_t
 @pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.asyncio
 async def test_an_unknown_resource_section_names_lookup(served: Path) -> None:
-    from mcp.shared.exceptions import McpError
+    from mcp.shared.exceptions import MCPError
 
     from tests.mcp_homes import caller
 
     async with caller(_server(), served) as client:
-        with pytest.raises(McpError, match="unknown id; call doctrine_lookup"):
+        with pytest.raises(MCPError, match="unknown id; call doctrine_lookup"):
             await client.read_resource("doctrine://development/999")
 
 
