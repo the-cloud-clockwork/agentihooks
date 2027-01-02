@@ -19,6 +19,8 @@ SOURCE = ROOT / "tests" / "fixtures" / "default-profile-source.md"
 LIMIT = 16_000
 SHARED = "# FastMCP — Four Components, One Way (HARD RULE)"
 
+pytestmark = pytest.mark.xdist_group("mcp-sdk")
+
 
 def _lines(text: str) -> Counter[str]:
     return Counter(line for line in text.splitlines() if line.strip())
