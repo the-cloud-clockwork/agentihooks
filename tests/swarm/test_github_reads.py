@@ -672,7 +672,10 @@ def test_a_host_without_the_system_client_leaves_gh_to_its_wrapper(
     monkeypatch.setattr(github_app_cli, "CLIENT", str(client))
     calls: list[tuple[list[str], dict[str, Any]]] = []
     github_reads.rest("tick", ["api", "repos/o/r/pulls/1"], _recorder(calls), text=True)
-    assert calls == [(["gh", "api", "repos/o/r/pulls/1"], {"text": True})]
+    command, options = calls[0]
+    assert command == ["gh", "api", "repos/o/r/pulls/1"]
+    assert options.pop("env")["AGENTIHOOKS_GITHUB_READER"] == "tick"
+    assert options == {"text": True}
     post.assert_not_called()
 
 
@@ -695,6 +698,9 @@ def test_a_process_that_cannot_mint_the_app_token_leaves_gh_to_its_wrapper(
     calls: list[tuple[list[str], dict[str, Any]]] = []
     github_reads.rest("tick", ["api", "repos/o/r/pulls/1"], _recorder(calls), text=True)
     github_reads.rest("tick", ["api", "rate_limit"], _recorder(calls))
+    if mode == "app":
+        for _, options in calls:
+            assert options.pop("env")["AGENTIHOOKS_GITHUB_READER"] == "tick"
     assert calls == [(["gh", "api", "repos/o/r/pulls/1"], {"text": True}), (["gh", "api", "rate_limit"], {})]
 
 
@@ -711,16 +717,17 @@ def test_a_call_the_process_cannot_sign_runs_through_the_wrapper_unchanged(
     github_reads.rest("tick", ["api", "repos/o/r/pulls/1"], _recorder(calls), text=True)
     github_reads.rest("tick", ["api", "rate_limit"], _recorder(calls))
     github_reads.rest("tick", ["api", "rate_limit"], _recorder(calls), env={})
+    for _, options in calls:
+        assert options.pop("env")["AGENTIHOOKS_GITHUB_READER"] == "tick"
     assert calls == [
         (["gh", "api", "repos/o/r/pulls/1"], {"text": True}),
         (["gh", "api", "rate_limit"], {}),
-        (["gh", "api", "rate_limit"], {"env": {"GH_TELEMETRY": "disabled"}}),
+        (["gh", "api", "rate_limit"], {}),
     ]
-    assert [call.args for call in signed.call_args_list] == [
-        (["gh", "api", "repos/o/r/pulls/1"], os.environ),
-        (["gh", "api", "rate_limit"], os.environ),
-        (["gh", "api", "rate_limit"], {"GH_TELEMETRY": "disabled"}),
-    ]
+    for call in signed.call_args_list:
+        assert call.args[1]["AGENTIHOOKS_GITHUB_READER"] == "tick"
+        assert call.args[1]["GH_TELEMETRY"] == "disabled"
+    assert signed.call_args_list[-1].args[1] == {"AGENTIHOOKS_GITHUB_READER": "tick", "GH_TELEMETRY": "disabled"}
 
 
 @pytest.mark.feature("run-wait-ends-on-suite-event")
