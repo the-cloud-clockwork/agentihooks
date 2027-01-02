@@ -274,15 +274,22 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--agent", choices=tuple(PERSONAS), default="claude")
     parser.add_argument("--without", action="append", choices=LAYERS, default=[])
     parser.add_argument("--breakdown", action="store_true")
+    parser.add_argument(
+        "--chars", action="store_true", help="Count rendered characters and bytes without starting a harness"
+    )
     parser.add_argument("--static", action="store_true", help="Measure the rendered files without starting a harness")
 
 
 def main(args: argparse.Namespace) -> int:
-    if args.agent == "copilot" and not args.static:
+    if args.agent == "copilot" and not (args.static or args.chars):
         print("ERROR: copilot has only a static measure; add --static", file=sys.stderr)
         raise SystemExit(2)
     try:
-        if args.static:
+        if args.chars:
+            if args.without:
+                raise MeasureError("--chars cannot be combined with --without")
+            lines = static_load(args.name, args.agent)
+        elif args.static:
             if args.breakdown or args.without:
                 raise MeasureError("--static cannot be combined with --breakdown or --without")
             lines = static_load(args.name, args.agent)
