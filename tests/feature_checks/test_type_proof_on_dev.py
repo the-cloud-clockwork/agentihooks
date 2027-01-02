@@ -84,7 +84,7 @@ def test_the_registered_check_holds_and_prints_nothing(capsys: pytest.CaptureFix
     [
         ('[[ "$ON_DEV" != true ]] && ', ""),
         ('"$ON_DEV" != true', '"$ON_DEV" == never'),
-        (f"        if: {ON_DEV}\n        run: python -m scripts.type_gate --tree", "        run: true"),
+        (f"        if: {ON_DEV}\n        run: python -m scripts.type_gate --tree", "        run: exit 0"),
         ("!cancelled() && steps.base.outcome == 'success'", "!cancelled()"),
     ],
     ids=["dev-refused", "branch-taken", "no-tree", "no-base"],
