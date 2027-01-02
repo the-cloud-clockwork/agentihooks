@@ -1,8 +1,7 @@
 import ast
+import inspect
 import json
 import os
-import ast
-import inspect
 import threading
 import time
 from collections.abc import Callable, Generator
