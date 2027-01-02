@@ -174,6 +174,7 @@ def test_the_manifest_preserves_each_contexts_executed_lines(tmp_path):
     assert "tests/test_c.py::test_nothing" not in manifest["lines"]
 
 
+@pytest.mark.feature("manifest-coverage-source-parsing")
 def test_unexecuted_sources_are_not_read_while_building_the_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -200,6 +201,7 @@ def test_unexecuted_sources_are_not_read_while_building_the_manifest(
     )
 
 
+@pytest.mark.feature("manifest-coverage-source-parsing")
 def test_units_inside_exception_groups_and_match_cases_keep_their_nested_scope() -> None:
     source = (
         "try:\n"

@@ -6,7 +6,6 @@
   "seam": "scripts.dep_manifest._executed and line_units",
   "tests": [
     "tests/test_dep_manifest.py::test_unexecuted_sources_are_not_read_while_building_the_manifest",
-    "tests/test_dep_manifest.py::test_units_inside_exception_groups_and_match_cases_keep_their_nested_scope",
-    "tests/test_dep_manifest.py::test_merged_shard_parts_equal_one_build_over_the_coverage_of_every_shard"
+    "tests/test_dep_manifest.py::test_units_inside_exception_groups_and_match_cases_keep_their_nested_scope"
   ]
 }
