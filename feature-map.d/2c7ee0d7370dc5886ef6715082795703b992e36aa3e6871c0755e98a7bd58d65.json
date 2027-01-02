@@ -1,0 +1,14 @@
+{
+  "id": "test-record-client-timing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-test-record-download",
+  "behaviour": "Only the planner archive download opts into a timing line with GitHub pool admission wait, first stdout byte, last stdout byte and complete byte count. The transport preserves every archive byte, concurrently drains stderr, retains error output and kills and reaps a timed out child without adding a filesystem write. Existing authentication, request accounting and retries remain in use.",
+  "seam": "ci_test_plan._api through ci_budget.rate_limit._run and github_reads.rest into ci_record_download.Transfer",
+  "tests": [
+    "tests/test_ci_record_download.py::test_download_reports_admission_and_byte_times_without_changing_bytes",
+    "tests/test_ci_record_download.py::test_download_keeps_failure_output",
+    "tests/test_ci_record_download.py::test_download_timeout_kills_and_reaps_the_child",
+    "tests/test_ci_record_download.py::test_observed_archive_admission_is_inside_the_existing_pool",
+    "tests/test_ci_record_download.py::test_only_the_planner_archive_request_opts_into_timing"
+  ]
+}
