@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import lab_gate_read_pauses, size_scan_statements
 from scripts.swarm import fresh_proof
 
 
@@ -30,8 +31,15 @@ def test_size_check_detects_expression_traversal(monkeypatch: pytest.MonkeyPatch
     assert fresh_proof.CHECKS["size-scan-statements"]()
 
 
-@pytest.mark.feature("lab-gate-read-pauses-fresh-check", "size-scan-statements-fresh-check")
-def test_doc_repair_checks_pass_without_output(capsys: pytest.CaptureFixture[str]) -> None:
-    assert fresh_proof.CHECKS["lab-gate-read-pauses"]()
-    assert fresh_proof.CHECKS["size-scan-statements"]()
+@pytest.mark.feature("lab-gate-read-pauses-fresh-check")
+def test_gate_read_check_passes_without_output(capsys: pytest.CaptureFixture[str]) -> None:
+    assert fresh_proof.CHECKS["lab-gate-read-pauses"] is lab_gate_read_pauses.holds
+    assert lab_gate_read_pauses.holds()
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.feature("size-scan-statements-fresh-check")
+def test_size_check_passes_without_output(capsys: pytest.CaptureFixture[str]) -> None:
+    assert fresh_proof.CHECKS["size-scan-statements"] is size_scan_statements.holds
+    assert size_scan_statements.holds()
     assert capsys.readouterr() == ("", "")

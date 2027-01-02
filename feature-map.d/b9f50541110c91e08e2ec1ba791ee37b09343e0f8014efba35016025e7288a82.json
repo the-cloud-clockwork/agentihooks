@@ -6,6 +6,6 @@
   "seam": "scripts.feature_checks.size_scan_statements.holds over size_limits.functions and recorded ast.iter_child_nodes visits",
   "tests": [
     "tests/swarm/test_doc_repair_checks.py::test_size_check_detects_expression_traversal",
-    "tests/swarm/test_doc_repair_checks.py::test_doc_repair_checks_pass_without_output"
+    "tests/swarm/test_doc_repair_checks.py::test_size_check_passes_without_output"
   ]
 }
