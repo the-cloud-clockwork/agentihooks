@@ -1,0 +1,11 @@
+{
+  "id": "dep-follows-the-file-type-table",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-test-record-follows-content-read",
+  "behaviour": "A test whose imports read the system file type table, one of the files Python's mimetypes knows, keeps no mark: its record holds the path and the content digest of the table, for every importer of the module that read it. The gate planner reuses such a test while the table on its machine has that digest, and runs it again once the table changed or is gone. Every other read outside the repository keeps its mark.",
+  "seam": "A nested pytest session under tests.dep_inputs, and the gate planner's command",
+  "tests": [
+    "tests/ci/test_dep_marks.py::test_the_file_type_table_an_import_reads_is_recorded_by_its_digest_without_a_mark",
+    "tests/test_ci_test_plan.py::test_a_test_that_read_the_file_type_table_is_reused_only_while_the_table_is_unchanged"
+  ]
+}

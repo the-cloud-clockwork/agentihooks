@@ -1,4 +1,5 @@
 import gc
+import hashlib
 import io
 import json
 import runpy
@@ -710,6 +711,23 @@ def test_a_record_plans_the_unchanged_tests(monkeypatch, tmp_path, capsys, cause
         assert plan["tests"] == ["tests/test_a.py::test_a"]
         assert output.read_text() == f"reused=1\nrun=1\ncommit={1:040d}\n"
         assert capsys.readouterr().out == f"Dev run 1 on {1:040d}: 0 of 1 tests invalidated, 1 reused\n"
+
+
+@pytest.mark.feature("dep-follows-the-file-type-table")
+@pytest.mark.parametrize("now", ["same", "other", None])
+@pytest.mark.usefixtures("no_checkout")
+def test_a_test_that_read_the_file_type_table_is_reused_only_while_the_table_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, now: str | None
+) -> None:
+    table, manifest = tmp_path / "mime.types", _manifest(1)
+    manifest["tests"]["tests/test_a.py::test_a"]["files"] = [f"{table}@{hashlib.sha256(b'same').hexdigest()}"]
+    if now:
+        table.write_text(now)
+    _github(monkeypatch, [_run(1)], manifests={1: manifest})
+    monkeypatch.setattr(ci_test_plan.dep_manifest, "changes", lambda repo, base, head: [])
+    out = tmp_path / "reused-tests.json"
+    assert ci_test_plan.main(["--repository", REPOSITORY, "--head", HEAD, "--before", LATER, "--out", str(out)]) == 0
+    assert json.loads(out.read_text())["tests"] == (["tests/test_a.py::test_a"] if now == "same" else [])
 
 
 def _driven_clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[float, Any], Callable[..., Any]]:
