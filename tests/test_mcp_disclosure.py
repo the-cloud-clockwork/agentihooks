@@ -323,6 +323,14 @@ async def test_the_four_prompts_name_the_related_documents_the_home_holds(tmp_pa
 
 
 @pytest.mark.feature("mcp-disclosure-prompts")
+async def test_the_release_prompt_names_the_release_dance(tmp_path: Path) -> None:
+    docs = {"rule/delivery-tiers": "Tiers.", "CI-MANIFESTO#4.1": "The dance."}
+    async with caller(_server(), write_home(tmp_path / "all", docs)) as client:
+        release = await _prompt(client, "release")
+    assert "- CI-MANIFESTO#4.1: about CI-MANIFESTO#4.1 (doctrine://docs/CI-MANIFESTO%234.1)" in release
+
+
+@pytest.mark.feature("mcp-disclosure-prompts")
 def test_every_manifesto_section_a_prompt_names_holds_text_of_its_own_in_the_package() -> None:
     import re
     from itertools import takewhile
