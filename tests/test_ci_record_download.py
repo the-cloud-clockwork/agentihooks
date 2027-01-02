@@ -46,7 +46,11 @@ def test_download_keeps_failure_output(capsys: pytest.CaptureFixture[str]) -> No
     transfer.admitted()
     with pytest.raises(subprocess.CalledProcessError) as raised:
         transfer.run(
-            [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'part'); sys.stderr.write('bad'); sys.exit(7)"],
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.stdout.buffer.write(b'part'); sys.stderr.write('bad'); sys.exit(7)",
+            ],
             capture_output=True,
             check=True,
             timeout=10,
