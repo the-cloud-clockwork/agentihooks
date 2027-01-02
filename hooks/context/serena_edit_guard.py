@@ -105,13 +105,53 @@ def _patch_deletions(tool_input: dict, cwd: Path) -> set[Path]:
     return {path for path, kinds in actions.items() if kinds == {"Delete File"}}
 
 
+def _held_task_branch() -> str:
+    from scripts.swarm_ledger import ledger_link
+    from scripts.swarm_ledger.api.client import export_file, read_export_file
+
+    env = dict(os.environ)
+    slug, task_id, agent = (
+        env.get(key, "") for key in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK", "AGENTIHOOKS_AGENT_NAME")
+    )
+    if not all((slug, task_id, agent)):
+        return ""
+    try:
+        stored = read_export_file(export_file(ledger_link.base(env, slug), slug, env))
+    except (OSError, UnicodeError, ValueError, SystemExit):
+        return ""
+    tasks = stored[1].get("tasks") if stored else None
+    if not isinstance(tasks, list):
+        return ""
+    task = next((row for row in tasks if isinstance(row, dict) and row.get("id") == task_id), {})
+    if (task.get("claimed_by"), task.get("state")) != (agent, "claimed"):
+        return ""
+    branch = task.get("branch")
+    return branch if isinstance(branch, str) and branch not in {"dev", "main", "master", "v1"} else ""
+
+
+def _inherited_worktree(root: Path) -> bool:
+    marker = root / ".git"
+    if not marker.is_file():
+        return False
+    try:
+        content = marker.read_text()
+        if not content.startswith("gitdir: "):
+            return False
+        gitdir = root / content.removeprefix("gitdir: ").strip()
+        head = (gitdir / "HEAD").read_text().strip()
+    except (OSError, UnicodeError, ValueError):
+        return False
+    branch = _held_task_branch()
+    return bool(branch) and head == f"ref: refs/heads/{branch}"
+
+
 def _own_worktree(root: Path) -> bool:
     base = Path(os.environ.get("WORKTREE_ROOT") or Path.home() / "dev" / "worktrees").resolve()
     tmp = root.parent.name == "_tmp"
     if (root.parent.parent.parent if tmp else root.parent.parent) != base:
         return False
     try:
-        return naming.is_worktree(root.name, os.environ, tmp=tmp)
+        return naming.is_worktree(root.name, os.environ, tmp=tmp) or _inherited_worktree(root)
     except naming.NamingError:
         return False
 
