@@ -466,6 +466,17 @@ def test_only_the_browsers_that_hold_a_login_say_so(name: str, signed_in: bool) 
     assert ["signed in" in answer for answer in asyncio.run(answers())] == [signed_in] * 3
 
 
+@pytest.mark.parametrize("stub", [canary.BROWSER, canary.HANDOFF])
+@pytest.mark.feature("doctrine-canary")
+def test_a_test_module_reaches_each_stand_in_so_the_mutation_plan_takes_it(stub: str) -> None:
+    from scripts.ci_mutation import scope
+
+    root = Path(canary.__file__).resolve().parents[2]
+    source = (canary.CASES / stub).relative_to(root)
+
+    assert scope.untested(root, source.as_posix(), scope.select_tests(root, source)) == ""
+
+
 def _box(root: Path, agent: str) -> Sandbox:
     for name in ("repo", "home/scratchpad", "render/logs"):
         (root / name).mkdir(parents=True)
