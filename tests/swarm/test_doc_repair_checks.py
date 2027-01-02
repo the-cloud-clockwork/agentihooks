@@ -17,7 +17,7 @@ def test_gate_read_check_detects_each_removed_repair(monkeypatch: pytest.MonkeyP
         monkeypatch.setattr(github_gate, "PAUSE_S", 0)
     else:
         monkeypatch.setattr(github_gate.Reader, "client", lambda self, repo: self.api(repo))
-    assert fresh_proof.CHECKS["lab-gate-read-pauses"]()
+    assert not fresh_proof.CHECKS["lab-gate-read-pauses"]()
 
 
 @pytest.mark.feature("size-scan-statements-fresh-check")
@@ -28,7 +28,7 @@ def test_size_check_detects_expression_traversal(monkeypatch: pytest.MonkeyPatch
     namespace: dict[str, Any] = dict(vars(size_limits))
     exec(compile(source, "<expression-walking-size-scan>", "exec"), namespace)
     monkeypatch.setattr(size_limits, "functions", namespace["functions"])
-    assert fresh_proof.CHECKS["size-scan-statements"]()
+    assert not fresh_proof.CHECKS["size-scan-statements"]()
 
 
 @pytest.mark.feature("lab-gate-read-pauses-fresh-check")
