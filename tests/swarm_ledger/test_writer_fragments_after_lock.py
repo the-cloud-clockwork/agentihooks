@@ -132,6 +132,7 @@ def test_current_size_writer_holds_under_half_a_second(
     assert STORE(repo.path).get_document("ledger") == state
     assert held.seconds <= 0.5, json.dumps(result, sort_keys=True)
     assert parts["binding_held_s"] == 0.0, result
+    pytest.fail("[DEBUG-ledger-hold] " + json.dumps(result, sort_keys=True))
 
 
 @pytest.mark.feature("ledger-writer-fragments-after-lock")
