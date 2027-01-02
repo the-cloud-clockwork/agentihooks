@@ -14,7 +14,7 @@ from scripts.tick.deadline import Deadline
 from tests.swarm.test_ready import NOW, merging
 
 _fixtures = merging
-pytestmark = [pytest.mark.unit, pytest.mark.feature("merge-refusal-kept")]
+pytestmark = pytest.mark.unit
 CHECK = "fresh-receipt-rule"
 COMMIT = f"https://github.com/{fresh_proof.PACKAGE}/commit/{'a' * 40}"
 REFUSAL = f"ledger sw refused: a fix {fresh_proof.NAMELESS}: {CHECK} {fresh_proof.UNBUILT}"
@@ -69,12 +69,14 @@ def play(merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Play:  # 
 
 
 @pytest.mark.parametrize("bounded", [True, False])
+@pytest.mark.feature("merge-refusal-kept")
 def test_a_second_pass_with_nothing_changed_makes_no_close_call(play: Play, bounded: bool) -> None:
     for _ in range(3):
         play.run(bounded)
     assert play.closes == ["t1"]
 
 
+@pytest.mark.feature("merge-refusal-kept")
 def test_a_changed_build_makes_one_close_call_and_closes_once_it_holds_the_check(play: Play) -> None:
     play.run()
     play.serve("old", "newer")
@@ -87,6 +89,7 @@ def test_a_changed_build_makes_one_close_call_and_closes_once_it_holds_the_check
     assert play.closes == ["t1"] * 3
 
 
+@pytest.mark.feature("merge-refusal-kept")
 def test_a_new_revision_with_the_same_checks_makes_one_close_call(play: Play) -> None:
     for revision in ("b" * 40, "c" * 40):
         play.patched.setattr(fresh_proof, "revision", lambda found=revision: found)
@@ -95,6 +98,7 @@ def test_a_new_revision_with_the_same_checks_makes_one_close_call(play: Play) ->
     assert play.closes == ["t1"] * 2
 
 
+@pytest.mark.feature("merge-refusal-kept")
 def test_a_changed_task_makes_one_close_call(play: Play) -> None:
     play.run()
     play.row["comments_count"] = 1
@@ -103,6 +107,7 @@ def test_a_changed_task_makes_one_close_call(play: Play) -> None:
     assert play.closes == ["t1"] * 2
 
 
+@pytest.mark.feature("merge-refusal-kept")
 def test_a_fix_its_tests_alone_may_close_is_asked_again_after_a_refusal(play: Play) -> None:
     def shown(redis: Any, slug: str, task: dict[str, Any]) -> str:
         return ""
@@ -114,6 +119,7 @@ def test_a_fix_its_tests_alone_may_close_is_asked_again_after_a_refusal(play: Pl
     assert play.run() == ["task t1 done, a fresh session showed its fix"]
 
 
+@pytest.mark.feature("merge-refusal-kept")
 def test_any_other_refusal_is_asked_again(play: Play) -> None:
     play.refusal = "ledger sw refused: its proof has not arrived"
     play.run()
@@ -121,6 +127,7 @@ def test_any_other_refusal_is_asked_again(play: Play) -> None:
     assert play.closes == ["t1"] * 2
 
 
+@pytest.mark.feature("merge-refusal-kept")
 def test_a_service_that_does_not_answer_keeps_no_refusal(play: Play) -> None:
     def silent(kept_s: float = 0.0) -> None:
         return None
@@ -134,6 +141,7 @@ def test_a_service_that_does_not_answer_keeps_no_refusal(play: Play) -> None:
     assert play.closes == ["t1"] * 3
 
 
+@pytest.mark.feature("merge-refusal-kept")
 def test_a_kept_refusal_is_told_in_every_pass_and_counts_as_no_attempt(
     play: Play, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -148,6 +156,7 @@ def test_a_kept_refusal_is_told_in_every_pass_and_counts_as_no_attempt(
     assert "kept_refusals" not in first and "refusals" not in second
 
 
+@pytest.mark.feature("merge-refusal-kept")
 def test_the_registered_check_fails_once_the_refusal_is_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fresh_proof.CHECKS["merge-refusal-kept"] is merge_refusal_kept.kept
     assert merge_refusal_kept.kept()
