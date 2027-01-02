@@ -1,0 +1,13 @@
+{
+  "id": "hung-search-server-ended",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "A Serena server that hangs after its router is gone is ended by the sweep after its grace, first asked and then by force. Its private socket pair, its log stream and the pipes its own children hold say nothing about a client. A router that is still there, a pipe held outside or a caller on its port keeps it. An agent below a server protects it whichever thread started the agent, and a record whose process number went to another process is cleared once its reason is logged.",
+  "seam": "hooks.lifecycle.owned_clients.clients and hooks.lifecycle.owned.sweep_owned over real processes",
+  "tests": [
+    "tests/lifecycle/test_owned_stdio.py::test_a_server_whose_router_is_gone_is_free_unless_somebody_outside_still_reaches_it",
+    "tests/lifecycle/test_owned_session_servers.py::test_a_search_server_that_hangs_after_its_router_is_gone_is_ended_by_force",
+    "tests/lifecycle/test_owned.py::test_a_record_whose_number_went_to_another_process_is_cleared_after_its_reason_is_logged",
+    "tests/lifecycle/test_owned.py::test_an_agent_started_from_a_worker_thread_of_the_server_protects_it"
+  ]
+}

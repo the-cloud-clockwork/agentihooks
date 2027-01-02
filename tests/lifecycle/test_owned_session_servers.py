@@ -114,6 +114,14 @@ def test_the_registered_check_passes() -> None:
     assert fresh_proof.CHECKS[CHECK]()
 
 
+@pytest.mark.feature("hung-search-server-ended")
+def test_a_search_server_that_hangs_after_its_router_is_gone_is_ended_by_force(tmp_path: Path) -> None:
+    try:
+        assert owned_session_servers.hung_ended(tmp_path)
+    finally:
+        owned_session_servers.drained(tmp_path)
+
+
 @pytest.mark.feature("owned-server-without-report-ended")
 @pytest.mark.parametrize("answer", [None, False])
 def test_the_check_fails_when_the_sweep_misjudges_the_clients(

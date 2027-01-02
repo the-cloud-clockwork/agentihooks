@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import socket
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
-from scripts.feature_checks.owned_leftover import drained, logged, plant, running, swept, waited
+from scripts import owned_exec
+from scripts.feature_checks.owned_leftover import ROOT, drained, logged, plant, running, swept, waited
 
 UNIX_KINDS = ("codex-app-server", "herdr-session")
 CHECKED = ("tool-server", "codex-app-server")
@@ -24,6 +27,16 @@ ready.touch()
 while True:
     with listener.accept()[0] as client:
         client.recv(1)
+"""
+
+
+HUNG = """
+import pathlib, signal, socket, subprocess, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+pair = socket.socketpair()
+below = subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+pathlib.Path(sys.argv[1]).touch()
+time.sleep(120)
 """
 
 
@@ -50,9 +63,46 @@ def ended(root: Path, kind: str) -> bool:
         )
 
 
+def hang(root: Path) -> None:
+    ready = root / "hung.ready"
+    argv, env = owned_exec.command((sys.executable, "-c", HUNG, str(ready)), kind="serena-server", home=root)
+    process = subprocess.Popen(
+        argv,
+        env=env,
+        cwd=ROOT,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    (root / "hung.pid").write_text(str(process.pid))
+    if not waited(ready.exists):
+        raise RuntimeError("the planted search server did not start")
+
+
+def hung_ended(root: Path) -> bool:
+    code = "import sys; from pathlib import Path; from scripts.feature_checks.owned_session_servers import hang"
+    router = [sys.executable, "-c", f"{code}; hang(Path(sys.argv[1]))", str(root)]
+    subprocess.run(router, cwd=ROOT, check=True, capture_output=True, timeout=30)
+    pid = int((root / "hung.pid").read_text())
+    for later in (0, 1000, 2000):
+        swept(root, later)
+    free = "owner gone and no client"
+    told = [("keep", "owner gone, confirmation grace remains"), ("term", free), ("kill", free)]
+    return waited(lambda: not running(pid)) and logged(root, pid) == told
+
+
 def probe(kinds: tuple[str, ...] = CHECKED) -> bool:
     with tempfile.TemporaryDirectory() as folder:
         try:
             return all(ended(Path(folder), kind) for kind in kinds)
+        finally:
+            drained(Path(folder))
+
+
+def registered() -> bool:
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            return probe() and hung_ended(Path(folder))
         finally:
             drained(Path(folder))
