@@ -7,9 +7,10 @@ beside the hive workers, using their image and placement. It overrides the worke
 entrypoint, starts public-key SSH on port 2222, and runs
 `python -m scripts.swarm_v2.herdr.hive_session --hive CODE`. Its ephemeral HOME
 and `HIVE_HERDR_HOME` are `/home/worker`; no hive home, join credential, account
-environment or service-account token is mounted. Requests are 100m CPU and
-256 MiB memory, independently of the workers. Worker readiness, rolling update
-and disruption budget remain unchanged.
+environment or service-account token is mounted. It requests 100m CPU. Its memory
+is `baseMemoryMi` plus `memoryPerAgentMi` for each of the hive's `maxAgents`,
+because it runs one viewer per agent: 704 MiB for 16 agents by default. Worker
+readiness, rolling update and disruption budget remain unchanged.
 
 Set `hiveCode` to the full canonical name, such as `hive-8k2g`, and provide two distinct existing Secrets.
 `serverSecret.name` contains `host_key` and `authorized_keys` for the computer.

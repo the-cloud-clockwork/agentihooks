@@ -32,6 +32,10 @@
 {{- if or (not $herdr.dns.namespace) (not $herdr.dns.podLabels) -}}
 {{- fail "workers.herdr.dns needs a namespace and nonempty podLabels" -}}
 {{- end -}}
+{{- $perAgent := $herdr.memoryPerAgentMi -}}
+{{- if or (lt (int $herdr.baseMemoryMi) 1) (lt (int $perAgent.request) 1) (lt (int $perAgent.limit) (int $perAgent.request)) -}}
+{{- fail "workers.herdr needs a positive baseMemoryMi and memoryPerAgentMi with a limit no lower than its request" -}}
+{{- end -}}
 {{- $suffix := .suffix -}}
 {{- $name := printf "%s-hive-herdr%s" (include "swarm.fullname" $root) $suffix -}}
 {{- $workerName := printf "%s-worker-hive%s" (include "swarm.fullname" $root) $suffix -}}
@@ -134,9 +138,9 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: {{ add (int $herdr.baseMemoryMi) (mul (int $workers.maxAgents) (int $perAgent.request)) }}Mi
             limits:
-              memory: 256Mi
+              memory: {{ add (int $herdr.baseMemoryMi) (mul (int $workers.maxAgents) (int $perAgent.limit)) }}Mi
           volumeMounts:
             - name: home
               mountPath: /home/worker
