@@ -48,9 +48,9 @@ def read(path: str, agent: str, cached_only: bool, command: list[str], env: dict
 
     def fetch() -> str:
         if cached_only:
-            raise ValueError("no retained diagnostic answer; no GitHub request made")
+            raise Refused("no retained diagnostic answer; no GitHub request made")
         if refusal := admit(["gh", "api", path], agent, time.time()):
-            raise ValueError(refusal)
+            raise Refused(refusal)
         result = github_reads.rest(
             f"agent.{agent}",
             command,
