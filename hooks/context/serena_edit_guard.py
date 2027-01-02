@@ -12,6 +12,7 @@ import re
 import shlex
 from itertools import takewhile
 from pathlib import Path
+from typing import Any, cast
 
 from hooks.hook_manager import BlockAction
 from scripts.swarm import naming
@@ -82,7 +83,7 @@ def _block_foreign_delete(path: Path, root: Path) -> None:
     )
 
 
-def _check_files(tool_input: dict, cwd: Path) -> None:
+def _check_files(tool_input: dict[str, Any], cwd: Path) -> None:
     session = _checkout_root(cwd.resolve())
     deleted = _patch_deletions(tool_input, cwd)
     for raw in filter(None, tool_input.get("file_paths") or [tool_input.get("file_path")]):
@@ -122,7 +123,8 @@ def _held_task_branch() -> str:
     tasks = stored[1].get("tasks") if stored else None
     if not isinstance(tasks, list):
         return ""
-    task = next((row for row in tasks if isinstance(row, dict) and row.get("id") == task_id), {})
+    rows = (cast(dict[str, Any], row) for row in cast(list[object], tasks) if isinstance(row, dict))
+    task = next((row for row in rows if row.get("id") == task_id), {})
     if (task.get("claimed_by"), task.get("state")) != (agent, "claimed"):
         return ""
     branch = task.get("branch")
