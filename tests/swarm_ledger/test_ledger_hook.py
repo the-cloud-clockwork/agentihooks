@@ -158,10 +158,12 @@ def bind(folder: Path, doc: dict[str, Any]) -> None:
     ledger_hook.write_session(folder / ".sessions" / "s1.json", ledger_hook.new_session("demo", NAME, "member"))
 
 
-def gate_decisions(folder: Path, monkeypatch: pytest.MonkeyPatch, doc: dict[str, Any], event: str) -> list[Any]:
+def gate_decisions(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, doc: dict[str, Any], event: str, leader: str = BOSS
+) -> list[Any]:
     from scripts.swarm_ledger.repository import gate_read
 
-    monkeypatch.setattr(gate_read, "lead", lambda slug: NAME)
+    monkeypatch.setattr(gate_read, "lead", lambda slug: leader)
     bind(folder, doc)
     seen = []
 
@@ -194,7 +196,9 @@ def test_dispatch_hands_the_ledger_policy_and_reaches_the_orchestrator_for_a_tas
         "policy": {"stop_blocks": 5, "stop_after_calls": 3, "nudge_after_calls": "often"},
         "_meta": {"members": {NAME: {"role": "orchestrator", "handled_rev": 0}}, "events": [operator(2, "tasks/t9")]},
     }
-    assert gate_decisions(folder, monkeypatch, doc, "Stop") == [([2], {**ledger_gate_defaults(), "stop_blocks": 5})]
+    assert gate_decisions(folder, monkeypatch, doc, "Stop", leader=NAME) == [
+        ([2], {**ledger_gate_defaults(), "stop_blocks": 5})
+    ]
 
 
 @pytest.mark.feature("ledger-hook-bounded-read")
