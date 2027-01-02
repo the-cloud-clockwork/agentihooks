@@ -374,6 +374,32 @@ def test_a_pass_reads_the_owner_hive_heartbeat_through_the_store_and_a_view_with
     assert lines[2:] == [f"2. {master_loop.SECTIONS[1]}:", "- t1 pr, owner engineer@one", *gone]
 
 
+@pytest.mark.feature("master-loop-seat-inbox")
+@pytest.mark.parametrize("ended", [True, False], ids=["ended", "missing"])
+def test_a_pass_continues_when_its_pull_request_owner_has_no_open_report(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, ended: bool
+) -> None:
+    agent = AgentRecord(HIVED, "eng", "t2", hive="hive-one", execution_id="x1", generation=1)
+    key = join_report.ended_key("hive-one", "x1")
+    report = json.dumps(
+        {"agent": HIVED, "execution_id": "x1", "status": "ended", "generation": 1, "heartbeat_at": START}
+    )
+    if ended:
+        store.redis.set(key, report)
+    owned = {"id": "t2", "lane": "eng", "state": "pr", "claimed_by": HIVED, "pr_url": OWNED}
+    run(
+        store, START, monkeypatch, view=Namespace(), extra={"agents": [agent], "doc": {"tasks": [*DOC["tasks"], owned]}}
+    )
+    assert items(store)[0].text.splitlines()[2:] == [
+        f"2. {master_loop.SECTIONS[1]}:",
+        "- t1 pr, owner engineer@one",
+        f"5. {master_loop.SECTIONS[4]}:",
+        f"- t2 {OWNED}, owner {HIVED}",
+    ]
+    assert store.redis.hget(join_report.key("hive-one"), "x1") is None
+    assert store.redis.get(key) == (report if ended else None)
+
+
 def told_lines(store: RedisStore) -> list[list[str]]:
     return [item.text.splitlines()[1:] for item in items(store)]
 

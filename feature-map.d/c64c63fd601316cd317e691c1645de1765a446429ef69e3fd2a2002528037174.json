@@ -1,7 +1,7 @@
 {
   "id": "master-loop-seat-inbox",
   "origin": "inventory",
-  "behaviour": "The tick step master loop sends the master seat one durable inbox item every twenty minutes on focus records whose tasks are all claimed, in a pull request or done, open urgent tasks, focused open pull request blockers, green unqueued focused or urgent pull requests and pull request tasks whose owner is gone, with an item id fixed per swarm and window so a retry never writes it twice. A step deadline expiring before or after the send leaves the window open for the next pass, logs one line and keeps the pass successful, while any other error still fails the pass. With no tools port the step returns no actions and reads no other port.",
+  "behaviour": "The tick step master loop sends the master seat one durable inbox item every twenty minutes on focus records whose tasks are all claimed, in a pull request or done, open urgent tasks, focused open pull request blockers, green unqueued focused or urgent pull requests and pull request tasks whose owner is gone, with an item id fixed per swarm and window so a retry never writes it twice. A step deadline expiring before or after the send leaves the window open for the next pass, logs one line and keeps the pass successful, while any other error still fails the pass. With no tools port the step returns no actions and reads no other port. A pull request owner with no open hive report is checked against the ended report through the same read-only store client; ended and missing reports leave the owner gone without aborting the pass.",
   "seam": "scripts.swarm.master_loop.digest and the tick step master loop registered in group wrapper events",
   "tests": [
     "tests/tick/steps/test_master_loop.py::test_master_loop",
@@ -21,6 +21,8 @@
     "tests/swarm/test_master_loop.py::test_an_unavailable_pull_view_is_unknown_and_never_green",
     "tests/swarm/test_master_loop.py::test_a_merged_focused_pull_request_leaves_the_blocker_list",
     "tests/swarm/test_master_loop.py::test_a_stale_hive_heartbeat_marks_its_owner_gone",
+    "tests/swarm/test_master_loop.py::test_a_gone_owner_without_an_open_report_keeps_the_digest_read_only",
+    "tests/tick/steps/test_master_loop.py::test_a_pass_continues_when_its_pull_request_owner_has_no_open_report",
     "tests/swarm/test_master_loop.py::test_the_item_text_names_only_filled_sections_and_says_none_without_any",
     "tests/swarm/test_master_loop.py::test_the_item_identity_is_fixed_per_swarm_and_window",
     "tests/swarm/test_master_loop.py::test_a_window_is_due_first_and_then_every_twenty_minutes",

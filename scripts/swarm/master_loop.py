@@ -59,6 +59,7 @@ class Snapshot:
     live: frozenset[str]
     hget: Callable[[str, str], Any]
     now_ms: int
+    get: Callable[[str], Any]
 
 
 @dataclass(frozen=True)
