@@ -133,6 +133,7 @@ def test_a_switched_role_reads_the_tick_pattern_rule_at_its_address(world: dict,
     world["install"]._save_state({})
     out = render.render_claude(role)
 
+    assert out is not None
     assert doctrine.read(out, "rule/tick-pattern") == RULE.read_text()
     assert RULE.read_text().strip() not in (out / "CLAUDE.md").read_text()
 
