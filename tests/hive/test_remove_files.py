@@ -75,3 +75,19 @@ def test_removal_refuses_empty_or_malformed_names_before_reading_the_checkout(na
     with patch.object(create_github, "gh", transport), pytest.raises(auth.HiveError, match="name"):
         remove.unmanifest(remove.Plan("member", name, "unused"), Mock())
     transport.assert_not_called()
+
+
+@pytest.mark.feature("hive-remove-leaves-no-file")
+def test_fresh_check_passes_and_rejects_lost_cleanup_or_name_validation() -> None:
+    from scripts.feature_checks import hive_remove_leaves_no_file
+
+    assert hive_remove_leaves_no_file.holds()
+    with patch.object(remove, "unmanifest", return_value=[]):
+        assert not hive_remove_leaves_no_file.holds()
+    original = remove.unmanifest
+
+    def without_validation(plan: remove.Plan, run: create_github.Run) -> list[str]:
+        return original(plan, run) if plan.release else []
+
+    with patch.object(remove, "unmanifest", side_effect=without_validation):
+        assert not hive_remove_leaves_no_file.holds()
