@@ -92,3 +92,24 @@ def test_run_wait_cannot_hide_unrelated_or_finished_work(rig: Any, change: str) 
         if change == "unavailable":
             reader.side_effect = Unreachable("unavailable")
         assert not rig.stop().allowed
+
+
+@pytest.mark.feature("push-stop-old-copy")
+def test_run_read_never_spends_the_stop_reserve(rig: Any) -> None:
+    metadata = run_wait(rig)
+    with patch.object(rig.gate, "left", return_value=0.5):
+        with patch("scripts.gates.push_stop.run_metadata", return_value=metadata) as reader:
+            assert not rig.stop().allowed
+    reader.assert_not_called()
+
+
+@pytest.mark.feature("push-stop-old-copy")
+def test_an_unpushed_newer_copy_does_not_cover_old_work(rig: Any) -> None:
+    newer = copies(rig)
+    (newer / "later").write_text("later")
+    git(newer, "add", "later")
+    git(newer, "commit", "-m", "later")
+    with patch.object(rig.gate, "held", return_value=f"refused in {rig.tree}"):
+        result = rig.stop()
+    assert not result.allowed
+    assert str(rig.tree) in result.reason

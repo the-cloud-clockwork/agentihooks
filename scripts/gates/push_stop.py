@@ -395,7 +395,10 @@ class PushStop:
                 run = run_wait.RUN_URL.fullmatch(url)
                 if not run or not repository or run[1].lower() != f"{repository[1]}/{repository[2]}".lower():
                     continue
-                metadata = run_metadata(f"repos/{run[1]}/actions/runs/{run[2]}", self.left())
+                seconds = self.left()
+                if seconds < FLOOR_S:
+                    return ""
+                metadata = run_metadata(f"repos/{run[1]}/actions/runs/{run[2]}", seconds)
                 source = metadata.get("repository")
                 if (
                     metadata.get("head_sha") == head
